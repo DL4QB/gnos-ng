@@ -16,8 +16,9 @@
 # AGENTS.md duerfen nie in ein Paket gelangen; die gemeinsame Liste steht
 # in packaging/package_excludes.txt (auch fuer build_portable.sh).
 #
-# Baut ausschliesslich Installationspakete. Handbuch-PDFs werden nur auf
-# ausdruecklichen Auftrag mit packaging/build_handbuecher_pdf.sh erzeugt.
+# Baut Installationspakete inklusive Setup-Handbuch (handbuch/*.pdf, wird
+# bei Bedarf mit packaging/ensure_setup_pdfs.sh nach <out> gebaut). Die
+# uebrigen Handbuch-PDFs gibt es nur auf ausdruecklichen Auftrag.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,6 +58,13 @@ python3 "$HERE/packaging/make_icon.py" "$DEST/gnos-ng.png" \
 chmod +x "$DEST/setup.sh" "$DEST/gnos-service.sh"
 chmod +x "$DEST/examples/"*.sh 2>/dev/null || true
 
+# Setup-Handbuch (PDF) gehoert zu jedem Paket; ohne PDF kein Paket
+# (Release-Blocker, AGENTS.md "Setup-Handbuecher").
+"$HERE/packaging/ensure_setup_pdfs.sh" "$PARENT" \
+    || die "Setup-Handbuch (PDF) nicht baubar -- Release-Blocker"
+mkdir -p "$DEST/handbuch"
+cp "$PARENT/gnos-handbuch-setup-linux-$VERSION.pdf" "$DEST/handbuch/"
+
 rm -f "$TARBALL"
 tar -C "$(dirname "$DEST")" -czf "$TARBALL" "$(basename "$DEST")"
 
@@ -68,6 +76,8 @@ trap cleanup EXIT
 
 mkdir -p "$STAGE/gnos-ng" "$STAGE/windows"
 rsync -a "$DEST/" "$STAGE/gnos-ng/"
+rm -f "$STAGE/gnos-ng/handbuch/"*.pdf
+cp "$PARENT/gnos-handbuch-setup-windows-$VERSION.pdf" "$STAGE/gnos-ng/handbuch/"
 rsync -a \
     --exclude 'portable' \
     --exclude-from="$HERE/packaging/package_excludes.txt" \

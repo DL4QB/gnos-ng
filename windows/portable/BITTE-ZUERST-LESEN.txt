@@ -14,6 +14,9 @@ Es wird nichts in AppData oder in die Registry installiert.
 Zum Entfernen genuegt es, den Programmordner zu loeschen.
 
 
+Ausfuehrliche Anleitung mit Bildern: Ordner handbuch\ (PDF
+"gnos-handbuch-setup-windows-<Version>.pdf").
+
 1. Paket entpacken
 ------------------
 Die ZIP-Datei vollstaendig entpacken, z. B. nach C:\gnos\gnos-ng.

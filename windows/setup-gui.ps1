@@ -2006,11 +2006,11 @@ function Invoke-SetupScreenshots([string]$OutDir) {
         Save-ShotBitmap $OutDir "S_23_win_willkommen.png"
 
         Initialize-StationPage
-        $tbCall.Text = "DF4QB-4"
+        $tbCall.Text = "DL1ABC-2"
         $cbPorts.SelectedIndex = 1
         $chkMesh.Checked = $true
-        $tbNodeIp.Text = "192.168.1.51"
-        $tbNodeCall.Text = "DF4QB-1"
+        $tbNodeIp.Text = "192.168.1.50"
+        $tbNodeCall.Text = "DL1ABC-1"
         $tbNodePort.Text = "1799"
         $tbHamnetHost.Text = "dl4qb.ikev2.hamnet.cloud"
         $tbHamnetPort.Text = "8093"
@@ -2053,6 +2053,32 @@ function Invoke-SetupScreenshots([string]$OutDir) {
         Update-PttFields
         Show-Page 2
         Save-ShotBitmap $OutDir "S_25_win_soundkarte.png"
+
+        # Variante Kurzwelle: Mercury aktiv, PTT ueber CAT
+        $cbPorts.SelectedIndex = 0
+        Update-PortsFields
+        Show-Page 1
+        Save-ShotBitmap $OutDir "S_24b_win_station_kw.png"
+        Show-Page 2
+        Save-ShotBitmap $OutDir "S_25b_win_soundkarte_kw.png"
+
+        # Variante nur HAMNET: keine Funkanlage, Schluessel der Zentrale noetig
+        $chkHamnetOnly.Checked = $true
+        $tbHamnetKey.Text = "EXAMPLE-KEY-FROM-THE-SYSOP"
+        Update-HamnetFields
+        Show-Page 0
+        Save-ShotBitmap $OutDir "S_23b_win_willkommen_nur_hamnet.png"
+        Show-Page 1
+        Save-ShotBitmap $OutDir "S_24c_win_station_nur_hamnet.png"
+
+        # zurueck zur Ausgangslage fuer die folgenden Bilder
+        $chkHamnetOnly.Checked = $false
+        $tbHamnetKey.Text = ""
+        $cbPorts.SelectedIndex = 1
+        Update-HamnetFields
+        Update-PortsFields
+        Update-PttFields
+        Show-Page 2
 
         $cbWeb.SelectedIndex = 1
         $tbWebPw.Text = ""

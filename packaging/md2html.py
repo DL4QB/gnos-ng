@@ -5,8 +5,9 @@ Bauwerkzeug, keine Laufzeitabhängigkeit von gnos. Aufruf:
     python3 packaging/md2html.py <quelle.md> <ziel.html> <version>
 
 Ersetzt in der Quelle den Platzhalter ``__VERSION__`` durch die angegebene
-Version und schreibt ein eigenständiges HTML-Dokument mit eingebettetem
-Druck-CSS. Das Ergebnis wird anschließend von Chrome/Chromium als PDF
+Version und fuegt Zeilen der Form ``{{include: pfad.md}}`` (Pfad relativ
+zur Quelle, auch verschachtelt) ein. Schreibt ein eigenständiges
+HTML-Dokument mit eingebettetem Druck-CSS. Das Ergebnis wird anschließend von Chrome/Chromium als PDF
 gedruckt (siehe ``packaging/build_handbuecher_pdf.sh``).
 """
 import re, sys, unicodedata
@@ -49,9 +50,55 @@ a { color: #8b0000; text-decoration: none; }
 """
 
 
+INCLUDE_RE = re.compile(r"^\{\{include:\s*([^}\s]+)\s*\}\}\s*$", re.M)
+
+
+def expand_includes(text: str, base: Path, depth: int = 0) -> str:
+    """Ersetzt {{include: datei.md}} durch den Dateiinhalt (gemeinsame Teile)."""
+    if depth > 5:
+        raise SystemExit("include nesting too deep")
+
+    def repl(m):
+        part = base / m.group(1)
+        if not part.is_file():
+            raise SystemExit(f"include fehlt: {part}")
+        return expand_includes(part.read_text(encoding="utf-8"), part.parent, depth + 1).rstrip("\n")
+
+    return INCLUDE_RE.sub(repl, text)
+
+
+LIST_RE = re.compile(r"^(\s*)([-*]|\d+\.)\s")
+
+
+def fix_nested_lists(text: str) -> str:
+    """Python-Markdown braucht vor einer eingerueckten Unterliste eine Leerzeile.
+
+    Fuegt sie ein, wenn ein eingerueckter Listenpunkt (4+ Leerzeichen) direkt
+    auf einen Text oder einen weniger eingerueckten Listenpunkt folgt.
+    Codebloecke (```) bleiben unberuehrt.
+    """
+    out, fence, prev = [], False, ""
+    for line in text.split("\n"):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        m = LIST_RE.match(line)
+        if not fence and m and len(m.group(1)) >= 4 and prev.strip():
+            pm = LIST_RE.match(prev)
+            if pm is None or len(pm.group(1)) < len(m.group(1)):
+                out.append("")
+        elif (not fence and m and len(m.group(1)) == 0 and prev.strip() and LIST_RE.match(prev) is None
+                and not prev.startswith(("#", "|", "<", " ", "!", ">")) and not prev.strip().startswith("```")):
+            out.append("")   # Liste direkt nach einem Absatz: Leerzeile ergaenzen
+        out.append(line)
+        prev = line
+    return "\n".join(out)
+
+
 def convert(src: Path, dst: Path, version: str) -> None:
     """Wandelt eine Markdown-Datei in ein HTML-Dokument mit Druck-CSS um."""
-    text = src.read_text(encoding="utf-8").replace("__VERSION__", version)
+    text = expand_includes(src.read_text(encoding="utf-8"), src.parent)
+    text = text.replace("__VERSION__", version)
+    text = fix_nested_lists(text)
     md = markdown.Markdown(extensions=["tables", "fenced_code", "toc", "attr_list", "sane_lists"],
                            extension_configs={"toc": {"slugify": slugify}})
     body = md.convert(text)

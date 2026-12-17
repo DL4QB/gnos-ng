@@ -1,6 +1,9 @@
 gnos-ng – Installation in drei Schritten
 ========================================
 
+Ausführliche Anleitung mit Bildern: Ordner handbuch/ (PDF
+"gnos-handbuch-setup-linux-<Version>.pdf").
+
 1. Verzeichnis auf den Zielrechner kopieren (z. B. nach ~/gnos-ng).
 
 2. Setup starten:

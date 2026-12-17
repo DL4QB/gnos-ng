@@ -158,6 +158,13 @@ rsync -a \
     "$ROOT/" "$DEST/"
 
 cp "$HERE/BITTE-ZUERST-LESEN.txt" "$DEST/BITTE-ZUERST-LESEN.txt"
+# Setup-Handbuch (PDF) gehoert zu jedem Paket; ohne PDF kein Paket
+# (Release-Blocker, AGENTS.md "Setup-Handbuecher").
+say "Setup-Handbuch (PDF)"
+"$ROOT/packaging/ensure_setup_pdfs.sh" "$OUT_DIR" \
+    || die "Setup-Handbuch (PDF) nicht baubar -- Release-Blocker"
+mkdir -p "$DEST/handbuch"
+cp "$OUT_DIR/gnos-handbuch-setup-windows-$VERSION.pdf" "$DEST/handbuch/"
 mkdir -p "$DEST/var"
 touch "$DEST/var/.keep"
 rm -f "$DEST/mercury/mercury-ui.exe"
