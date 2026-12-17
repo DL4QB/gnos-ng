@@ -136,8 +136,6 @@ Keep **MeshCom** live streams, group channels (`262`, etc.), and direct messages
   </tr>
 </table>
 
-> **🔑 HAMNET Access:** Want to connect via **HAMNET** to the central station? You need a personal activation key — request yours by e-mail to **[dl4qb@darc.de](mailto:dl4qb@darc.de)** and make sure to include your **callsign**.
-
 ---
 
 ### 4. Decentralized Media Board (`IMGSYNC`) & Light Station Console
@@ -156,8 +154,6 @@ Share photos directly from your camera or file picker, or record short **FreeDV 
     </td>
   </tr>
 </table>
-
-> **🔑 HAMNET Access:** Want to connect via **HAMNET** to the central station? You need a personal activation key — request yours by e-mail to **[dl4qb@darc.de](mailto:dl4qb@darc.de)** and make sure to include your **callsign**.
 
 ---
 
@@ -182,8 +178,6 @@ Manage **VHF Direwolf**, **HF Mercury**, and **HAMNET** ports at a glance, inspe
   </tr>
 </table>
 
-> **🔑 HAMNET Access:** Want to connect via **HAMNET** to the central station? You need a personal activation key — request yours by e-mail to **[dl4qb@darc.de](mailto:dl4qb@darc.de)** and make sure to include your **callsign**.
-
 ---
 
 ### 6. Mobile Web UI & Split-Screen Terminal UI (TUI)
@@ -202,8 +196,6 @@ Carry the Control Room in your pocket over local Wi-Fi, or connect via SSH/conso
     </td>
   </tr>
 </table>
-
-> **🔑 HAMNET Access:** Want to connect via **HAMNET** to the central station? You need a personal activation key — request yours by e-mail to **[dl4qb@darc.de](mailto:dl4qb@darc.de)** and make sure to include your **callsign**.
 
 ---
 

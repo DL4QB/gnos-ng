@@ -136,8 +136,6 @@ Verfolge **MeshCom**-Live-Streams, Gruppenkanäle (z. B. `262`) und Direktnachri
   </tr>
 </table>
 
-> **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **[dl4qb@darc.de](mailto:dl4qb@darc.de)** beantragen.
-
 ---
 
 ### 4. Dezentrale Medien-Pinnwand (`IMGSYNC`) & Helle Stationszentrale
@@ -156,8 +154,6 @@ Versende Fotos direkt per Kamera oder Dateiauswahl oder nimm kurze **FreeDV-/Cod
     </td>
   </tr>
 </table>
-
-> **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **[dl4qb@darc.de](mailto:dl4qb@darc.de)** beantragen.
 
 ---
 
@@ -182,8 +178,6 @@ Behalte **UKW-Direwolf**, **KW-Mercury** und **HAMNET** im Blick, sieh alle geh�
   </tr>
 </table>
 
-> **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **[dl4qb@darc.de](mailto:dl4qb@darc.de)** beantragen.
-
 ---
 
 ### 6. Mobile Web-UI & Geteilte Terminal-Oberfläche (TUI)
@@ -202,8 +196,6 @@ Nimm das Lagezentrum auf dem Smartphone mit ins Shack oder ins Feld — oder arb
     </td>
   </tr>
 </table>
-
-> **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **[dl4qb@darc.de](mailto:dl4qb@darc.de)** beantragen.
 
 ---
 
