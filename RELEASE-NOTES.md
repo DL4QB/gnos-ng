@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.24 – 17.12.2026
+
+- Testversion ohne Aenderung am Programm, um das Update von GitHub zu pruefen
+
 ## 0.47.23 – 17.12.2026
 
 - Updates kommen jetzt von GitHub und, solange es sie gibt, auch von HiDrive; faellt eine Quelle aus, nimmt die Station die andere
