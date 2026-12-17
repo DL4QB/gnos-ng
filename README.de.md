@@ -36,6 +36,12 @@
   <a href="SETUP-MANUAL-WINDOWS.pdf">Windows</a>
 </p>
 
+<p>
+  🌐 <b>Handbuch Netzszenarien (PDF, bebildert):</b>
+  <a href="NETWORK-SCENARIOS-MANUAL-DE.pdf">Deutsch</a> ·
+  <a href="NETWORK-SCENARIOS-MANUAL-EN.pdf">English</a>
+</p>
+
 </div>
 
 <table>
@@ -280,6 +286,7 @@ Starte direkt mit den fertigen Installationspaketen von **[GitHub Releases](http
 
 - **Browser-Zugang:** Öffne `https://localhost:8780/` (bzw. die LAN-IP), bestätige einmalig das lokale selbstsignierte TLS-Zertifikat, melde dich mit `admin` an und vergib sofort dein eigenes Passwort.
 - **Schritt-für-Schritt-Handbücher:** Die ausführlichen, bebilderten Einsteiger-PDFs für Linux und Windows [`SETUP-MANUAL-LINUX.pdf`](SETUP-MANUAL-LINUX.pdf) und [`SETUP-MANUAL-WINDOWS.pdf`](SETUP-MANUAL-WINDOWS.pdf) im Hauptordner des Repositorys; die bearbeitbaren Quellen liegen in [`setup-manual/`](setup-manual/). Dieselben PDFs hängen an jedem **[GitHub-Release](https://github.com/DL4QB/gnos-ng/releases)**.
+- **Handbuch Netzszenarien:** Standard-Netz nutzen, einen zweiten Master per HAMNET abgleichen lassen oder ein eigenes, unabhängiges Netz (mit eigenen HAMNET-Schlüsseln) aufbauen: [`NETWORK-SCENARIOS-MANUAL-DE.pdf`](NETWORK-SCENARIOS-MANUAL-DE.pdf) (Deutsch) und [`NETWORK-SCENARIOS-MANUAL-EN.pdf`](NETWORK-SCENARIOS-MANUAL-EN.pdf) (Englisch); Quellen in [`network-scenarios-manual/`](network-scenarios-manual/).
 - **Beispielkonfigurationen & Dienstvorlagen:** [`examples/`](examples/) · [`etc/systemd/`](etc/systemd/).
 
 ---

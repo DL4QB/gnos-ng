@@ -111,7 +111,8 @@ def convert(src: Path, dst: Path, version: str) -> None:
     if src.name.startswith("gnos-modul-"):
         # Module haben kurze Teile: kein Seitenumbruch vor jedem Abschnitt
         css += "\nh2 { break-before: auto; }\n"
-    dst.write_text(f'<!doctype html><html lang="de"><head><meta charset="utf-8"><title>{title}</title>'
+    lang = "en" if src.name.startswith("gnos-manual-") else "de"
+    dst.write_text(f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{title}</title>'
                    f'<style>{css}</style></head><body>{body}</body></html>', encoding="utf-8")
 
 

@@ -36,6 +36,12 @@
   <a href="SETUP-MANUAL-WINDOWS.pdf">Windows</a>
 </p>
 
+<p>
+  🌐 <b>Network scenarios manual (PDF, illustrated):</b>
+  <a href="NETWORK-SCENARIOS-MANUAL-EN.pdf">English</a> ·
+  <a href="NETWORK-SCENARIOS-MANUAL-DE.pdf">Deutsch</a>
+</p>
+
 </div>
 
 <table>
@@ -280,6 +286,7 @@ Get your station on the air with pre-built packages from **[GitHub Releases](htt
 
 - **Browser Access:** Open `https://localhost:8780/` (or your station's LAN IP), accept the local self-signed TLS certificate once, sign in with `admin`, and set your own password.
 - **Step-by-Step Beginner Handbooks:** Illustrated PDF manuals for Linux and Windows (written in German): [`SETUP-MANUAL-LINUX.pdf`](SETUP-MANUAL-LINUX.pdf) and [`SETUP-MANUAL-WINDOWS.pdf`](SETUP-MANUAL-WINDOWS.pdf) in the repository root; the editable sources are in [`setup-manual/`](setup-manual/). The same PDFs are attached to each **[GitHub Release](https://github.com/DL4QB/gnos-ng/releases)**.
+- **Network scenarios manual:** how to join the standard network, run a second master that syncs with it, or build your own independent network (with your own HAMNET keys): [`NETWORK-SCENARIOS-MANUAL-EN.pdf`](NETWORK-SCENARIOS-MANUAL-EN.pdf) (English) and [`NETWORK-SCENARIOS-MANUAL-DE.pdf`](NETWORK-SCENARIOS-MANUAL-DE.pdf) (German); sources in [`network-scenarios-manual/`](network-scenarios-manual/).
 - **Config Examples & Service Files:** [`examples/`](examples/) · [`etc/systemd/`](etc/systemd/).
 
 ---
