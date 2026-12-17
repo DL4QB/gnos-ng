@@ -24,7 +24,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .version import parse_version
@@ -85,15 +85,17 @@ def warm_windows_roots(url, timeout=25):
 
 @dataclass(frozen=True)
 class Release:
-    """Ein veroeffentlichtes Paket auf HiDrive."""
+    """Ein veroeffentlichtes Paket (HiDrive oder GitHub)."""
 
     version: str
     platform: str
-    folder: str          # voller Pfad <root>/<Plattform>/<version>
+    folder: str          # voller Pfad <root>/<Plattform>/<version> (HiDrive)
     archive: str
     archive_size: int
     sums: str = "SHA256SUMS"
     sig: str = "SHA256SUMS.sig"
+    origin: str = "hidrive"  # "hidrive" oder "github"
+    assets: dict = field(default_factory=dict, compare=False)
 
 
 class SourceError(Exception):
@@ -103,15 +105,27 @@ class SourceError(Exception):
 class HiDriveSource:
     """Nur lesender Zugriff auf die Release-Freigabe."""
 
+    origin = "hidrive"
+
     def __init__(self, share_id, root="/", api="https://my.hidrive.com/api",
-                 timeout=30.0, user_agent="gnos-ng-updater"):
+                 timeout=30.0, user_agent="gnos-ng-updater", log=None):
         self.share_id = share_id
         self.root = self._normalize_root(root)
         self.api = api.rstrip("/")
         self.timeout = timeout
         self.user_agent = user_agent
+        self.log = log
         self._token = None  # (token, expires_at)
         self._token_lock = threading.Lock()
+
+    # -- Logging -------------------------------------------------------
+    def _info(self, msg, *args):
+        if self.log is not None:
+            self.log.info("update[hidrive] " + msg, *args)
+
+    def _warning(self, msg, *args):
+        if self.log is not None:
+            self.log.warning("update[hidrive] " + msg, *args)
 
     # -- Pfade ---------------------------------------------------------
     @staticmethod
@@ -253,6 +267,7 @@ class HiDriveSource:
         """Alle gueltigen Releases der Plattform, absteigend sortiert."""
         if platform not in PLATFORM_FOLDERS:
             return []
+        start = time.monotonic()
         base = self._join(self.root, PLATFORM_FOLDERS[platform])
         releases = []
         for name, mtype, _size in self._list_dir(base):
@@ -273,8 +288,12 @@ class HiDriveSource:
                 continue
             releases.append(Release(
                 version=name, platform=platform, folder=folder,
-                archive=archive, archive_size=arch[1]))
+                archive=archive, archive_size=arch[1],
+                origin="hidrive"))
         releases.sort(key=lambda r: parse_version(r.version), reverse=True)
+        highest = releases[0].version if releases else None
+        self._info("list_releases: %d release(s), highest %s (%.2fs)",
+                   len(releases), highest, time.monotonic() - start)
         return releases
 
     def latest(self, platform):
@@ -298,11 +317,17 @@ class HiDriveSource:
         dest_dir.mkdir(parents=True, exist_ok=True)
         target = dest_dir / release.archive
         part = dest_dir / (release.archive + ".part")
+        start_time = time.monotonic()
+        self._info("download start: %s (%d bytes)", release.archive,
+                   release.archive_size)
 
         # Bereits fertig vorhanden -> nichts laden.
         if target.is_file() and target.stat().st_size == release.archive_size:
             if progress is not None:
                 progress(release.archive_size, release.archive_size)
+            self._info("download done: %s (%d bytes, %.2fs, 0 resume(s))",
+                       release.archive, release.archive_size,
+                       time.monotonic() - start_time)
             return target
 
         have = 0
@@ -312,6 +337,9 @@ class HiDriveSource:
                 os.replace(part, target)
                 if progress is not None:
                     progress(release.archive_size, release.archive_size)
+                self._info("download done: %s (%d bytes, %.2fs, 0 resume(s))",
+                           release.archive, release.archive_size,
+                           time.monotonic() - start_time)
                 return target
             if have > release.archive_size:
                 have = 0
@@ -385,8 +413,10 @@ class HiDriveSource:
                         cause is None or isinstance(cause, urllib.error.HTTPError)
                         or not isinstance(cause, (TimeoutError, OSError,
                                                   http.client.HTTPException))):
+                    self._warning("download failed: %s (%r)", exc, exc.__cause__)
                     raise
                 if resumes >= DOWNLOAD_RESUMES:
+                    self._warning("download failed: %s (%r)", exc, exc.__cause__)
                     if isinstance(exc, SourceError):
                         raise
                     raise SourceError("network error") from exc
@@ -394,6 +424,7 @@ class HiDriveSource:
                 if done >= total:
                     break
                 if resumes >= DOWNLOAD_RESUMES:
+                    self._warning("download incomplete after %d resume(s)", resumes)
                     raise SourceError("network error")    # .part bleibt zum Fortsetzen
             resumes += 1
             if part.is_file():
@@ -406,6 +437,8 @@ class HiDriveSource:
             time.sleep(RESUME_PAUSE * resumes)
 
         if done != total:
+            self._warning("download size mismatch for %s (%d != %d)",
+                          release.archive, done, total)
             try:
                 part.unlink()
             except OSError:
@@ -415,4 +448,6 @@ class HiDriveSource:
         os.replace(part, target)
         if progress is not None:
             progress(total, total)
+        self._info("download done: %s (%d bytes, %.2fs, %d resume(s))",
+                   release.archive, total, time.monotonic() - start_time, resumes)
         return target

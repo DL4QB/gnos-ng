@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.23 – 17.12.2026
+
+- Updates kommen jetzt von GitHub und, solange es sie gibt, auch von HiDrive; faellt eine Quelle aus, nimmt die Station die andere
+- Signatur und Pruefsumme der Pakete werden wie bisher geprueft, egal woher sie kommen
+- Das Programmprotokoll (gnos.log) zeigt bei Updates, welche Quelle gefragt wurde und warum ein Paket nicht angeboten wird
+
 ## 0.47.22 – 17.12.2026
 
 - Die Mailliste im Web zeigt beim Absender die Quittung vom Ziel: gruener Haken bei zugestellt, gelb solange die Quittung aussteht

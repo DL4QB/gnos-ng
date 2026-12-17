@@ -87,6 +87,10 @@ class UpdateManager:
             self.keep_versions = 2
         self.share = (cfg.get("update", "share", "2nyxm4gfpg") or "").strip()
         self.root_folder = (cfg.get("update", "root", "/") or "/").strip()
+        # Quelle: auto (GitHub, HiDrive als Rueckfall), github, hidrive
+        self.source_mode = (cfg.get("update", "source", "auto") or "auto").strip().lower()
+        self.github_repo = (cfg.get("update", "github_repo", "DL4QB/gnos-ng")
+                            or "DL4QB/gnos-ng").strip()
         self.platform = paths.platform_name()
         self.current = __version__
         self.root = (root or paths.install_root()).resolve()
@@ -142,8 +146,12 @@ class UpdateManager:
     @property
     def source(self):
         if self._source is None:
-            from .source import HiDriveSource
-            self._source = HiDriveSource(self.share, self.root_folder)
+            from .sources import build_source
+            self._source = build_source(self.share, self.root_folder, self.source_mode,
+                                        self.github_repo, log=self.log)
+            self.log.info("update: sources ready (mode=%s, root=%s, repo=%s, version=%s, "
+                          "platform=%s)", self.source_mode, self.root_folder,
+                          self.github_repo, self.current, self.platform)
         return self._source
 
     def _changed(self) -> None:
@@ -206,7 +214,8 @@ class UpdateManager:
         with self._lock:
             avail = None
             if self.available is not None:
-                avail = {"version": self.available.version, "size": self.available.archive_size}
+                avail = {"version": self.available.version, "size": self.available.archive_size,
+                         "source": getattr(self.available, "origin", "hidrive")}
             result = None
             if self.result:
                 result = {k: self.result.get(k) for k in
@@ -378,6 +387,9 @@ class UpdateManager:
             return
         self.last_check = time.time()
         self._save_memory()
+        self.log.info("update: check result: latest=%s origin=%s current=%s",
+                      rel.version if rel is not None else "none",
+                      getattr(rel, "origin", "-") if rel is not None else "-", self.current)
         if rel is None or not is_newer(rel.version, self.current):
             self.log.info("update: no newer version (current %s)", self.current)
             with self._lock:
@@ -410,7 +422,8 @@ class UpdateManager:
         self._reset_steps()
         self._set_state("downloading")
         self._step("download", "running")
-        self.log.info("update: downloading %s (%d bytes)", rel.archive, rel.archive_size)
+        self.log.info("update: downloading %s (%d bytes) from %s", rel.archive,
+                      rel.archive_size, getattr(rel, "origin", "hidrive"))
 
         def progress(done, total):
             with self._lock:
