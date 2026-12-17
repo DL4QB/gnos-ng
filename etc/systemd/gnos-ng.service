@@ -1,0 +1,23 @@
+# gnos-ng als Dienst (CSL). Installation: tools/gnos-service-install.sh
+[Unit]
+Description=gnos-ng (Packet/MeshCom, ohne Mercury) in tmux-Sitzung "gnos"
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=andre
+WorkingDirectory=/home/USER/gnos-ng
+Environment=TERM=xterm-256color
+Environment="GNOS_ARGS=--config instances/dl4qb-2/gnos.ini --no-mercury"
+ExecStart=/home/USER/gnos-ng/tools/gnos-service-run.sh
+ExecStop=/usr/bin/tmux kill-session -t gnos
+Restart=always
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,642 @@
+"""Mesh-Routing: Anbindung an GnosApp (Phase 1: passiv, kein Mailforwarding).
+
+Aufgaben:
+- HELLO-Frames (``GNOS/1 MESH H1``) auf UKW-Ports aussenden, Mesh-Frames
+  (HELLO, RREQ, RREP, RERR) an den ``MeshCore`` geben,
+- Zustand in ``mesh.db`` neben der Mailbox sichern,
+- ``rmesh_snapshot()`` fuer die Weboberflaeche liefern.
+
+Gespiegelte KISS-Frames (HAMNET) erzeugen nie UKW-Nachbarn: Nachbarkanten
+entstehen nur aus Frames von echten Funkports; Mesh-Frames selbst werden nicht
+nach HAMNET gespiegelt (``digipeat._mirror_ax25_to_hamnet``).
+"""
+from __future__ import annotations
+
+import random
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+
+from . import frames as mf
+from .core import MeshCore, MeshSettings
+from .store import MeshStore
+from ..ports import _link_active as _port_link_active
+
+SECTION = "mesh_route"
+SAVE_INTERVAL = 60.0
+FIRST_HELLO_MIN = 5.0
+FIRST_HELLO_SPREAD = 25.0
+BUSY_RETRY = (5.0, 15.0)
+
+
+class RMeshMixin:
+    """Mesh-Routing-Teil von ``GnosApp``."""
+
+    # -- Einrichtung ----------------------------------------------------
+    def _rmesh_setup(self) -> None:
+        self._rmesh_on = False
+        self._rmesh_core: Optional[MeshCore] = None
+        self._rmesh_store: Optional[MeshStore] = None
+        self._rmesh_next: dict[str, float] = {}
+        self._rmesh_last_save = time.monotonic()
+        self._rmesh_stats = {"mirror_skipped": 0}
+        if not self.cfg.getbool(SECTION, "enabled", False):
+            return
+        try:
+            settings = MeshSettings.from_config(self.cfg, SECTION)
+            core = MeshCore((self.cfg.local_call or "").upper(), self._rmesh_send,
+                            settings, media=tuple(self._rmesh_media()))
+            mbox = Path(self.cfg.mailbox_path).expanduser()
+            # Standard: mesh.db neben mailbox.db; andere Postfachnamen bekommen eine eigene Datei
+            path = mbox.with_name("mesh.db" if mbox.stem == "mailbox"
+                                  else mbox.stem + "-mesh.db")
+            self._rmesh_store = MeshStore(path)
+            nbrs, routes = self._rmesh_store.load()
+            core.restore(nbrs, routes)
+            self._rmesh_core = core
+            self._rmesh_stats = core.stats       # digipeat zaehlt hier mit
+            self._rmesh_on = True
+        except Exception:
+            self.log.exception("mesh routing: setup failed, disabled")
+            self._rmesh_on = False
+
+    def _rmesh_media(self) -> set[str]:
+        raw = self.cfg.get(SECTION, "media", "ukw") or "ukw"
+        names = {w.strip().upper() for w in raw.replace(";", ",").split(",")}
+        names = {n for n in names if n in ("UKW", "HAMNET")}
+        # eigener Schalter, damit bestehende Konfigurationen (media = ukw) ihn per
+        # Ergaenzung fehlender Schluessel bekommen, ohne dass ein Wert umgeschrieben wird
+        if self.cfg.getbool(SECTION, "hamnet", True):
+            names.add("HAMNET")
+        return names
+
+    @staticmethod
+    def _rmesh_kind(port) -> str:
+        from ..web.state import port_kind
+        return port_kind(port)
+
+    def rmesh_stop(self) -> None:
+        """Beim Beenden Zustand sichern (nie fatal)."""
+        if not getattr(self, "_rmesh_on", False):
+            return
+        try:
+            self._rmesh_save()
+            if self._rmesh_store is not None:
+                self._rmesh_store.close()
+        except Exception:
+            self.log.exception("mesh routing: stop failed")
+
+    # -- Empfang --------------------------------------------------------
+    def _rmesh_rx(self, frame, port) -> bool:
+        """Frame auswerten; True = Mesh-Frame verbraucht (nicht weiter verteilen)."""
+        if not self._rmesh_on:
+            return False
+        try:
+            kind = self._rmesh_kind(port)
+            name = getattr(port, "name", "") or ""
+            src = str(frame.src).upper()
+            direct = not frame.digis
+            if frame.type == "UI" and mf.is_mesh_text(frame.text(300)):
+                return self._rmesh_core.on_text(frame.text(300), src, name, kind, direct)
+            self._rmesh_core.observe_frame(src, name, kind, direct)
+        except Exception:
+            self.log.exception("mesh routing: rx failed")
+        return False
+
+    # -- Aussendung -----------------------------------------------------
+    def _rmesh_src(self) -> str:
+        """Feste Absenderadresse aller Mesh-Frames (= Mesh-Kennung im Pfad)."""
+        return (self.cfg.local_call or "").upper()
+
+    def _rmesh_send(self, text: str, port_name: Optional[str] = None) -> None:
+        """Mesh-Frame als UI senden: auf einem Port oder auf allen HELLO-Ports."""
+        media = self._rmesh_media()
+        data = text.encode("ascii", "replace")
+        for pname, port in list(getattr(self, "ports", {}).items()):
+            if port_name is not None and pname != port_name:
+                continue
+            if not getattr(port, "running", False) or getattr(port, "tx_hold", False):
+                continue
+            if self._rmesh_kind(port) not in media or "ui" not in getattr(port, "caps", ()):
+                continue
+            link = getattr(port, "link", None)
+            if link is None:
+                continue
+            try:
+                link.send_ui("MESH", data, src=self._rmesh_src())
+            except Exception:
+                self.log.exception("mesh routing: send failed")
+
+    def _tick_rmesh(self, now: float) -> None:
+        if not self._rmesh_on:
+            return
+        core = self._rmesh_core
+        mono = time.monotonic()
+        media = self._rmesh_media()
+        interval = core.settings.hello_interval
+        jitter = core.settings.hello_jitter
+        for pname, port in list(getattr(self, "ports", {}).items()):
+            if not getattr(port, "running", False):
+                continue
+            kind = self._rmesh_kind(port)
+            if kind not in media or "ui" not in getattr(port, "caps", ()):
+                continue
+            due = self._rmesh_next.get(pname)
+            if due is None:
+                self._rmesh_next[pname] = mono + FIRST_HELLO_MIN + \
+                    random.uniform(0.0, FIRST_HELLO_SPREAD)
+                continue
+            if mono < due:
+                continue
+            # HAMNET ist TCP: kein belegter Kanal, eine offene Verbindung stoert nicht
+            wired = kind == "HAMNET"
+            if getattr(port, "tx_hold", False) or (not wired and (
+                    getattr(port, "dcd", "") == "busy" or self._link_connected(port))):
+                self._rmesh_next[pname] = mono + random.uniform(*BUSY_RETRY)
+                continue
+            if self._rmesh_send_hello(port, pname, kind):
+                self._rmesh_next[pname] = mono + interval + random.uniform(-jitter, jitter)
+            else:
+                self._rmesh_next[pname] = mono + random.uniform(*BUSY_RETRY)
+        self._rmesh_links_alive()
+        core.tick()
+        self._rmesh_kick_mail()
+        if mono - self.__dict__.get("_rmesh_house", 0.0) >= 60.0:
+            self._rmesh_house = mono
+            try:
+                self._rmesh_housekeeping()
+            except Exception:
+                self.log.exception("mesh routing: housekeeping failed")
+        if mono - self._rmesh_last_save >= SAVE_INTERVAL:
+            self._rmesh_save()
+
+    def _rmesh_send_hello(self, port, pname: str, kind: str) -> bool:
+        """Ein HELLO auf einem Port senden (True = gesendet)."""
+        link = getattr(port, "link", None)
+        if link is None or not self._rmesh_on:
+            return False
+        core = self._rmesh_core
+        try:
+            ok = bool(link.send_ui(
+                "MESH", core.hello_text(pname, kind).encode("ascii", "replace"),
+                src=self._rmesh_src()))
+        except Exception:
+            self.log.exception("mesh routing: hello send failed")
+            return False
+        if ok:
+            core.note_hello_sent()
+        return ok
+
+    def _rmesh_links_alive(self) -> None:
+        """Offene Verbindungen (Abgleich, Mail, Chat) halten Nachbar und Routen frisch."""
+        for pname, port in list(getattr(self, "ports", {}).items()):
+            if not getattr(port, "running", False):
+                continue
+            kind = self._rmesh_kind(port)
+            if kind not in self._rmesh_media():
+                continue
+            for slot in list(getattr(port, "slots", None) or []):
+                link = getattr(slot, "link", None)
+                peer = (getattr(link, "peer_call", "") or "") if link is not None else ""
+                if not peer or not _port_link_active(link):
+                    continue
+                try:
+                    self._rmesh_core.link_alive(peer, kind)
+                except Exception:
+                    self.log.exception("mesh routing: link keepalive failed")
+
+    def _rmesh_kick_mail(self) -> None:
+        """Route fuer eine wartende Mail gefunden: Mailweg sofort neu rechnen."""
+        if not self._rmesh_mail_on():
+            return
+        done = self.__dict__.setdefault("_rmesh_kicked", set())
+        fire = False
+        for item in self._rmesh_core.dsr.searches():
+            key = (item.get("target"), item.get("rid"))
+            if item.get("reason") == "mail" and item.get("state") == "found" \
+                    and key not in done:
+                done.add(key)
+                fire = True
+        if len(done) > 200:
+            done.clear()
+        if fire:
+            threading.Thread(target=self._check_pending_mail, name="rmesh-kick",
+                             daemon=True).start()
+
+    def _rmesh_save(self) -> None:
+        self._rmesh_last_save = time.monotonic()
+        if self._rmesh_store is None or self._rmesh_core is None:
+            return
+        try:
+            self._rmesh_store.save(*self._rmesh_core.export())
+        except Exception:
+            self.log.exception("mesh routing: save failed")
+
+    # -- Mailweg (nur mit [mesh_route] mail_routing = yes) ----------------
+    def _rmesh_mail_on(self) -> bool:
+        return bool(getattr(self, "_rmesh_on", False)
+                    and self.cfg.getbool(SECTION, "mail_routing", False))
+
+    def rmesh_mail_hops(self) -> int:
+        """Hoechste Zahl Stationen im Mailpfad (mindestens der alte Wert 5)."""
+        base = int(getattr(self, "MAX_MAIL_HOPS", 5))
+        if not self._rmesh_mail_on():
+            return base
+        return max(base, self.cfg.getint(SECTION, "mail_max_hops", 8))
+
+    def _rmesh_routes_for(self, dest: str) -> list:
+        """Routen zum Ziel; die SSID ist egal: gibt es keine Route zur genauen SSID
+        (z. B. Mail an DL3RBW-7), zaehlt eine Route zu einer anderen SSID desselben
+        Grundrufzeichens (die Mesh-Station DL3RBW-1 stellt die Mail zu)."""
+        core = self._rmesh_core
+        cands = core.routes.alternatives(dest)
+        if not cands:
+            base = dest.split("-")[0]
+            cands = sorted((r for r in core.routes.routes()
+                            if r.dest.split("-")[0] == base), key=core.routes.score)
+        return cands
+
+    def rmesh_next_hop(self, msg) -> str:
+        """Naechste Station fuer eine Mail laut Mesh-Routing ("" = alter Weg).
+
+        Nur Ziele mit mindestens 2 Hops: direkte Nachbarn bedient der
+        bisherige Funkweg.  Stationen, die die Mail schon hatten, und
+        Routen ueber sie werden uebersprungen (Schleifenschutz)."""
+        if not self._rmesh_mail_on():
+            return ""
+        try:
+            core = self._rmesh_core
+            dest = (msg.to_call or "").upper()
+            own = (self.cfg.local_call or "").upper()
+            visited = {c.strip() for c in (msg.path or "").upper().split(",") if c.strip()}
+            visited.add(own)
+            avoid = set()
+            rec = self._rmesh_store.delivery_get(msg.msgid)
+            if rec is not None and rec["state"] == "resend":
+                avoid.add(rec["via"])          # Neusendung: anderen ersten Hop nehmen
+            cands = self._rmesh_routes_for(dest)
+            room = self.rmesh_mail_hops() - len(visited)
+            for route in cands:
+                if route.hops < 2 or route.hops > room:
+                    continue
+                if visited & set(route.path) or route.next_hop in avoid:
+                    continue
+                return route.next_hop
+        except Exception:
+            self.log.exception("mesh routing: next hop failed")
+        return ""
+
+    MESH_TRIES = 4      # Versuche ueber das Mesh, danach wieder der Mailforwarder
+
+    def _rmesh_decision_log(self, msg, text: str) -> None:
+        """Entscheidung je Mail ins Log (nur bei Aenderung; fuer die Fehlersuche)."""
+        seen = self.__dict__.setdefault("_rmesh_decided", {})
+        if seen.get(getattr(msg, "id", 0)) != text:
+            seen[getattr(msg, "id", 0)] = text
+            self.log.info("mesh routing: mail #%s to %s: %s", getattr(msg, "id", "?"),
+                          (getattr(msg, "to_call", "") or "").upper(), text)
+
+    def rmesh_prefers_mesh(self, msg) -> bool:
+        """Soll das Mesh statt des eingetragenen Mailforwarders genutzt werden?
+
+        Ja, wenn das Mesh-Routing fuer Mails aktiv ist, eine brauchbare Route zum
+        Ziel besteht (auch ein direkter Nachbar) und die Mail noch nicht zu oft
+        im Mesh gescheitert ist.  Der Mailforwarder bleibt letzte Moeglichkeit: ohne
+        Route, bei gesperrten Wegen oder nach ``MESH_TRIES`` Versuchen."""
+        if not self._rmesh_mail_on():
+            self._rmesh_decision_log(msg, "mail routing off - forwarder")
+            return False
+        try:
+            core = self._rmesh_core
+            dest = (msg.to_call or "").upper()
+            visited = {c.strip() for c in (msg.path or "").upper().split(",") if c.strip()}
+            visited.add((self.cfg.local_call or "").upper())
+            cands = self._rmesh_routes_for(dest)
+            room = self.rmesh_mail_hops() - len(visited)
+            good = [r for r in cands if r.hops <= room and not (visited & set(r.path))]
+            if not good:
+                known = ", ".join(f"{r.dest} via {r.next_hop} ({r.hops} hop)" for r in cands)
+                self._rmesh_decision_log(
+                    msg, "no usable route (known: %s; max hops left %d) - forwarder"
+                    % (known or "none", room))
+                return False
+            # Fehlversuche zaehlen erst ab dem Zeitpunkt, an dem das Mesh eine Route
+            # hat: Versuche ueber den Forwarder davor (Mail ist oft schon Stunden
+            # alt) duerfen das Mesh nicht sofort aussperren.
+            attempts = int(getattr(msg, "attempts", 0) or 0)
+            base = self.__dict__.setdefault("_rmesh_try_base", {})
+            first = base.setdefault(msg.id, attempts)
+            used = attempts - first
+            best = good[0]
+            if used >= self.MESH_TRIES:
+                self._rmesh_decision_log(
+                    msg, "route %s via %s exists but %d mesh attempts failed - forwarder"
+                    % (best.dest, best.next_hop, used))
+                return False
+            self._rmesh_decision_log(
+                msg, "route %s via %s (%d hop), mesh attempt %d of %d - not the forwarder"
+                % (best.dest, best.next_hop, best.hops, used + 1, self.MESH_TRIES))
+            return True
+        except Exception:
+            self.log.exception("mesh routing: prefers mesh failed")
+            return False
+
+    def rmesh_multihop_only(self, call: str) -> bool:
+        """Ist ``call`` nur ueber mindestens 2 Hops erreichbar (und kein direkter
+        Nachbar)?  Dann gibt es keinen Funkversuch direkt zu ihr: ein Tage alter
+        MHeard-Eintrag (``mheard_keep_days``, Standard 7) taeuscht sonst
+        Reichweite vor, und die Mail geht an den Nachbarn auf der Route."""
+        if not self._rmesh_mail_on():
+            return False
+        try:
+            base = (call or "").upper().split("-")[0]
+            hops = [r.hops for r in self._rmesh_core.routes.routes()
+                    if r.dest.split("-")[0] == base]
+            return bool(hops) and min(hops) >= 2
+        except Exception:
+            return False
+
+    def rmesh_mail_search(self, msg) -> None:
+        """Fuer eine wartende Mail im Hintergrund eine Route suchen."""
+        if not self._rmesh_mail_on():
+            return
+        to = (msg.to_call or "").upper()
+        if self.cfg.get(SECTION, "mail_search", "known").strip().lower() != "all":
+            # Reihenfolge wie bisher: mheard, dann MeshCom; das Mesh nur fuer
+            # Stationen, die erkennbar am GNOS-Mesh teilnehmen.
+            try:
+                # nur frisch gehoert (wie die Funkwege): ein Tage alter Eintrag
+                # darf die Mesh-Suche nicht verhindern
+                max_age = self.cfg.getint("smtp", "mheard_max_age", 960)
+                if self.mheard.has(to, max_age) or self._mesh_heard(to):
+                    return
+            except Exception:
+                pass
+            if not self._rmesh_core.is_known(to):
+                self._rmesh_core._count("search_skipped")
+                return
+        try:
+            self._rmesh_core.find(to.split("-")[0], reason="mail")   # SSID egal
+        except Exception:
+            self.log.exception("mesh routing: mail search failed")
+
+    def rmesh_link_failed(self, call: str) -> None:
+        """Funkrunde zu ``call`` gescheitert: Mesh-Link sperren (Umleitung)."""
+        if not self._rmesh_mail_on():
+            return
+        try:
+            if self._rmesh_core.note_link_failure(call):
+                self.log.info("mesh routing: link to %s marked down", call)
+        except Exception:
+            self.log.exception("mesh routing: link failure note failed")
+
+    # -- Zustellbestaetigung und Duplikat-Register -----------------------
+    ACK_PREFIX = "GNOS-ACK "
+    SEEN_KEEP = 30 * 86400.0
+
+    def _rmesh_own_bases(self) -> set:
+        return {(self.cfg.local_call or "").upper().split("-")[0]}
+
+    def rmesh_wants_ack(self, msg) -> bool:
+        """Soll der Umschlag eine Zustellbestaetigung verlangen?
+
+        Eigene Mails (Ursprung hier) und Mails, bei denen ein vorheriger
+        Knoten sie verlangt hat.  Quittungsmails selbst nie."""
+        if not self._rmesh_mail_on() or (msg.subject or "").startswith(self.ACK_PREFIX):
+            return False
+        if (msg.from_call or "").upper().split("-")[0] in self._rmesh_own_bases():
+            # nur wenn die Mail wirklich ueber das Mesh (>= 2 Hops) laeuft; bei einem
+            # direkten Nachbarn ist MAILOK schon die Bestaetigung des Ziels
+            return bool(self.rmesh_next_hop(msg))
+        try:
+            return self._rmesh_store.ack_req_get(msg.msgid) is not None
+        except Exception:
+            return False
+
+    def rmesh_envelope_extra(self, msg) -> str:
+        """Zusaetzlicher Briefkopf; aeltere Stationen ignorieren ihn."""
+        return "X-Mesh-Ack: 1\n" if self.rmesh_wants_ack(msg) else ""
+
+    @staticmethod
+    def _rmesh_header(text: str, name: str) -> str:
+        head = (text or "").partition("\n\n")[0]
+        for line in head.splitlines():
+            key, sep, value = line.partition(":")
+            if sep and key.strip().lower() == name:
+                return value.strip()
+        return ""
+
+    def rmesh_note_handed(self, msg, peer: str = "") -> None:
+        """Eigene Mail dem naechsten Knoten uebergeben (MAILOK): Status merken."""
+        if not self._rmesh_mail_on():
+            return
+        try:
+            if (msg.from_call or "").upper().split("-")[0] not in self._rmesh_own_bases():
+                return
+            if not self.rmesh_wants_ack(msg):
+                return
+            peer = (peer or getattr(self.link, "peer_call", "") or "").upper()
+            old = self._rmesh_store.delivery_get(msg.msgid)
+            self._rmesh_store.delivery_set(
+                msg.msgid, (msg.to_call or "").upper(), peer, "handed", time.time(),
+                restart=bool(old and old["state"] == "resend"))
+        except Exception:
+            self.log.exception("mesh routing: note handed failed")
+
+    def rmesh_duplicate(self, msgid: str) -> bool:
+        if not msgid or not self._rmesh_mail_on():
+            return False
+        try:
+            return self._rmesh_store.seen_has(msgid)
+        except Exception:
+            return False
+
+    def rmesh_note_incoming(self, text: str, msg) -> None:
+        """Mail angenommen: ID ins Register, Quittungswunsch merken, ggf. quittieren."""
+        if not self._rmesh_mail_on() or not msg or not msg.msgid:
+            return
+        try:
+            now = time.time()
+            self._rmesh_store.seen_add(msg.msgid, now)
+            wants = self._rmesh_header(text, "x-mesh-ack") == "1"
+            if not wants or (msg.subject or "").startswith(self.ACK_PREFIX):
+                return
+            target = (msg.to_call or "").upper().split("-")[0]
+            if msg.direction == "in" and target in self._rmesh_own_bases():
+                self._rmesh_send_receipt(msg)
+            elif msg.direction == "out":
+                self._rmesh_store.ack_req_set(msg.msgid, msg.from_call, now)
+        except Exception:
+            self.log.exception("mesh routing: note incoming failed")
+
+    def rmesh_smtp_pre(self, sender: str, rcpt: str, subject: str, msgid: str) -> str:
+        """SMTP-Annahme: "receipt" (Quittung verbraucht), "dup" (schon gesehen) oder ""."""
+        if not self._rmesh_mail_on():
+            return ""
+        if self.rmesh_consume_receipt(sender, subject, msgid):
+            return "receipt"
+        if msgid and self.store.find_by_msgid(msgid) is None and self.rmesh_duplicate(msgid):
+            return "dup"
+        return ""
+
+    def rmesh_smtp_done(self, msgid: str, ack: bool) -> None:
+        """SMTP-Annahme erfolgreich: Register und Quittung wie bei GNOS/1 MAIL."""
+        if not self._rmesh_mail_on() or not msgid:
+            return
+        msg = self.store.find_by_msgid(msgid)
+        if msg is not None:
+            self.rmesh_note_incoming("X-Mesh-Ack: 1\n\n" if ack else "", msg)
+
+    def _rmesh_send_receipt(self, msg) -> None:
+        """Empfangsbestaetigung als kleine Mail an den Absender."""
+        self.store.queue_outgoing(
+            self.cfg.local_call.upper(), msg.from_call,
+            self.ACK_PREFIX + msg.msgid, "Delivery receipt (GNOS mesh routing).")
+        threading.Thread(target=self._check_pending_mail, name="rmesh-ack",
+                         daemon=True).start()
+
+    def rmesh_receipt_state(self, msg) -> str:
+        """Zustellstatus einer eigenen Mail fuer die Anzeige: "delivered" (Quittung
+        vom Ziel da), "handed" (uebergeben, Quittung steht aus), "unconfirmed",
+        "resend" oder "" (kein Mesh-Eintrag)."""
+        try:
+            if not self._rmesh_mail_on() or not getattr(msg, "msgid", ""):
+                return ""
+            rec = self._rmesh_store.delivery_get(msg.msgid)
+            return rec["state"] if rec is not None else ""
+        except Exception:
+            return ""
+
+    def rmesh_consume_receipt(self, from_call: str, subject: str, msgid: str) -> bool:
+        """Eingehende Quittungsmail verbrauchen (kein Posteingang)."""
+        if not self._rmesh_mail_on() or not (subject or "").startswith(self.ACK_PREFIX):
+            return False
+        try:
+            orig = subject[len(self.ACK_PREFIX):].strip()
+            rec = self._rmesh_store.delivery_get(orig)
+            if rec is not None and rec["dest"].split("-")[0] == from_call.upper().split("-")[0]:
+                self._rmesh_store.delivery_set(orig, rec["dest"], rec["via"],
+                                               "delivered", time.time())
+                self.mail_status(f"Mail to {rec['dest']} delivered (receipt from "
+                                 f"{from_call}).", "ok")
+            if msgid:
+                self._rmesh_store.seen_add(msgid, time.time())
+            return True
+        except Exception:
+            self.log.exception("mesh routing: receipt failed")
+            return False
+
+    def _rmesh_housekeeping(self) -> None:
+        """Quittungen ueberwachen und alte Register-Eintraege loeschen."""
+        if not self._rmesh_mail_on():
+            return
+        now = time.time()
+        wait = self.cfg.getint(SECTION, "ack_timeout", 21600)
+        resend_after = self.cfg.getint(SECTION, "resend_after", 1800)
+        max_resends = self.cfg.getint(SECTION, "max_resends", 2)
+        for rec in self._rmesh_store.deliveries(100):
+            if (rec["state"] == "handed" and rec["tries"] < max_resends
+                    and now - rec["handed"] > resend_after
+                    and self._rmesh_resend(rec, now)):
+                continue
+            if rec["state"] == "handed" and now - rec["handed"] > wait:
+                self._rmesh_store.delivery_set(rec["msgid"], rec["dest"], rec["via"],
+                                               "unconfirmed", now)
+                self.mail_status(f"Mail to {rec['dest']}: no delivery receipt after "
+                                 f"{int(wait / 60)} min.", "warn")
+        self._rmesh_store.prune(now, self.SEEN_KEEP, self.SEEN_KEEP, 14 * 86400.0)
+
+    def _rmesh_resend(self, rec: dict, now: float) -> bool:
+        """Quittung blieb aus: Mail ueber einen anderen ersten Hop neu senden.
+
+        Der erste Relay haelt die Mail als gesendet und wuerde dieselbe Kopie
+        als Duplikat verschlucken; deshalb nur mit alternativem ersten Hop."""
+        msg = self.store.find_by_msgid(rec["msgid"])
+        if msg is None or msg.state != "sent":
+            return False
+        alts = [r for r in self._rmesh_routes_for(rec["dest"])
+                if r.hops >= 2 and r.next_hop != rec["via"]]
+        if not alts or not self.store.requeue(msg.id):
+            return False
+        self._rmesh_store.delivery_set(rec["msgid"], rec["dest"], rec["via"], "resend",
+                                       now, tries=rec["tries"] + 1, restart=True)
+        self.mail_status(f"Mail to {rec['dest']}: no receipt - sending again via "
+                         f"{alts[0].next_hop}.", "warn")
+        threading.Thread(target=self._check_pending_mail, name="rmesh-resend",
+                         daemon=True).start()
+        return True
+
+    def _rmesh_queue(self) -> list:
+        """Wartende Mails fuer die Seite Mesh-Routing."""
+        out = []
+        try:
+            for msg in self.store.list_outbox(50):
+                if msg.state not in ("queued", "deferred"):
+                    continue
+                hop = self.rmesh_next_hop(msg)
+                if not hop:
+                    continue
+                out.append({"dest": msg.to_call, "state": f"#{msg.id} via {hop} ({msg.attempts}x)"})
+            names = {"handed": "handed over", "delivered": "delivered",
+                     "unconfirmed": "no receipt", "resend": "sending again"}
+            for rec in self._rmesh_store.deliveries(20):
+                out.append({"dest": rec["dest"], "state": f"{names.get(rec['state'], rec['state'])}"
+                                                           f" via {rec['via'] or '-'}"})
+        except Exception:
+            self.log.exception("mesh routing: queue failed")
+        return out
+
+    # -- Anzeige und Suche ---------------------------------------------
+    def rmesh_kick(self) -> dict:
+        """Sofort: HELLO senden (hoechstens alle 30 s) und alle wartenden Mails neu
+        nach der aktuellen Wegwahl pruefen (hebt auch die Funksperren auf)."""
+        if not self._rmesh_on:
+            return {"ok": False, "error": "disabled"}
+        self.__dict__.pop("_rmesh_try_base", None)      # Versuchszaehler fuers Mesh neu
+        mono = time.monotonic()
+        sent = 0
+        limited = mono - self.__dict__.get("_rmesh_kick_at", -1e9) < 30.0
+        if not limited:
+            self._rmesh_kick_at = mono
+            interval = self._rmesh_core.settings.hello_interval
+            media = self._rmesh_media()
+            for pname, port in list(getattr(self, "ports", {}).items()):
+                kind = self._rmesh_kind(port)
+                if (not getattr(port, "running", False) or kind not in media
+                        or "ui" not in getattr(port, "caps", ())
+                        or getattr(port, "tx_hold", False)):
+                    continue
+                if self._rmesh_send_hello(port, pname, kind):
+                    sent += 1
+                    self._rmesh_next[pname] = mono + interval + random.uniform(-10.0, 10.0)
+        mails = 0
+        try:
+            mails = len([m for m in self.store.list_outbox(limit=500)
+                         if m.state in ("queued", "deferred")])
+            if mails:
+                self.cmd_kick(["all"])
+        except Exception:
+            self.log.exception("mesh routing: kick failed")
+        return {"ok": True, "hello": sent, "limited": limited, "mails": mails}
+
+    def rmesh_find(self, call: str) -> dict:
+        """Routensuche nach einem Rufzeichen (Web, manuell)."""
+        if not self._rmesh_on:
+            return {"state": "error", "error": "disabled"}
+        return self._rmesh_core.find(call, reason="manual")
+
+    def rmesh_snapshot(self) -> dict:
+        media = self._rmesh_media()
+        ports = []
+        for pname, port in getattr(self, "ports", {}).items():
+            kind = self._rmesh_kind(port)
+            if kind:
+                ports.append({"name": pname, "kind": kind, "hello": kind in media})
+        if not self._rmesh_on:
+            return {"enabled": False, "own_call": (self.cfg.local_call or "").upper(),
+                    "ports": ports, "neighbors": [], "routes": [], "down_links": [],
+                    "searches": [], "queue": [], "stats": {}}
+        data = self._rmesh_core.snapshot(ports, True)
+        data["queue"] = self._rmesh_queue()
+        return data

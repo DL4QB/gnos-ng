@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rundruf – gnos-ng</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<!-- setzt das Farbschema vor dem ersten Zeichnen (kein Aufblitzen) -->
+<script src="theme.js"></script>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="pages-extra.css">
+<script type="module" src="broadcast.js"></script>
+</head>
+<body class="broadcast-window">
+<!-- Anmeldung (gleiche Sitzung wie die Weboberflaeche) -->
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card" autocomplete="on">
+    <div class="login-head">
+      <div class="brand brand-login">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#broadcast"></use></svg>
+        <span class="brand-text">
+          <span>gnos-ng Rundruf</span>
+          <span class="brand-by">by DL4QB</span>
+        </span>
+      </div>
+      <div id="login-lang" class="segmented login-lang" role="group"></div>
+    </div>
+    <h1 data-t="login.title"></h1>
+    <label for="login-password" data-t="login.password"></label>
+    <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+    <p id="login-error" class="msg msg-err" role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary" data-t="login.submit"></button>
+  </form>
+</div>
+<main id="broadcast" class="broadcast-main" hidden></main>
+<!-- Rueckfragen (Loeschen) und Formulare -->
+<dialog id="form-dialog" class="dialog dialog-wide"></dialog>
+</body>
+</html>

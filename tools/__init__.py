@@ -1,0 +1,1 @@
+"""Hilfsprogramme fuer gnos-ng."""

@@ -1,0 +1,77 @@
+; gnos Internet-Mail-Gateway (Befehl mi) - Vorlage
+; Als mailgw.ini neben die gnos.ini kopieren, Passwort eintragen,
+; chmod 600 mailgw.ini.  Ohne diese Datei ist das Gateway aus.
+; Fehlende Schluessel haben die hier gezeigten Standardwerte.
+
+[gateway]
+; true = Gateway an
+enabled = false
+; open = alle Rufzeichen, list = nur Rufzeichen aus mailgw_users.ini
+access = list
+; Domains, die fuer jedes Rufzeichen offen sind, in beide Richtungen
+; (Senden ohne Freischaltung, Antworten von dort immer annehmen), z. B. darc.de
+open_domains =
+; Rufzeichen des Gateways (Absender der Statusmails); leer = Stationsrufzeichen
+gateway_call =
+; groesste Mail (Betreff + Text) in Bytes
+max_message_size = 8000
+; Mails je Rufzeichen und Tag (0 = unbegrenzt)
+daily_limit_per_call = 20
+; Wiederholungen bei voruebergehendem Fehler (4xx, Netz weg)
+max_retries = 5
+; Wartezeiten in Sekunden vor der 1., 2., ... Wiederholung (letzte gilt weiter)
+retry_backoff_s = 60, 300, 900, 3600
+; so viele Fehlversuche am Stueck schalten das Gateway ab (z. B. falsches Passwort)
+gateway_fail_limit = 10
+
+[address]
+; Rueckadresse; {call} = Rufzeichen klein. Gmail-Plus-Adresse landet im Postfach
+; gnosgw@gmail.com. Eigene Domain mit Catch-All: gnosgw_{call}@eigene-domain.de
+reply_pattern = gnosgw+{call}@gmail.com
+; true = SSID weglassen (DL4QB-2 -> dl4qb)
+strip_ssid = true
+; Anzeigename des Absenders; {CALL} = Rufzeichen gross
+from_name = {CALL} via gnos
+
+[footer]
+; Fusszeile unter jeder Mail; \n = neue Zeile, {GATEWAY} = gateway_call
+text = --\nGesendet ueber Amateurfunk (gnos-Gateway {GATEWAY}).\nInhalte sind nicht vertraulich. Antworten bitte nur als reinen Text, ohne Anhaenge.
+
+[smtp]
+; Postausgangsserver; Zertifikate werden immer geprueft
+host = smtp.gmail.com
+port = 587
+; starttls | ssl | none
+security = starttls
+; Konto des Gateways (Anmeldename und Absenderadresse)
+user = gnosgw@gmail.com
+; bei Gmail ein App-Passwort (myaccount.google.com/apppasswords)
+password = APP-PASSWORT-HIER
+; Sekunden bis zum Abbruch einer Verbindung
+timeout_s = 30
+
+[imap]
+; Antworten aus dem Internet abholen und als gnos-Mail zustellen
+enabled = false
+host = imap.gmail.com
+port = 993
+; ssl | starttls | none
+security = ssl
+; leer = Anmeldung wie bei [smtp]
+user =
+password =
+; Abrufabstand in Sekunden
+poll_interval_s = 300
+; IMAP IDLE wird nicht unterstuetzt (Abruf im Intervall)
+use_idle = false
+; Ordner fuer verarbeitete bzw. nicht zuordenbare Mails
+processed_folder = gnos-processed
+undeliverable_folder = gnos-unzustellbar
+; reply_only | whitelist | open (Nachrichten fuer Dritte: reply_only empfohlen)
+; Die Regeln vertrauen dem Mailanbieter: dessen Eingang muss die Identitaet
+; der erlaubten From-Adressen pruefen. IMAP allein authentifiziert sie nicht.
+inbound_mode = reply_only
+; groesster uebernommener Text in Bytes
+max_inbound_size = 4000
+; zitierte Vorgaenger-Mails abschneiden
+strip_quotes = true

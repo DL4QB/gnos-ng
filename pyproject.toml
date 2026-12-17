@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gnos-ng"
+version = "0.47.22"
+description = "Native Linux-Neuimplementierung von gnos (KA9Q NOS) ueber Mercury"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-2.0-or-later" }
+authors = [{ name = "gnos-ng" }]
+keywords = ["amateurfunk", "packet-radio", "ax25", "mercury", "kiss"]
+classifiers = [
+    "Environment :: Console :: Curses",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Communications :: Ham Radio",
+]
+
+[project.optional-dependencies]
+tui = ["textual>=0.60"]
+
+[project.scripts]
+gnos-ng = "gnos_ng.__main__:main"
+
+[tool.setuptools]
+packages = ["gnos_ng", "gnos_ng.mailbox_box", "gnos_ng.mailgw", "gnos_ng.updater", "gnos_ng.web"]
+
+[tool.setuptools.package-data]
+"gnos_ng.web" = ["static/*", "static/**/*"]

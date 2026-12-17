@@ -1,0 +1,34 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+*.db
+*.db-journal
+*.log
+gnos.ini
+
+# Portable Builds / grosse Binaerdateien (Mercury kommt aus dem apt-Repo)
+vendor/lib/*.so*
+vendor/*.deb
+vendor/mercury/mercury
+gnos-ng-*.bundle
+
+# Beim Paketbau erzeugtes Symbol der Windows-Verknuepfung
+windows/gnos-ng.ico
+
+# Laufzeitdaten
+var/*
+!var/.gitkeep
+instances/*/logs/
+instances/*/received/
+instances/*/mheard.json
+
+# von setup.sh erzeugtes Startskript (lokale Pfade, nie committen)
+/start.sh
+/setup-debug.log
+
+# Internet-Mail-Gateway: Zugangsdaten und Rufzeichenliste (nur Vorlagen in examples/)
+mailgw.ini
+mailgw_users.ini

@@ -1,0 +1,65 @@
+gnos-ng – Installation in drei Schritten
+========================================
+
+1. Verzeichnis auf den Zielrechner kopieren (z. B. nach ~/gnos-ng).
+
+2. Setup starten:
+       cd ~/gnos-ng
+       ./setup.sh
+
+   Das Skript fragt nach dem Rufzeichen (z. B. DL4QB-1) und richtet alles
+   ein: Mercury aus dem offiziellen apt-Repository, CAT/rigctld,
+   Soundkarte, Konfigurationen und start.sh.
+
+   Fehlende Voraussetzungen (Python >= 3.9 mit sqlite3/curses, wget, gpg,
+   arecord, rigctl, Grundwerkzeuge, TLS-Zertifikate) werden erkannt und
+   können per apt nachinstalliert werden. Nur prüfen:
+       ./setup.sh --check-only
+
+   PTT wird standardmäßig getestet: Das Funkgerät sendet dabei eine
+   Sekunde. Wer das vermeiden will:
+       ./setup.sh --skip-ptt-test
+
+   Standard ist der Icom IC-7100 (Hamlib-Modell 3070, 19200 Bd).
+   Anderes Funkgerät? Hamlib-Modell und Baudrate angeben:
+       ./setup.sh --callsign DL4QB-1 --rig-model 2037 --baud 115200
+   (Modellnummern zeigt: rigctl -l)
+
+   Wenn Soundkarte oder CAT nicht automatisch erkannt werden:
+       ./setup.sh --callsign DL4QB-1 \
+                  --serial /dev/ttyUSB0 \
+                  --audio plughw:CARD=CODEC,DEV=0
+
+   Systembefehle funktionieren in jedem Modus mit ":" davor,
+   z. B. :d (trennen), :ping DL4QB-2, :queue.
+   Rundruf an alle Stationen im Umkreis:
+       :broadcast Guten Abend, ist jemand QRV?
+   Rundrufe und Beacons erscheinen hell im Monitor; alle Broadcasts
+   stehen im Fenster "Broadcasts" (Alt+3), neueste oben.
+   Convers startet erst nach Zustimmung: :convers #gnos, dann :join/:no.
+
+   Mehrere Funk-Ports / Direwolf:
+   Im vollen Profil fragt das Setup nach hf (Mercury), vhf (Direwolf,
+   AX.25 2400 Bd), both (zwei Geräte) oder auto (ein Gerät für KW und
+   UKW, modem = auto über rigctld). Bedienung: :ports, :port <name>
+   on|off, :modem und :c vhf:CALL; Fenster zeigen den Port als
+   vhf:CALL. Konfiguration und Direwolf-Details: Setup-Handbuch
+   (docs/handbuecher/gnos-handbuch-setup.md).
+
+3. Starten:
+   Desktop-Symbol "gnos-ng" anklicken (startet unsichtbar im Hintergrund
+   und öffnet den Browser). Beenden über "gnos beenden" in der
+   Weboberfläche. Mercury wird automatisch mitbeendet.
+   Nur zur Fehlersuche im Terminal: ./start.sh --terminal
+
+Voraussetzungen:
+- Debian 13 (Trixie) oder Raspberry Pi OS, arm64 oder amd64
+- Internetzugang für das Mercury-Repository
+- Funkgerät per USB angeschlossen, Benutzer in den Gruppen
+  "dialout" und "audio"
+
+Weitere Dokumentation:
+- SETUP-PI.md      Ausführliche Einsteigeranleitung
+- README.md        Kommandos und Funktionen
+- CHANGELOG.md     Aenderungen je Version
+- RELEASE-NOTES.md Kurzfassung der Aenderungen je Version
