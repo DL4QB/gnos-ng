@@ -30,6 +30,12 @@
   <a href="#-quick-start--2-minute-install">Install in 2 Minutes</a>
 </p>
 
+<p>
+  📘 <b>Setup manuals (PDF, beginner-friendly, illustrated; written in German):</b>
+  <a href="SETUP-MANUAL-LINUX.pdf">Linux / Raspberry Pi</a> ·
+  <a href="SETUP-MANUAL-WINDOWS.pdf">Windows</a>
+</p>
+
 </div>
 
 <table>
@@ -281,7 +287,7 @@ Get your station on the air with pre-built packages from **[GitHub Releases](htt
 ### First Login & Illustrated Setup Handbooks (PDF)
 
 - **Browser Access:** Open `https://localhost:8780/` (or your station's LAN IP), accept the local self-signed TLS certificate once, sign in with `admin`, and set your own password.
-- **Step-by-Step Beginner Handbooks:** Illustrated PDF manuals for Linux and Windows (`gnos-handbuch-setup-linux-*.pdf` and `gnos-handbuch-setup-windows-*.pdf`) are included on the **[GitHub Releases](https://github.com/DL4QB/gnos-ng/releases)** page.
+- **Step-by-Step Beginner Handbooks:** Illustrated PDF manuals for Linux and Windows (written in German): [`SETUP-MANUAL-LINUX.pdf`](SETUP-MANUAL-LINUX.pdf) and [`SETUP-MANUAL-WINDOWS.pdf`](SETUP-MANUAL-WINDOWS.pdf) in the repository root; the editable sources are in [`setup-manual/`](setup-manual/). The same PDFs are attached to each **[GitHub Release](https://github.com/DL4QB/gnos-ng/releases)**.
 - **Config Examples & Service Files:** [`examples/`](examples/) · [`etc/systemd/`](etc/systemd/).
 
 ---

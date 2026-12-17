@@ -30,6 +30,12 @@
   <a href="#-schnelleinstieg--in-2-minuten-einsatzbereit">In 2 Minuten starten</a>
 </p>
 
+<p>
+  📘 <b>Setup-Handbücher (PDF, einsteigerfreundlich, bebildert):</b>
+  <a href="SETUP-MANUAL-LINUX.pdf">Linux / Raspberry Pi</a> ·
+  <a href="SETUP-MANUAL-WINDOWS.pdf">Windows</a>
+</p>
+
 </div>
 
 <table>
@@ -281,7 +287,7 @@ Starte direkt mit den fertigen Installationspaketen von **[GitHub Releases](http
 ### Erstanmeldung & Bebilderte Handbücher (PDF)
 
 - **Browser-Zugang:** Öffne `https://localhost:8780/` (bzw. die LAN-IP), bestätige einmalig das lokale selbstsignierte TLS-Zertifikat, melde dich mit `admin` an und vergib sofort dein eigenes Passwort.
-- **Schritt-für-Schritt-Handbücher:** Die ausführlichen, bebilderten Einsteiger-PDFs für Linux und Windows (`gnos-handbuch-setup-linux-*.pdf` und `gnos-handbuch-setup-windows-*.pdf`) hängen an jedem **[GitHub-Release](https://github.com/DL4QB/gnos-ng/releases)**.
+- **Schritt-für-Schritt-Handbücher:** Die ausführlichen, bebilderten Einsteiger-PDFs für Linux und Windows [`SETUP-MANUAL-LINUX.pdf`](SETUP-MANUAL-LINUX.pdf) und [`SETUP-MANUAL-WINDOWS.pdf`](SETUP-MANUAL-WINDOWS.pdf) im Hauptordner des Repositorys; die bearbeitbaren Quellen liegen in [`setup-manual/`](setup-manual/). Dieselben PDFs hängen an jedem **[GitHub-Release](https://github.com/DL4QB/gnos-ng/releases)**.
 - **Beispielkonfigurationen & Dienstvorlagen:** [`examples/`](examples/) · [`etc/systemd/`](etc/systemd/).
 
 ---
