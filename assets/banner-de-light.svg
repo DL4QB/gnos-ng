@@ -59,8 +59,8 @@
     <text x="28" y="18" fill="#0369a1" font-family="ui-monospace, 'DejaVu Sans Mono', monospace" font-size="11.5" font-weight="700">AMATEURFUNK-DATENKOMMUNIKATION NEU GEDACHT</text>
 
     <text x="0" y="88" fill="#0f172a" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="800" letter-spacing="-1">GNOS-NG</text>
-    <rect x="272" y="54" width="170" height="26" rx="6" fill="url(#accent-blue-de)"/>
-    <text x="357" y="72" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, 'DejaVu Sans Mono', monospace" font-size="12.5" font-weight="800">NACHRICHTENZENTRALE</text>
+    <rect x="272" y="54" width="356" height="26" rx="6" fill="url(#accent-blue-de)"/>
+    <text x="450" y="71.5" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, 'DejaVu Sans Mono', monospace" font-size="11.5" font-weight="800">MULTINACHRICHTENZENTRALE BEI DB0SEP / DL4QB</text>
 
     <text x="0" y="126" fill="#334155" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18.5" font-weight="500">Multifunktionale Kreuzkommunikation über UKW, KW, HAMNET &amp; MeshCom</text>
     <text x="0" y="152" fill="#334155" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18.5" font-weight="500">mit selbstorganisierendem Mesh-Routing, Medien-Sync &amp; Web-Lagezentrum.</text>

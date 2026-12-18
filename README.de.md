@@ -3,7 +3,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/banner-de-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/banner-de-light.svg">
-  <img alt="GNOS-NG — Neue Generation der Amateurfunk-Datenkommunikation" src="assets/banner-de-light.svg" width="100%">
+  <img alt="GNOS-NG — Multinachrichtenzentrale bei DB0SEP / DL4QB" src="assets/banner-de-light.svg" width="100%">
 </picture>
 
 <br>
@@ -19,8 +19,8 @@
 [![Lizenz](https://img.shields.io/badge/Lizenz-GPL--2.0--or--later-6366F1?style=flat-square)](LICENSE)
 
 <h3>
-  Die neue Generation dezentraler Amateurfunk-Datenkommunikation —<br>
-  eine multifunktionale Nachrichtenzentrale mit Kreuzkommunikation über UKW, KW, MeshCom &amp; HAMNET.
+  Multinachrichtenzentrale bei DB0SEP / DL4QB —<br>
+  dezentrale Amateurfunk-Datenkommunikation mit Kreuzkommunikation über UKW, KW, MeshCom &amp; HAMNET.
 </h3>
 
 <p>
