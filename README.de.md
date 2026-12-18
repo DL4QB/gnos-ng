@@ -64,6 +64,8 @@
 </table>
 
 > **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **[dl4qb@darc.de](mailto:dl4qb@darc.de)** beantragen.
+>
+> **🌐 HAMNET per VPN nutzen:** Du kannst das HAMNET auch ganz simpel per VPN nutzen — ohne eigene HAMNET-Richtfunkanbindung. Die Einrichtung unter **[vpn.hamnet.network/w/](https://vpn.hamnet.network/w/)** funktioniert ganz unkompliziert über deinen **DARC-Login**.
 
 ---
 
@@ -303,6 +305,14 @@ Starte direkt mit den fertigen Installationspaketen von **[GitHub Releases](http
 - **Sendeschutz beim Neustart:** Updates und Funkgerätewechsel warten zuverlässig, bis laufende Aussendungen abgeschlossen sind (`txguard`).
 - **Automatisches Rollback nach 3 Versuchen:** Startet eine neue Version nicht sauber, stellt der integrierte Watchdog automatisch die vorherige Installation samt Konfiguration wieder her.
 - **Komplettsicherung auf Knopfdruck:** Exportiere und lade vollständige Stations-Snapshots (Konfiguration, SQLite-Postfach/BBS, Schlüssel) jederzeit unter *Einstellungen → Sicherung*.
+
+---
+
+## 📡 Spezielle Dienste & Optionen bei DB0SEP
+
+Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Station DB0SEP** zur Verfügung (nicht auf beliebigen eigenen Stationen). Eine Übersicht und Beschreibung dieser speziellen DB0SEP-Optionen findest du direkt auf der QRZ-Seite von DB0SEP:
+
+- **🔗 [qrz.com/db/DB0SEP](https://www.qrz.com/db/DB0SEP)** — Dokumentation der exklusiv bei **DB0SEP** nutzbaren Optionen und Dienste.
 
 ---
 

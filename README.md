@@ -64,6 +64,8 @@
 </table>
 
 > **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **[dl4qb@darc.de](mailto:dl4qb@darc.de)** beantragen.
+>
+> **🌐 HAMNET per VPN nutzen:** Du kannst das HAMNET auch ganz simpel per VPN nutzen — ohne eigene HAMNET-Richtfunkanbindung. Die Einrichtung unter **[vpn.hamnet.network/w/](https://vpn.hamnet.network/w/)** funktioniert ganz unkompliziert über deinen **DARC-Login**.
 
 ---
 
@@ -306,6 +308,14 @@ Starte direkt mit den fertigen Installationspaketen von **[GitHub Releases](http
 
 ---
 
+## 📡 Spezielle Dienste & Optionen bei DB0SEP
+
+Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Station DB0SEP** zur Verfügung (nicht auf beliebigen eigenen Stationen). Eine Übersicht und Beschreibung dieser speziellen DB0SEP-Optionen findest du direkt auf der QRZ-Seite von DB0SEP:
+
+- **🔗 [qrz.com/db/DB0SEP](https://www.qrz.com/db/DB0SEP)** — Dokumentation der exklusiv bei **DB0SEP** nutzbaren Optionen und Dienste.
+
+---
+
 ## 💬 Unterstützung, Mitarbeit & Lizenz
 
 - **Fragen, Ideen & Fehlerberichte:** Bitte über **[GitHub Issues](https://github.com/DL4QB/gnos-ng/issues)** melden (inkl. Betriebssystem, Version aus `CHANGELOG.md` und anonymisierten Logs — niemals `gnos.ini`, HAMNET-Schlüssel oder Passwörter hochladen).
@@ -389,6 +399,8 @@ Starte direkt mit den fertigen Installationspaketen von **[GitHub Releases](http
 </table>
 
 > **🔑 HAMNET Access:** Want to connect via **HAMNET** to the central station? You need a personal activation key — request yours by e-mail to **[dl4qb@darc.de](mailto:dl4qb@darc.de)** and make sure to include your **callsign**.
+>
+> **🌐 Using HAMNET via VPN:** You can also access HAMNET very easily via VPN — no dedicated RF HAMNET link required. Setup at **[vpn.hamnet.network/w/](https://vpn.hamnet.network/w/)** works simply with your **DARC login**.
 
 ---
 
@@ -628,6 +640,14 @@ Get your station on the air with pre-built packages from **[GitHub Releases](htt
 - **TX-Safe Restarts:** Updates and rig switches automatically wait for active RF transmissions to finish (`txguard`).
 - **3-Attempt Automatic Rollback:** If a new version fails to start cleanly, the watchdog restores your previous installation and config automatically.
 - **One-Click Station Backup:** Export and restore full station snapshots (settings, SQLite mail/BBS, keys) anytime under **Settings → Backup**.
+
+---
+
+## 📡 Exclusive Services & Options at DB0SEP
+
+Certain central features and gateway options are **exclusively available via DB0SEP** (not on arbitrary standalone stations). You can find the full overview and description of these DB0SEP-only options on DB0SEP's QRZ page:
+
+- **🔗 [qrz.com/db/DB0SEP](https://www.qrz.com/db/DB0SEP)** — Documentation of the options and services available exclusively at **DB0SEP**.
 
 ---
 
