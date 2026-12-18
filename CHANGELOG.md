@@ -5,11 +5,13 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
-## 0.47.25 – 18.12.2026 (Mail-Auftraege nur auf der Zentrale, Setup-Vorlage repariert)
+## 0.47.26 – 18.12.2026 (Mesh-Routing: seltenere HELLO, schnelleres Umschwenken; enthaelt die nie veroeffentlichte 0.47.25)
 
-- MeshCom-Mail-Auftraege `m:` an fremde Rufzeichen und `mi:` nimmt nur noch die Zentrale an; normale Stationen antworten "mail service not available here" (`m:` an die eigene Station und das Menue "Internet-Mail" arbeiten wie bisher).
-- Fehler behoben: In `setup.sh`, im Windows-Setup und in den Beispiel-INIs standen seit 0.47.8 im Block `[mesh_route]` kaputte Zeilen; eine frisch installierte `gnos.ini` liess sich nicht laden. Selbst-Update und vorhandene Installationen waren nicht betroffen.
-- `mailgw.ini.example` und die Vorgabe `reply_pattern` nennen nur noch die Beispieladresse `example.org`.
+- Adaptiver HELLO-Takt: bei Ruhe waechst der Abstand von 200 s bis 900 s (UKW) bzw. 3600 s (HAMNET), bei vielen UKW-Nachbarn waechst der Mindestabstand mit; jedes HELLO kuendigt seinen Takt an (Flags `v`/`w`). Mit einem aelteren Nachbarn bleibt es bei 200 s. Neue Schluessel `hello_adaptive`, `hello_max_ukw`, `hello_max_hamnet`, `hello_density`, `fast_hello`.
+- Neuer Nachbar: Schnell-HELLO nach 5-30 s; Fenster-HELLO bei langen Nachbarlisten laesst die Gegenseite nicht mehr flackern.
+- Schnelleres Umschwenken (`fast_failover`): Faellt der erste Hop aus und gibt es einen gehoerten zweiten Weg, endet die Funkrunde nach dem ersten Fehlversuch; ohne Restroute startet sofort eine Ersatzsuche (ohne Backoff, ohne Ringstufe 1).
+- MeshCom-Mail-Auftraege `m:` an fremde Rufzeichen und `mi:` nimmt nur noch die Zentrale an; normale Stationen antworten "mail service not available here".
+- Fehler behoben: kaputte Zeilen in `[mesh_route]` in `setup.sh`, Windows-Setup und Beispiel-INIs (seit 0.47.8; neue `gnos.ini` ließ sich nicht laden); `reply_pattern` und `mailgw.ini.example` nennen nur noch `example.org`.
 
 ## 0.47.24 – 17.12.2026 (Testversion fuer das Update von GitHub)
 

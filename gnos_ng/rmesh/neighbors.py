@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 try:
-    from .frames import Hello, HelloItem
+    from .frames import Hello, HelloItem, parse_flags
 except ImportError:  # frames.py entsteht parallel; Ersatz mit gleichen Feldern
     @dataclass(frozen=True)
     class HelloItem:
@@ -29,6 +29,17 @@ except ImportError:  # frames.py entsteht parallel; Ersatz mit gleichen Feldern
         seq: int
         flags: str
         items: tuple[HelloItem, ...] = ()
+
+    def parse_flags(flags: str) -> tuple[bool, Optional[float]]:
+        return (False, None)
+
+
+def _neighbor_valid_s(base_valid: float, flags: str) -> float:
+    """Gueltigkeit je Nachbar: max(neighbor_valid, 3.5 * angekuendigter Takt)."""
+    _, interval_s = parse_flags(flags)
+    if interval_s is not None:
+        return max(base_valid, 3.5 * interval_s)
+    return base_valid
 
 
 # Wie frames.MAX_ITEMS, hier lokal (neighbors importiert nur Hello/HelloItem).
@@ -135,6 +146,7 @@ class NeighborTable:
             n.last_hello = now
             n.hellos += 1
             n.flags = str(hello.flags or "")
+            n._valid_s = _neighbor_valid_s(self.valid_s, n.flags)
             # Verlustquote aus Sequenzluecken
             seq = self._seq_window(key)
             if not seq:
@@ -153,6 +165,9 @@ class NeighborTable:
                     n.rx_quality = len(seq) / expected
                 # diff == 0: Duplikat, Qualitaet unveraendert
             # Bidirektionalitaet: eigenes Rufzeichen in hello.items?
+            # Bei Fenster-HELLO (Flag w) ohne eigenes Rufzeichen bleibt der
+            # bestehende Zustand bis zum Ablauf der Gueltigkeit erhalten.
+            windowed, _ = parse_flags(n.flags)
             heard = False
             quality = -1
             for item in (hello.items or ()):
@@ -160,9 +175,14 @@ class NeighborTable:
                     heard = True
                     quality = item.quality
                     break
-            n.they_hear_me = heard
-            n.their_quality = quality
-            n.they_hear_me_at = now if heard else 0.0
+            if heard:
+                n.they_hear_me = True
+                n.their_quality = quality
+                n.they_hear_me_at = now
+            elif not windowed:
+                n.they_hear_me = False
+                n.their_quality = -1
+                n.they_hear_me_at = 0.0
             return n
 
     def observe_frame(self, src, port, medium, direct: bool) -> None:
@@ -220,7 +240,7 @@ class NeighborTable:
         with self._lock:
             for key in list(self._table):
                 n = self._table[key]
-                if now - n.last_heard > self.valid_s:
+                if now - n.last_heard > n._valid_s:
                     del self._table[key]
                     self._seq.pop(key, None)
                     removed.append(key)
@@ -268,7 +288,7 @@ class NeighborTable:
         with self._lock:
             best = {}
             for n in self._table.values():
-                if now - n.last_heard > self.valid_s:
+                if now - n.last_heard > n._valid_s:
                     continue
                 quality = -1 if n.heard_only else int(round(n.rx_quality * 9))
                 item = HelloItem(call=n.call, bidir=n.bidir, quality=quality)
@@ -376,7 +396,7 @@ class NeighborTable:
                     heard_only=bool(rec.get("heard_only", False)),
                 )
                 n._clock = self._clock
-                n._valid_s = self.valid_s
+                n._valid_s = _neighbor_valid_s(self.valid_s, n.flags)
                 self._table[(call, medium)] = n
                 count += 1
             return count

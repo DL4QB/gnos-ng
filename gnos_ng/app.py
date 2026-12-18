@@ -12314,6 +12314,21 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                                         self._radio_lock_base())
         if state is old:
             return
+        # Erster Fehlschlag einer Runde: gibt es eine Mesh-Alternative mit
+        # anderem, gehoertem erstem Hop, wird die Runde sofort beendet statt
+        # 60 s auf den zweiten Anruf zu warten.
+        if state.tries == 1:
+            alt = self._rmesh_alternative_hop(call)
+            if alt:
+                state = mailroute.abandon(old, now, getattr(port, "name", ""),
+                                          self._radio_lock_base())
+                self.store.radio_put(key, state)
+                self.rmesh_link_failed(call)
+                self.log.info("mesh routing: first round to %s cut short, "
+                              "alternative via %s exists", call, alt)
+                self._radio_report_lock(key, state, now)
+                self._retry_soon()
+                return
         self.store.radio_put(key, state)
         if not state.tries:
             self.rmesh_link_failed(call)

@@ -25,6 +25,54 @@ _CALL_RE = re.compile(r"^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$")
 _SEQ_RE = re.compile(r"^[0-9]{1,5}$")
 # Flags: "-" (keine) oder Kleinbuchstaben ohne Trennzeichen.
 _FLAGS_RE = re.compile(r"^[a-z]+$")
+# Takt-Klassen a..z: a=100 s, jede Stufe +20 %, z=9540 s.
+INTERVAL_CLASSES = tuple(int(round(100 * (1.2 ** k))) for k in range(26))
+
+
+def class_seconds(letter: str) -> float:
+    """Sekundenwert einer Takt-Klasse a..z."""
+    if not isinstance(letter, str) or len(letter) != 1 or not ("a" <= letter <= "z"):
+        raise ValueError(f"invalid interval class: {letter!r}")
+    return float(INTERVAL_CLASSES[ord(letter) - ord("a")])
+
+
+def interval_class(seconds: float) -> str:
+    """Kleinste Takt-Klasse a..z, deren Sekunden >= seconds (Deckel z)."""
+    for idx, val in enumerate(INTERVAL_CLASSES):
+        if val >= seconds:
+            return chr(ord("a") + idx)
+    return "z"
+
+
+def parse_flags(flags: str) -> tuple[bool, Optional[float]]:
+    """Liest HELLO-Flags (w=Fenster, v<L>=Taktklasse); wirft nie."""
+    if not isinstance(flags, str) or not flags or flags == "-":
+        return (False, None)
+    windowed = False
+    interval_s: Optional[float] = None
+    i = 0
+    n = len(flags)
+    while i < n:
+        ch = flags[i]
+        if ch == "v":
+            if i + 1 < n and "a" <= flags[i + 1] <= "z":
+                interval_s = class_seconds(flags[i + 1])
+                i += 2
+                continue
+        elif ch == "w":
+            windowed = True
+        i += 1
+    return (windowed, interval_s)
+
+
+def build_flags(windowed: bool, interval_s: Optional[float]) -> str:
+    """Baut HELLO-Flags aus Kleinbuchstaben: m[w][v<L>]."""
+    out = "m"
+    if windowed:
+        out += "w"
+    if interval_s is not None:
+        out += "v" + interval_class(interval_s)
+    return out
 
 
 @dataclass(frozen=True)

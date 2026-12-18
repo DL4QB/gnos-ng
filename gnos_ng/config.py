@@ -456,6 +456,12 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "enabled": "yes",
         "hello_interval": "200",       # s zwischen zwei HELLO je Port
         "hello_jitter": "30",          # +/- s Zufallsanteil
+        "hello_adaptive": "yes",       # adaptiver HELLO-Takt (bei Ruhe verlangsamen)
+        "hello_max_ukw": "900",        # s Hoechstabstand auf UKW
+        "hello_max_hamnet": "3600",    # s Hoechstabstand auf HAMNET
+        "hello_density": "10",         # UKW-Nachbarn ab denen Mindestabstand waechst (0 = aus)
+        "fast_hello": "yes",           # Schnell-HELLO bei neuem Nachbarn
+        "fast_failover": "yes",        # sofortiger Routenwechsel bei Linkfehler
         "neighbor_valid": "700",       # s bis ein Nachbar ausser Dienst gilt
         "max_hops": "16",
         "route_ttl": "700",            # s Gueltigkeit einer Route

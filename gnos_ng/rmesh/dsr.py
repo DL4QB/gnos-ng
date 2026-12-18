@@ -223,7 +223,7 @@ class DsrEngine:
             if running is not None and running.state == "searching":
                 return self._search_dict(running, now)
             nxt = self._backoff.get(target)
-            if nxt is not None and now < nxt and reason != "manual":
+            if nxt is not None and now < nxt and reason not in ("manual", "failover"):
                 return {"state": "backoff", "retry_in": max(0.0, nxt - now)}
             self._prune_window(self._tx_times, now)
             if len(self._tx_times) >= self.cfg.rate_per_min:
@@ -238,6 +238,12 @@ class DsrEngine:
             stages = tuple(t for t in self.cfg.ring if t <= eff)
             if not stages:
                 return {"state": "error", "error": "max_hops too small"}
+            # Failover: die nahe Stufe 1 ueberspringen (der alte Nachbar ist
+            # ohnehin weg), wenn eine Stufe >= 3 existiert.
+            if reason == "failover":
+                upper = tuple(t for t in stages if t >= 3)
+                if upper:
+                    stages = upper
             self._drop_search(target)
             search = _Search(target=target, state="searching", step=0,
                              steps=len(stages), stages=stages, ttl=stages[0],

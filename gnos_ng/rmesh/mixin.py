@@ -134,8 +134,11 @@ class RMeshMixin:
         core = self._rmesh_core
         mono = time.monotonic()
         media = self._rmesh_media()
-        interval = core.settings.hello_interval
-        jitter = core.settings.hello_jitter
+        for pname in core.pop_hello_requests():
+            due = self._rmesh_next.get(pname)
+            fast_due = mono + random.uniform(5.0, 30.0)
+            if due is None or fast_due < due:
+                self._rmesh_next[pname] = fast_due
         for pname, port in list(getattr(self, "ports", {}).items()):
             if not getattr(port, "running", False):
                 continue
@@ -156,11 +159,13 @@ class RMeshMixin:
                 self._rmesh_next[pname] = mono + random.uniform(*BUSY_RETRY)
                 continue
             if self._rmesh_send_hello(port, pname, kind):
-                self._rmesh_next[pname] = mono + interval + random.uniform(-jitter, jitter)
+                self._rmesh_next[pname] = mono + core.next_hello_delay(pname, kind)
             else:
                 self._rmesh_next[pname] = mono + random.uniform(*BUSY_RETRY)
         self._rmesh_links_alive()
         core.tick()
+        for msg in core.pop_hello_logs():
+            self.log.info(msg)
         self._rmesh_kick_mail()
         if mono - self.__dict__.get("_rmesh_house", 0.0) >= 60.0:
             self._rmesh_house = mono
@@ -214,8 +219,8 @@ class RMeshMixin:
         fire = False
         for item in self._rmesh_core.dsr.searches():
             key = (item.get("target"), item.get("rid"))
-            if item.get("reason") == "mail" and item.get("state") == "found" \
-                    and key not in done:
+            if item.get("reason") in ("mail", "failover") \
+                    and item.get("state") == "found" and key not in done:
                 done.add(key)
                 fire = True
         if len(done) > 200:
@@ -388,8 +393,81 @@ class RMeshMixin:
         try:
             if self._rmesh_core.note_link_failure(call):
                 self.log.info("mesh routing: link to %s marked down", call)
+                self._rmesh_failover_search(call)
         except Exception:
             self.log.exception("mesh routing: link failure note failed")
+
+    def rmesh_has_alternative(self, call: str) -> bool:
+        """Gibt es fuer eine wartende Mail, deren Route ueber ``call`` (erster
+        Hop) laeuft, eine Alternative mit anderem, frisch gehoertem erstem Hop?
+        Fehler werden geschluckt und als ``False`` gewertet."""
+        return bool(self._rmesh_alternative_hop(call))
+
+    def _rmesh_alternative_hop(self, call: str) -> str:
+        """Erster Hop einer Alternative zu ``call`` ("" = keine).
+
+        Nur wenn ``[mesh_route] fast_failover`` an ist und Mesh-Mail-Routing
+        aktiv ist.  Eine Alternative zaehlt, wenn es zu einem Ziel, das eine
+        wartende Mail ueber ``call`` fuehrt, eine weitere nicht blockierte
+        Route mit anderem erstem Hop gibt und dieser erste Hop innerhalb
+        ``mheard_max_age`` gehoert wurde."""
+        if not self._rmesh_mail_on():
+            return ""
+        if not self.cfg.getbool(SECTION, "fast_failover", True):
+            return ""
+        try:
+            base = (call or "").upper().split("-")[0]
+            if not base:
+                return ""
+            max_age = self.cfg.getint("smtp", "mheard_max_age", 960)
+            for msg in self.store.list_outbox(500):
+                if msg.state not in ("queued", "deferred"):
+                    continue
+                cands = self._rmesh_routes_for((msg.to_call or "").upper())
+                if not any(r.next_hop.split("-")[0] == base for r in cands):
+                    continue
+                for r in cands:
+                    if r.next_hop.split("-")[0] == base:
+                        continue
+                    if self.mheard.has(r.next_hop, max_age):
+                        return r.next_hop
+        except Exception:
+            self.log.exception("mesh routing: alternative check failed")
+        return ""
+
+    def _rmesh_failover_search(self, call: str) -> None:
+        """Nach Linkausfall zu ``call`` sofort eine Route fuer wartende Mails
+        suchen, die jetzt keinen nutzbaren Weg mehr haben."""
+        if not self.cfg.getbool(SECTION, "fast_failover", True):
+            return
+        try:
+            base = (call or "").upper().split("-")[0]
+            if not base:
+                return
+            max_age = self.cfg.getint("smtp", "mheard_max_age", 960)
+            searched: set[str] = set()
+            for msg in self.store.list_outbox(500):
+                if msg.state not in ("queued", "deferred"):
+                    continue
+                dest = (msg.to_call or "").upper()
+                db = dest.split("-")[0]
+                if db == base or db in searched:
+                    continue
+                if self._rmesh_routes_for(dest):
+                    continue
+                if self.mheard.has(dest, max_age) or self._mesh_heard(dest):
+                    continue
+                if not self._rmesh_core.is_known(db):
+                    continue
+                searched.add(db)
+                self.log.info("mesh routing: failover search for %s after "
+                              "link to %s down", dest, call)
+                try:
+                    self._rmesh_core.find(db, reason="failover")
+                except Exception:
+                    self.log.exception("mesh routing: failover search failed")
+        except Exception:
+            self.log.exception("mesh routing: failover search failed")
 
     # -- Zustellbestaetigung und Duplikat-Register -----------------------
     ACK_PREFIX = "GNOS-ACK "
@@ -599,7 +677,7 @@ class RMeshMixin:
         limited = mono - self.__dict__.get("_rmesh_kick_at", -1e9) < 30.0
         if not limited:
             self._rmesh_kick_at = mono
-            interval = self._rmesh_core.settings.hello_interval
+            self._rmesh_core.hello_reset()
             media = self._rmesh_media()
             for pname, port in list(getattr(self, "ports", {}).items()):
                 kind = self._rmesh_kind(port)
@@ -609,7 +687,9 @@ class RMeshMixin:
                     continue
                 if self._rmesh_send_hello(port, pname, kind):
                     sent += 1
-                    self._rmesh_next[pname] = mono + interval + random.uniform(-10.0, 10.0)
+                    self._rmesh_next[pname] = mono + self._rmesh_core.next_hello_delay(pname, kind)
+            for msg in self._rmesh_core.pop_hello_logs():
+                self.log.info(msg)
         mails = 0
         try:
             mails = len([m for m in self.store.list_outbox(limit=500)

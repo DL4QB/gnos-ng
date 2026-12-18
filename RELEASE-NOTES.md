@@ -2,10 +2,12 @@
 
 ## Unveröffentlicht
 
-## 0.47.25 – 18.12.2026
+## 0.47.26 – 18.12.2026
 
+- Das Mesh-Routing sendet HELLO bei ruhigem Netz seltener (UKW bis 15 Minuten, HAMNET bis 1 Stunde); bei aelteren Nachbarn bleibt der alte Takt
+- Faellt die naechste Station auf dem Weg einer Mail aus, wechselt GNOS schneller auf einen anderen Weg oder sucht sofort einen neuen
 - Mail-Auftraege per MeshCom (m: an andere Stationen, mi:) bearbeitet nur noch die Zentrale; die Internet-Mail im Menue funktioniert wie bisher
-- Frische Installationen: ein Fehler in der Vorlage der Mesh-Routing-Einstellungen ist behoben, die neu angelegte gnos.ini laesst sich wieder laden
+- Frische Installationen: ein Fehler in der Vorlage der Mesh-Routing-Einstellungen ist behoben, die neue gnos.ini laesst sich wieder laden
 - Die Beispieldatei fuer das Internet-Mail-Gateway enthaelt nur noch eine Beispieladresse
 
 ## 0.47.24 – 17.12.2026

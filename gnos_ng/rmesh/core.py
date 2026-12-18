@@ -6,6 +6,7 @@ was der Kern ueber den ``send``-Rueckruf ausgibt.
 """
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -26,6 +27,11 @@ class MeshSettings:
 
     hello_interval: float = 200.0
     hello_jitter: float = 30.0
+    hello_adaptive: bool = True
+    hello_max_ukw: float = 900.0
+    hello_max_hamnet: float = 3600.0
+    hello_density: int = 10
+    fast_hello: bool = True
     neighbor_valid: float = 700.0
     neighbor_fail: float = 0.0          # 0 = 3 * hello_interval
     max_hops: int = 16
@@ -52,8 +58,17 @@ class MeshSettings:
             except (TypeError, ValueError):
                 return default
 
+        def flag(key, default):
+            raw = cfg.get(section, key, "yes" if default else "no")
+            return str(raw).strip().lower() in ("1", "yes", "true", "on")
+
         d.hello_interval = max(10.0, num("hello_interval", d.hello_interval))
         d.hello_jitter = max(0.0, num("hello_jitter", d.hello_jitter))
+        d.hello_adaptive = flag("hello_adaptive", d.hello_adaptive)
+        d.hello_max_ukw = max(10.0, min(3600.0, num("hello_max_ukw", d.hello_max_ukw)))
+        d.hello_max_hamnet = max(10.0, min(3600.0, num("hello_max_hamnet", d.hello_max_hamnet)))
+        d.hello_density = max(0, num("hello_density", d.hello_density, int))
+        d.fast_hello = flag("fast_hello", d.fast_hello)
         d.neighbor_valid = max(60.0, num("neighbor_valid", d.neighbor_valid))
         d.max_hops = max(1, num("max_hops", d.max_hops, int))
         d.route_ttl = max(30.0, num("route_ttl", d.route_ttl))
@@ -113,6 +128,12 @@ class MeshCore:
         self._seq: dict[str, int] = {}
         self._known: dict[str, float] = {}     # Grundruf -> Zeit: nimmt am Mesh teil
         self._down: set[tuple[str, str]] = set()
+        self._hello_state: dict[str, dict] = {}
+        self._hello_k: dict[str, int] = {}
+        self._bidir_state: dict[tuple[str, str], bool] = {}
+        self._hello_requests: list[str] = []
+        self._fast_hello_at: dict[str, float] = {}
+        self._hello_logs: list[str] = []
         self.stats = {"hello_tx": 0, "hello_rx": 0, "ignored": 0,
                       "mirror_ignored": 0, "mirror_skipped": 0}
 
@@ -185,47 +206,218 @@ class MeshCore:
         self.neighbors.observe_frame((src or "").upper(), port, medium, direct)
 
     def _on_hello(self, hello: mf.Hello, src: str, port: str, medium: str) -> None:
+        prev = self.neighbors.get(src, medium)
+        is_new = prev is None or prev.heard_only
+        prev_bidir = prev.bidir if prev is not None else False
         nb = self.neighbors.observe_hello(src, port, medium, hello)
         self._count("hello_rx")
         if nb is None:
             return
+        now_bidir = nb.bidir
         with self._lock:
             self._down.discard((self.own, nb.call))
-        if nb.bidir:
+            self._bidir_state[(nb.call, medium)] = now_bidir
+        if is_new or prev_bidir != now_bidir:
+            self._mark_medium_changed(medium)
+        if is_new and self.settings.fast_hello:
+            too_dense = (
+                medium == "UKW"
+                and self.settings.hello_density > 0
+                and len(self._hello_heard_neighbors("UKW")) > 2 * self.settings.hello_density
+            )
+            if not too_dense:
+                now = self._clock()
+                with self._lock:
+                    last_fast = self._fast_hello_at.get(port, -1e9)
+                    if now - last_fast >= 120.0:
+                        self._fast_hello_at[port] = now
+                        if port not in self._hello_requests:
+                            self._hello_requests.append(port)
+                        self._hello_logs.append(
+                            f"mesh routing: fast hello on {port} for new neighbor {nb.call}"
+                        )
+        if now_bidir:
             self._learn(nb, hello, medium)
 
     def _learn(self, nb, hello: mf.Hello, medium: str) -> None:
         """Direkte und angekuendigte 2-Hop-Routen aus einem bestaetigten HELLO."""
         q = max(0.0, min(1.0, nb.rx_quality))
-        self.routes.add((nb.call,), medium, "direct", quality=q)
+        _, interval_s = mf.parse_flags(hello.flags)
+        ttl = self.settings.route_ttl
+        if interval_s is not None:
+            ttl = max(ttl, 3.5 * interval_s)
+        self.routes.add((nb.call,), medium, "direct", quality=q, ttl=ttl)
         for item in hello.items:
             if not item.bidir or item.call == self.own or item.call == nb.call:
                 continue
             qi = q if item.quality < 0 else min(q, item.quality / 9.0)
-            self.routes.add((nb.call, item.call), medium, "rip", quality=qi)
+            self.routes.add((nb.call, item.call), medium, "rip", quality=qi, ttl=ttl)
 
     # -- Aussendung -----------------------------------------------------
+    def _hello_heard_neighbors(self, medium: str) -> list:
+        """Nachbarn eines Mediums mit mindestens einem HELLO (nicht heard_only)."""
+        return [
+            nb for nb in self.neighbors.neighbors()
+            if nb.medium == medium and not nb.heard_only and nb.last_hello > 0.0
+        ]
+
+    def _hello_floor_cap(self, medium: str) -> tuple[float, float, str]:
+        """Berechnet (floor, cap, grund) fuer den HELLO-Takt eines Mediums."""
+        s = self.settings
+        floor = s.hello_interval
+        reason = "stable"
+        if s.hello_adaptive and medium == "UKW" and s.hello_density > 0:
+            n = len(self._hello_heard_neighbors("UKW"))
+            if n > s.hello_density:
+                floor = s.hello_interval * n / s.hello_density
+                reason = "density"
+        floor = min(3600.0, floor)
+        max_med = s.hello_max_hamnet if medium == "HAMNET" else s.hello_max_ukw
+        cap = min(3600.0, max(floor, max_med))
+        return (floor, cap, reason)
+
+    def _legacy_neighbor(self, medium: str) -> Optional[str]:
+        """Liefert das erste Rufzeichen ohne Takt-Hinweis v auf dem Medium."""
+        for nb in self._hello_heard_neighbors(medium):
+            _, interval_s = mf.parse_flags(nb.flags)
+            if interval_s is None:
+                return nb.call
+        return None
+
+    def _cap_for_z(self, current: float, k: int) -> float:
+        """Begrenzt current so, dass (current + Jitter) * k Klasse z nicht sprengt."""
+        max_z = mf.class_seconds("z")
+        k = max(1, int(k))
+        budget = max_z / k
+        jitter = max(self.settings.hello_jitter, 0.15 * current)
+        if current + jitter <= budget:
+            return current
+        c1 = budget / 1.15
+        c2 = budget - self.settings.hello_jitter
+        limit = c1 if 0.15 * c1 >= self.settings.hello_jitter else c2
+        return max(10.0, min(current, limit))
+
+    def _next_interval_params(self, port: str, medium: str, k: int) -> tuple[float, str]:
+        """Ermittelt (naechster_takt, grund) fuer einen Port ohne Zustand fortzuschreiben."""
+        medium = (medium or "UKW").upper()
+        floor, cap, floor_reason = self._hello_floor_cap(medium)
+        if not self.settings.hello_adaptive:
+            return (self._cap_for_z(self.settings.hello_interval, k), "stable")
+        legacy = self._legacy_neighbor(medium)
+        st = self._hello_state.get(port)
+        if legacy is not None:
+            # alte Stationen rechnen fest mit 700 s Gueltigkeit: Takt wie bisher,
+            # auch bei hoher Dichte (kein Abfall bei alten Nachbarn)
+            target = self.settings.hello_interval
+            reason = f"legacy neighbor {legacy}"
+        elif st is None or st["changed"]:
+            target = floor
+            reason = "change" if (st is not None and st["changed"]) else floor_reason
+        else:
+            target = min(cap, max(floor, st["current"] * 2.0))
+            reason = floor_reason if floor_reason == "density" and target == floor else "stable"
+        target = self._cap_for_z(target, k)
+        return (target, reason)
+
+    def _mark_medium_changed(self, medium: str) -> None:
+        medium = (medium or "").upper()
+        with self._lock:
+            for st in self._hello_state.values():
+                if st["medium"] == medium:
+                    st["changed"] = True
+
     def hello_text(self, port: str, medium: str) -> str:
         """Naechster HELLO-Text fuer einen Port (Sequenznummer je Port)."""
+        medium = (medium or "UKW").upper()
         with self._lock:
             seq = (self._seq.get(port, self._rng.randrange(0, 65536)) + 1) % 65536
             self._seq[port] = seq
         items = self.neighbors.hello_items(medium, limit=1000)
-        fit = self._hello_fit(seq, items)
-        if fit and len(items) > fit:
+        fit = self._hello_fit(seq, items, "mva")
+        windowed = bool(fit and len(items) > fit)
+        if windowed:
             # Mehr Nachbarn als in einen Frame passen: ein Fenster der (nach Ruf
             # sortierten) Liste je HELLO, das mit der Sequenznummer weiterlaeuft.
-            # So kommt jede Station innerhalb weniger HELLO vor (Gueltigkeit 700 s).
+            fit = self._hello_fit(seq, items, "mwva")
+            k = math.ceil(len(items) / fit) if fit > 0 else 1
             items = sorted(items, key=lambda it: it.call)
             start = (seq * fit) % len(items)
             items = items[start:] + items[:start]
-        return mf.encode_hello(seq, FLAGS, items)
+        else:
+            k = 1
+        with self._lock:
+            self._hello_k[port] = k
+            target, _ = self._next_interval_params(port, medium, k)
+        jitter = max(self.settings.hello_jitter, 0.15 * target)
+        announced = (target + jitter) * k
+        flags = mf.build_flags(windowed, announced)
+        return mf.encode_hello(seq, flags, items)
 
     @staticmethod
-    def _hello_fit(seq: int, items: list) -> int:
+    def _hello_fit(seq: int, items: list, flags: str = FLAGS) -> int:
         """Wie viele Eintraege passen (von vorn) in einen HELLO-Frame."""
-        text = mf.encode_hello(seq, FLAGS, items)
+        text = mf.encode_hello(seq, flags, items)
         return 0 if text.endswith(" -") else text.count(",") + 1
+
+    def next_hello_delay(self, port: str, medium: str) -> float:
+        """Liefert den Abstand bis zum naechsten HELLO und schreibt den Zustand fort."""
+        medium = (medium or "UKW").upper()
+        now = self._clock()
+        with self._lock:
+            k = self._hello_k.get(port, 1)
+            target, reason = self._next_interval_params(port, medium, k)
+            st = self._hello_state.get(port)
+            prev_current = st["current"] if st is not None else None
+            self._hello_state[port] = {
+                "medium": medium,
+                "current": target,
+                "last_sent": now,
+                "changed": False,
+                "reason": reason,
+            }
+            if prev_current is not None and abs(target - prev_current) >= 1.0:
+                self._hello_logs.append(
+                    f"mesh routing: hello interval on {port} now {int(round(target))} s ({reason})"
+                )
+            elif prev_current is None and reason != "stable":
+                self._hello_logs.append(
+                    f"mesh routing: hello interval on {port} now {int(round(target))} s ({reason})"
+                )
+        jitter = max(self.settings.hello_jitter, 0.15 * target)
+        delay = target + self._rng.uniform(-jitter, jitter)
+        return max(1.0, delay)
+
+    def hello_reset(self, port: Optional[str] = None) -> None:
+        """Setzt den adaptiven HELLO-Takt fuer einen oder alle Ports auf floor zurueck."""
+        with self._lock:
+            if port is None:
+                for st in self._hello_state.values():
+                    st["changed"] = True
+            elif port in self._hello_state:
+                self._hello_state[port]["changed"] = True
+
+    def current_hello_interval(self, port: str, medium: str = "UKW") -> float:
+        """Aktueller HELLO-Grundtakt eines Ports (fuer Anzeige/Tests)."""
+        with self._lock:
+            st = self._hello_state.get(port)
+            if st is not None:
+                return float(st["current"])
+        floor, _, _ = self._hello_floor_cap((medium or "UKW").upper())
+        return float(floor)
+
+    def pop_hello_requests(self) -> list[str]:
+        """Liefert Ports mit angefordertem Schnell-HELLO und leert die Liste."""
+        with self._lock:
+            out = list(self._hello_requests)
+            self._hello_requests.clear()
+            return out
+
+    def pop_hello_logs(self) -> list[str]:
+        """Liefert aufgelaufene Takt-Logmeldungen und leert die Liste."""
+        with self._lock:
+            out = list(self._hello_logs)
+            self._hello_logs.clear()
+            return out
 
     def note_hello_sent(self) -> None:
         self._count("hello_tx")
@@ -236,14 +428,29 @@ class MeshCore:
         self.dsr.tick()
         for call, medium in self.neighbors.expire():
             self._link_down(call)
+            with self._lock:
+                self._bidir_state.pop((call, medium), None)
+            self._mark_medium_changed(medium)
         self.routes.expire()
-        fail = self.settings.neighbor_fail or 3.0 * self.settings.hello_interval
         now = self._clock()
         for nb in self.neighbors.neighbors():
+            key = (nb.call, nb.medium)
+            cur_bidir = nb.bidir
+            with self._lock:
+                prev_bidir = self._bidir_state.get(key)
+                self._bidir_state[key] = cur_bidir
+            if prev_bidir is not None and prev_bidir != cur_bidir:
+                self._mark_medium_changed(nb.medium)
             if nb.heard_only or nb.last_hello <= 0.0:
                 continue
+            if self.settings.neighbor_fail > 0:
+                fail = self.settings.neighbor_fail
+            else:
+                _, interval_s = mf.parse_flags(nb.flags)
+                fail = 3.0 * (interval_s if interval_s is not None else self.settings.hello_interval)
             if now - nb.last_hello > fail:
-                self._link_down(nb.call)
+                if self._link_down(nb.call):
+                    self._mark_medium_changed(nb.medium)
 
     def link_alive(self, base: str, medium: str) -> int:
         """Offene Verbindung zu einem Nachbarn: Nachbar und Routen darueber frischen."""
@@ -256,13 +463,14 @@ class MeshCore:
                 self._down.discard((self.own, call))
         return count
 
-    def _link_down(self, call: str) -> None:
+    def _link_down(self, call: str) -> bool:
         key = (self.own, call)
         with self._lock:
             if key in self._down:
-                return
+                return False
             self._down.add(key)
         self.dsr.link_failed(self.own, call)
+        return True
 
     def note_link_failure(self, call: str) -> bool:
         """Zustellung zu einem Nachbarn ist gescheitert: Link sperren, RERR senden."""
@@ -281,10 +489,21 @@ class MeshCore:
 
     def snapshot(self, ports: Optional[list] = None, enabled: bool = True) -> dict:
         now = self._clock()
-        data = {"enabled": enabled, "own_call": self.own, "ports": ports or [],
+        port_list = []
+        for p in (ports or []):
+            if isinstance(p, dict) and "name" in p:
+                pc = dict(p)
+                pc["hello_interval"] = int(round(
+                    self.current_hello_interval(p["name"], p.get("kind", "UKW"))
+                ))
+                port_list.append(pc)
+            else:
+                port_list.append(p)
+        data = {"enabled": enabled, "own_call": self.own, "ports": port_list,
                 "neighbors": [], "routes": [], "down_links": [],
                 "searches": [], "queue": [], "stats": {}}
         for nb in self.neighbors.neighbors():
+            _, interval_s = mf.parse_flags(nb.flags)
             data["neighbors"].append({
                 "call": nb.call, "medium": nb.medium, "port": nb.port,
                 "bidir": bool(nb.bidir), "heard_only": bool(nb.heard_only),
@@ -292,7 +511,8 @@ class MeshCore:
                 "rx_quality": round(float(nb.rx_quality), 2),
                 "their_quality": int(nb.their_quality),
                 "age": max(0, int(now - nb.last_heard)),
-                "hellos": int(nb.hellos), "flags": nb.flags})
+                "hellos": int(nb.hellos), "flags": nb.flags,
+                "interval": int(round(interval_s)) if interval_s is not None else None})
         seen: set[str] = set()
         for route in sorted(self.routes.routes(include_blocked=True),
                             key=self.routes.score):
