@@ -39,7 +39,7 @@ DEFAULTS = {
         "gateway_fail_limit": "10",
     },
     "address": {
-        "reply_pattern": "gnosgw+{call}@gmail.com",
+        "reply_pattern": "gnosgw+{call}@example.org",
         "strip_ssid": "true",
         "from_name": "{CALL} via gnos",
     },
@@ -100,7 +100,7 @@ class GatewayConfig:
     max_retries: int = 5
     retry_backoff_s: list = field(default_factory=lambda: [60, 300, 900, 3600])
     gateway_fail_limit: int = 10
-    reply_pattern: str = "gnosgw+{call}@gmail.com"
+    reply_pattern: str = "gnosgw+{call}@example.org"
     strip_ssid: bool = True
     from_name: str = "{CALL} via gnos"
     footer: str = ""

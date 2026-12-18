@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.25 – 18.12.2026
+
+- Mail-Auftraege per MeshCom (m: an andere Stationen, mi:) bearbeitet nur noch die Zentrale; die Internet-Mail im Menue funktioniert wie bisher
+- Frische Installationen: ein Fehler in der Vorlage der Mesh-Routing-Einstellungen ist behoben, die neu angelegte gnos.ini laesst sich wieder laden
+- Die Beispieldatei fuer das Internet-Mail-Gateway enthaelt nur noch eine Beispieladresse
+
 ## 0.47.24 – 17.12.2026
 
 - Testversion ohne Aenderung am Programm, um das Update von GitHub zu pruefen

@@ -11495,6 +11495,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                     f"{new}; save permanently with: set meshcom.node_call {new}",
                     "warn")
 
+    def hub_mode(self) -> bool:
+        """[meshcom] hub_mode: diese Station ist die Mailserver-Zentrale und
+        nimmt m:/mi:-Auftraege fuer andere Stationen an; Standard aus (normale
+        Benutzer-Stationen bieten den Dienst nicht an).  Der Schluessel steht
+        bewusst nicht in DEFAULTS und taucht nur auf der Zentrale in der
+        gnos.ini auf."""
+        return self.cfg.getbool("meshcom", "hub_mode", False)
+
     def _mesh_reply(self, call: str, text: str) -> None:
         if not self.meshcom:
             return
@@ -11523,11 +11531,22 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             if win is not None:
                 win.add(f"*** Mail order from {call} rejected: {exc}", "warn")
             return
+        own = self._own_calls()
+        # Ohne hub_mode nimmt eine normale Benutzer-Station keine Mails fuer
+        # fremde Stationen an (das bleibt der Zentrale vorbehalten); Mails an
+        # die eigene Station bleiben erlaubt.
+        if to_call not in own and not self.hub_mode():
+            self._mesh_reply(call, "mail service not available here")
+            self.mail_status(f"MeshCom: mail order from {call} to {to_call} ({subject}) "
+                             f"refused - mail service not available here.", "info")
+            if win is not None:
+                win.add(f"*** Mail order from {call} to {to_call} refused "
+                        f"(mail service not available here)", "warn")
+            return
         # Spaete Kopie desselben Auftrags (Mesh-Umweg, live 22.11. 20:37: nach
         # 17 min ueber DB0OHL-12/DL6YJB-1): nicht noch einmal ablegen, aber
         # bestaetigen, damit der Absender nicht wiederholt.
         window = self.cfg.getint("meshcom", "mail_dup_window", 7200)
-        own = self._own_calls()
         stored_to = self.cfg.local_call if to_call in own else to_call
         dup = (self.store.find_recent_duplicate(call, stored_to, subject, body,
                                                 window=float(window))

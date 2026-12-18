@@ -25,9 +25,15 @@
 
 <p>
   <a href="https://github.com/DL4QB/gnos-ng/releases"><b>⬇ Aktuelles Release herunterladen</b></a> ·
+  <a href="https://my.hidrive.com/share/2nyxm4gfpg#$/Videos"><b>🎬 Tutorial-Videos (DE &amp; EN)</b></a> ·
   <a href="#-warum-gnos-ng--datenkommunikation-der-nächsten-generation">Warum GNOS-NG?</a> ·
   <a href="#-blick-ins-lagezentrum--menü-rundgang">Oberfläche &amp; Funktionen</a> ·
   <a href="#-schnelleinstieg--in-2-minuten-einsatzbereit">In 2 Minuten starten</a>
+</p>
+
+<p>
+  🎬 <b>Tutorial-Videos (Deutsch &amp; English):</b>
+  <a href="https://my.hidrive.com/share/2nyxm4gfpg#$/Videos"><b>▶ Alle Video-Tutorials ansehen (HiDrive: Deutsch &amp; Englisch)</b></a>
 </p>
 
 <p>

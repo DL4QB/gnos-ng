@@ -541,6 +541,12 @@ class MailGatewayMixin:
     # -- MeshCom (mi:<adresse>:<betreff>:<text>) -------------------------------------------
     def _mesh_internet_mail(self, call: str, text: str) -> None:
         from .. import meshcom as meshmod
+        # Ohne hub_mode bietet eine normale Benutzer-Station den Internet-
+        # Mail-Dienst ueber MeshCom nicht an (das bleibt der Zentrale
+        # vorbehalten); auch dann nicht, wenn hier ein mailgw eingerichtet ist.
+        if not self.hub_mode():
+            self._mesh_reply(call, "mail service not available here")
+            return
         if meshmod.is_internet_request(text):
             if self.mailgw is None:
                 fwd = self._mailgw_forward_call()

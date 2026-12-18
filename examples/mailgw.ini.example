@@ -25,9 +25,10 @@ retry_backoff_s = 60, 300, 900, 3600
 gateway_fail_limit = 10
 
 [address]
-; Rueckadresse; {call} = Rufzeichen klein. Gmail-Plus-Adresse landet im Postfach
-; gnosgw@gmail.com. Eigene Domain mit Catch-All: gnosgw_{call}@eigene-domain.de
-reply_pattern = gnosgw+{call}@gmail.com
+; Rueckadresse; {call} = Rufzeichen klein. Eine Plus-Adresse (z. B. bei Gmail)
+; landet im Postfach gnosgw@example.org. Eigene Domain mit Catch-All:
+; gnosgw_{call}@eigene-domain.de.  Beispieladresse durch die eigene ersetzen.
+reply_pattern = gnosgw+{call}@example.org
 ; true = SSID weglassen (DL4QB-2 -> dl4qb)
 strip_ssid = true
 ; Anzeigename des Absenders; {CALL} = Rufzeichen gross
@@ -39,13 +40,13 @@ text = --\nGesendet ueber Amateurfunk (gnos-Gateway {GATEWAY}).\nInhalte sind ni
 
 [smtp]
 ; Postausgangsserver; Zertifikate werden immer geprueft
-host = smtp.gmail.com
+host = smtp.example.org
 port = 587
 ; starttls | ssl | none
 security = starttls
 ; Konto des Gateways (Anmeldename und Absenderadresse)
-user = gnosgw@gmail.com
-; bei Gmail ein App-Passwort (myaccount.google.com/apppasswords)
+user = gnosgw@example.org
+; bei Gmail (smtp.gmail.com) ein App-Passwort (myaccount.google.com/apppasswords)
 password = APP-PASSWORT-HIER
 ; Sekunden bis zum Abbruch einer Verbindung
 timeout_s = 30
@@ -53,7 +54,7 @@ timeout_s = 30
 [imap]
 ; Antworten aus dem Internet abholen und als gnos-Mail zustellen
 enabled = false
-host = imap.gmail.com
+host = imap.example.org
 port = 993
 ; ssl | starttls | none
 security = ssl
