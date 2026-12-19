@@ -2,6 +2,24 @@
 
 ## Unveröffentlicht
 
+## 0.47.29 – 19.12.2026
+
+- Neu bei "Meine Funkgeraete": Mit "Test-Ton senden" laesst sich der Sendepegel pruefen (bis 15 Sekunden 1-kHz-Ton, danach wird die PTT immer freigegeben)
+- Das Digirig Lite steht bei der Einrichtung in der Geraeteliste und wird automatisch erkannt (Linux, Windows, Web); PTT und Soundkarte sind schon eingetragen
+- Mails gehen zuerst per Funk: Wird die Station auf UKW oder HAMNET gehoert, versucht GNOS es mehrmals nach kurzer Pause, MeshCom kommt erst danach
+- Die Anzeige Empfangspegel haengt nicht mehr an alten Werten: nach dem Zurueckdrehen des Reglers zeigt sie sofort den neuen Pegel
+- Der Abgleich der Rundrufe mit der Mailbox startet schon 1 bis 3 Minuten nach dem Programmstart (vorher 20 bis 30 Minuten)
+- Digipeat (Wiederholen gehoerter Rundrufe auf UKW) ist jetzt bei allen Stationen standardmaessig eingeschaltet
+- Neueinrichtung ohne CAT-Kabel (Digirig): ein altes Funkgeraet (z. B. IC-9700) einer frueheren Einrichtung taucht nicht mehr wieder auf
+- Per MeshCom kommen hoechstens 6 Zeilen je Mail an (mit Hinweis auf GNOS-NG) und die Mail gilt dann als zugestellt; Neuabruf fruehestens nach 15 Minuten
+
+## 0.47.28 – 19.12.2026
+
+- Funkgeraete mit CM108-Chip (z. B. Digirig Lite) lassen sich fuer die Sendetaste (PTT) in der Weboberflaeche einrichten, unter Linux und Windows
+- Neuer Bereich "Audio-Pegel" bei "Meine Funkgeraete": Empfangs- und Sendelautstaerke der Soundkarte per Schieberegler einstellen
+- Auf deutschem Windows wird das CM108-Geraet jetzt gefunden (Umlaute in Geraetenamen brachten die Erkennung zum Absturz)
+- Die Anzeige "Empfangspegel" zeigt, ob das Signal zu leise, gut oder uebersteuert ist (nach empfangenen Paketen)
+
 ## 0.47.26 – 18.12.2026
 
 - Das Mesh-Routing sendet HELLO bei ruhigem Netz seltener (UKW bis 15 Minuten, HAMNET bis 1 Stunde); bei aelteren Nachbarn bleibt der alte Takt

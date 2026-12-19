@@ -431,9 +431,18 @@ if ($forwarder) { Write-Host "  Mail via $forwarder (HF $forwarderHf, node $forw
 
 # ---------------------------------------------------------------- radio ports
 $portsValue = "hf"
+$cm108Devices = @()
 if (-not $MeshOnly) {
+    $cm108Devices = @(Get-DigirigDevices (Find-Cm108Devices $script:PyFull))
+    if ($cm108Devices.Count -gt 0) {
+        Write-Host "  Digirig Lite found: $($cm108Devices[0].Name)"
+        Write-SetupDebug "console setup: CM108 found ($($cm108Devices[0].Name)), HID='$($cm108Devices[0].Hid)', GPIO=$($cm108Devices[0].Gpio), card='$($cm108Devices[0].Card)'"
+    }
     if ($Ports -eq "ask") {
-        if ($Yes) {
+        if ($cm108Devices.Count -gt 0) {
+            $portsValue = "vhf"
+            Write-Host "  Digirig Lite (no CAT): using VHF/UHF only (Direwolf)."
+        } elseif ($Yes) {
             $portsValue = "vhf"
         } else {
             $portsValue = Select-PortMode "vhf"
@@ -461,52 +470,85 @@ if (-not $MeshOnly -and $portsValue -ne "hf") {
         throw "Direwolf is missing in the gnos folder ($Root\direwolf)."
     }
     Write-Host "  $DirewolfExe"
-    # PTT: suggested from the radio's CAT port (CI-V), never a blind default
+    # PTT: CM108 (Digirig Lite) hat Vorrang; sonst ueber CAT-Port (CI-V) ermitteln
     $comNames = @(Get-SerialPortNames)
-    $dwCiv = Find-CivRadio
-    if ($dwCiv) { Write-Host "  $($dwCiv.Model.Name) answers on $($dwCiv.Port) (CAT)" }
-    elseif (Get-CivBusyText) { Warn (Get-CivBusyText) }
-    else { Write-Host "  No Icom or Yaesu answered - no problem: enter the COM port and line for the PTT below." }
-    $dwMenu = Get-RadioPttSettings $dwCiv
-    $problem = Get-RadioPttText $dwMenu
-    if ($problem) { Warn $problem }
-    if (-not $DirewolfPtt -and $portsValue -ne "both") {
-        $DirewolfPtt = Get-PttFromSettings $dwMenu $dwCiv $comNames
-    }
-    if (-not $DirewolfPtt -and $portsValue -ne "both") {
-        $DirewolfPtt = Get-DirewolfPttSuggestion $dwCiv $comNames
-    }
-    if (-not $Yes) {
-        if ($dwCiv -and $dwCiv.Vendor -ne "yaesu" -and $portsValue -ne "both" -and
-                (Ask "Find the PTT line now? This keys the transmitter for a moment")) {
-            $found = Find-DirewolfPtt $dwCiv $comNames
-            if ($found) {
-                Write-Host "  The radio transmits with $found."
-                $DirewolfPtt = $found
-            } else {
-                Warn "The radio did not transmit; check 'USB SEND' (DTR or RTS) in the radio menu."
-            }
+    $dwCiv = $null
+    if ($cm108Devices.Count -gt 0) {
+        if (-not $DirewolfPtt) {
+            $DirewolfPtt = "CM108 $($cm108Devices[0].Gpio) $($cm108Devices[0].Hid)"
         }
-        Write-Host "  COM ports: $($comNames -join ', ')"
-        $answer = Read-Host "Direwolf PTT (COMx RTS or COMx DTR) [$DirewolfPtt]"
-        if ($answer) { $DirewolfPtt = $answer.Trim().ToUpper() }
+        Write-Host "  CM108 PTT: $DirewolfPtt"
+        if (-not $Yes) {
+            if (Ask "Test the CM108 PTT now? This keys the transmitter for about 1 second") {
+                Send-Cm108Ptt $cm108Devices[0].Hid $cm108Devices[0].Gpio 1000
+                if (Ask "Did the radio transmit?") {
+                    Write-Host "  CM108 PTT confirmed."
+                } else {
+                    Warn "The radio did not transmit; check the Digirig Lite cable and HID device."
+                }
+            }
+            $answer = Read-Host "Direwolf PTT (COMx RTS, COMx DTR, or CM108 <gpio> <hid>) [$DirewolfPtt]"
+            if ($answer) { $DirewolfPtt = Format-DirewolfPtt $answer }
+        }
+    } else {
+        $dwCiv = Find-CivRadio
+        if ($dwCiv) { Write-Host "  $($dwCiv.Model.Name) answers on $($dwCiv.Port) (CAT)" }
+        elseif (Get-CivBusyText) { Warn (Get-CivBusyText) }
+        else { Write-Host "  No Icom or Yaesu answered - no problem: enter the COM port and line for the PTT below." }
+        $dwMenu = Get-RadioPttSettings $dwCiv
+        $problem = Get-RadioPttText $dwMenu
+        if ($problem) { Warn $problem }
+        if (-not $DirewolfPtt -and $portsValue -ne "both") {
+            $DirewolfPtt = Get-PttFromSettings $dwMenu $dwCiv $comNames
+        }
+        if (-not $DirewolfPtt -and $portsValue -ne "both") {
+            $DirewolfPtt = Get-DirewolfPttSuggestion $dwCiv $comNames
+        }
+        if (-not $Yes) {
+            if ($dwCiv -and $dwCiv.Vendor -ne "yaesu" -and $portsValue -ne "both" -and
+                    (Ask "Find the PTT line now? This keys the transmitter for a moment")) {
+                $found = Find-DirewolfPtt $dwCiv $comNames
+                if ($found) {
+                    Write-Host "  The radio transmits with $found."
+                    $DirewolfPtt = $found
+                } else {
+                    Warn "The radio did not transmit; check 'USB SEND' (DTR or RTS) in the radio menu."
+                }
+            }
+            Write-Host "  COM ports: $($comNames -join ', ')"
+            $answer = Read-Host "Direwolf PTT (COMx RTS, COMx DTR, or CM108 <gpio> <hid>) [$DirewolfPtt]"
+            if ($answer) { $DirewolfPtt = Format-DirewolfPtt $answer }
+        }
     }
     if (-not $Yes) {
         $wave = Get-WaveDevices
         for ($i = 0; $i -lt $wave.Inputs.Count; $i++) { Write-Host "  input  $i : $($wave.Inputs[$i])" }
         for ($i = 0; $i -lt $wave.Outputs.Count; $i++) { Write-Host "  output $i : $($wave.Outputs[$i])" }
-        $in = [Math]::Max(0, (Find-RadioAudio $wave.Inputs))
-        $out = [Math]::Max(0, (Find-RadioAudio $wave.Outputs))
+        if ($cm108Devices.Count -gt 0) {
+            $cmAudio = Get-Cm108AudioIndices $cm108Devices[0] $wave.Inputs $wave.Outputs
+            $in = [Math]::Max(0, $cmAudio.Input)
+            $out = [Math]::Max(0, $cmAudio.Output)
+            Write-SetupDebug "console CM108 audio indices: in=$in out=$out (card='$($cm108Devices[0].Card)')"
+        } else {
+            $in = [Math]::Max(0, (Find-RadioAudio $wave.Inputs))
+            $out = [Math]::Max(0, (Find-RadioAudio $wave.Outputs))
+        }
         $default = if ($DirewolfAudio) { $DirewolfAudio } else { "$in $out" }
         $answer = Read-Host "Sound card numbers for Direwolf: input output [$default]"
         $DirewolfAudio = if ($answer -match '^\s*[0-9]+(\s+[0-9]+)?\s*$') { $answer.Trim() } else { $default }
     }
-    if ($DirewolfPtt -notmatch '^COM[0-9]+\s+(RTS|DTR)$') {
-        throw "Direwolf PTT must be 'COMx RTS' or 'COMx DTR' (Windows Direwolf has no CAT/Hamlib)."
+    if (-not (Test-DirewolfPtt $DirewolfPtt)) {
+        throw "Direwolf PTT must be 'COMx RTS', 'COMx DTR', or 'CM108 <gpio> <hid>'."
     }
+    $DirewolfPtt = Format-DirewolfPtt $DirewolfPtt
     if (-not $DirewolfAudio) {
         $wave = Get-WaveDevices
-        $DirewolfAudio = "$([Math]::Max(0, (Find-RadioAudio $wave.Inputs))) $([Math]::Max(0, (Find-RadioAudio $wave.Outputs)))"
+        if ($cm108Devices.Count -gt 0) {
+            $cmAudio = Get-Cm108AudioIndices $cm108Devices[0] $wave.Inputs $wave.Outputs
+            $DirewolfAudio = "$([Math]::Max(0, $cmAudio.Input)) $([Math]::Max(0, $cmAudio.Output))"
+        } else {
+            $DirewolfAudio = "$([Math]::Max(0, (Find-RadioAudio $wave.Inputs))) $([Math]::Max(0, (Find-RadioAudio $wave.Outputs)))"
+        }
     }
     Write-SetupSnapshot
     Write-SetupDebug "console setup: PTT $DirewolfPtt, ADEVICE $DirewolfAudio, CI-V $(Get-CivSetting $dwCiv)"

@@ -909,3 +909,97 @@ button.bc-action-compact {
 .backup-restore.card { border-left: 3px solid var(--warn, #c80); }
 .login-card .backup-restore.card { margin-top: 8px; }
 #force-restore-card { margin-top: 14px; }
+
+/* Audio-Pegel und Lautstaerkeregler auf der Funkgeraete-Seite */
+.audio-tabs { margin-bottom: 12px; }
+.audio-device-title { margin: 0 0 10px; font-size: 15px; }
+.audio-ctrl-row { display: grid; gap: 4px; }
+.audio-ctrl-row.is-disabled { opacity: 0.55; }
+.audio-ctrl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.audio-ctrl-label { font-weight: 600; }
+.audio-ctrl-meta { display: inline-flex; align-items: center; gap: 8px; }
+.audio-pct { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.audio-slider { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.audio-slider:disabled { cursor: not-allowed; }
+.audio-agc-row { display: grid; gap: 2px; padding-top: 4px; }
+.audio-agc-label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.audio-level-block { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.audio-level-title { font-weight: 600; }
+.audio-meter-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.audio-meter-track {
+  position: relative;
+  flex: 1 1 220px;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--neutral-bg);
+}
+.audio-meter-zones { position: absolute; inset: 0; display: flex; opacity: 0.65; }
+.audio-zone-low { flex: 20; background: var(--warn-bg); border-right: 1px solid var(--border); }
+.audio-zone-ok { flex: 60; background: var(--ok-bg); border-right: 1px solid var(--border); }
+.audio-zone-high { flex: 20; background: var(--warn-bg); border-right: 1px solid var(--border); }
+.audio-zone-clip { flex: 20; background: var(--err-bg); }
+.audio-meter-fill {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  width: 0%;
+  background: var(--muted);
+  opacity: 0.85;
+  transition: width 0.2s ease;
+}
+.audio-meter-fill.is-ok { background: var(--ok); }
+.audio-meter-fill.is-warn { background: var(--warn); }
+.audio-meter-fill.is-err { background: var(--err); }
+.audio-meter-median {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 2px;
+  background: var(--text);
+  transform: translateX(-1px);
+}
+.audio-level-stats { font-variant-numeric: tabular-nums; }
+.audio-txtest-block { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.audio-txtest-title { font-weight: 600; }
+.audio-txtest-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.audio-txtest-duration-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.audio-txtest-duration { width: 4.5em; font-variant-numeric: tabular-nums; }
+.audio-txtest-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius, 8px);
+  background: var(--warn-bg);
+}
+.audio-txtest-confirm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.audio-txtest-stop {
+  background: var(--err);
+  border-color: var(--err);
+  color: #fff;
+  font-weight: 600;
+}
+.audio-txtest-stop:hover:not(:disabled) {
+  filter: brightness(0.92);
+  border-color: var(--err);
+}
+.audio-txtest-progress { display: grid; gap: 6px; }
+.audio-txtest-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--neutral-bg);
+}
+.audio-txtest-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+.audio-txtest-status { margin: 0; font-variant-numeric: tabular-nums; }
+
+

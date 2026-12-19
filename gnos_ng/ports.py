@@ -886,6 +886,7 @@ class RadioPort:
         if p.autostart:
             self._release_hf_ptt()
         self._prepare_radio(forced)
+        self._prepare_cm108_ptt()
         if p.modem == "auto":
             if forced:
                 # --modem: fest auf dieses Modem, keine CAT-Umschaltung.
@@ -1929,6 +1930,7 @@ class RadioPort:
                     proc, prefer_sigint=self.effective_modem == "direwolf"
                     or self.cfg.modem == "direwolf", timeout=1.0 if immediate else 3.0)
                 ptt_released = self._release_hf_ptt(timeout=0.5 if immediate else 2.0)
+                self._release_cm108_ptt()
                 if immediate:
                     done = done and ptt_released
             self.modem_proc = None
@@ -1970,6 +1972,135 @@ class RadioPort:
             if getattr(self.app, "log", None):
                 self.app.log.warning("%s: could not confirm PTT off: %s", self.name, exc)
             return False
+
+    # -- CM108-PTT (GPIO ueber /dev/hidrawN) -----------------------------
+    def _direwolf_conf_path(self) -> Optional[Path]:
+        """Pfad der direwolf.conf des aktiven Ports, sonst ``None``."""
+        app = getattr(self, "app", None)
+        cfg = getattr(app, "cfg", None) if app is not None else None
+        if cfg is None:
+            return None
+        from . import stationsetup
+        try:
+            return stationsetup.resolve_direwolf_path(cfg)
+        except Exception:
+            return None
+
+    def _read_cm108_ptt(self, path: Path) -> dict:
+        """``{usb_path, hid_device, gpio}`` aus der direwolf.conf (leer ohne CM108)."""
+        info = {"usb_path": "", "hid_device": "", "gpio": ""}
+        if not path or not path.is_file():
+            return info
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return info
+        for raw in lines:
+            s = raw.strip()
+            m = re.match(r"^#\s*GNOS-CM108\s+usb=(\S+)\s*$", s)
+            if m:
+                info["usb_path"] = m.group(1)
+                continue
+            if s.upper().startswith("PTT CM108"):
+                from . import stationsetup
+                parts = stationsetup._cm108_from_value(s)
+                info["hid_device"] = parts["hid_device"]
+                info["gpio"] = parts["gpio"]
+        return info
+
+    def _owns_running_direwolf(self) -> bool:
+        """``True``, wenn GNOS einen eigenen Direwolf-Prozess am Laufen hat."""
+        proc = getattr(self, "modem_proc", None)
+        if proc is None:
+            return False
+        poll = getattr(proc, "poll", None)
+        if not callable(poll):
+            return True
+        try:
+            return poll() is None
+        except Exception:
+            return True
+
+    def _cm108_ptt_off(self, hid: str, gpio: str) -> None:
+        """CM108-PTT-GPIO best effort auf "aus" setzen (Fehler nur loggen)."""
+        from . import hwdetect
+        try:
+            g = int(gpio)
+        except (TypeError, ValueError):
+            g = 3
+        try:
+            hwdetect.cm108_ptt_write(hid, g, 0)
+        except OSError as exc:
+            if getattr(self.app, "log", None):
+                self.app.log.warning("%s: could not release CM108 PTT %s: %s",
+                                     self.name, hid, exc)
+
+    def _rewrite_cm108_device(self, path: Path, old_device: str,
+                              new_device: str) -> bool:
+        """Ersetzt das hidraw-Geraet in der ``PTT CM108``-Zeile (nur diese Zeile)."""
+        from . import stationsetup
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+        except OSError:
+            return False
+        changed = False
+        out: list[str] = []
+        for line in lines:
+            if (not changed and old_device in line
+                    and line.lstrip().upper().startswith("PTT CM108")):
+                out.append(line.replace(old_device, new_device, 1))
+                changed = True
+            else:
+                out.append(line)
+        if not changed:
+            return False
+        stationsetup._atomic_write(path, "".join(out))
+        return True
+
+    def _prepare_cm108_ptt(self) -> None:
+        """Vor dem Direwolf-Start: Geraetename stabilisieren, PTT sicher aus."""
+        if getattr(self, "_cm108_prepared", False):
+            return
+        self._cm108_prepared = True
+        if not self.cfg.autostart or self.cfg.modem not in ("direwolf", "ax25", "auto"):
+            return
+        path = self._direwolf_conf_path()
+        if not path or not path.is_file():
+            return
+        info = self._read_cm108_ptt(path)
+        if not info["hid_device"]:
+            return
+        # Linux: stabiles Geraet wiederfinden, wenn das hidraw umbenannt wurde
+        if not sys.platform.startswith("win") and info["usb_path"]:
+            from . import hwdetect
+            current = hwdetect.resolve_hidraw(info["usb_path"])
+            if current and current != info["hid_device"]:
+                if self._rewrite_cm108_device(path, info["hid_device"], current):
+                    if getattr(self.app, "log", None):
+                        self.app.log.info("CM108 PTT device moved from %s to %s",
+                                          info["hid_device"], current)
+                    info["hid_device"] = current
+            elif not current:
+                if getattr(self.app, "log", None):
+                    self.app.log.warning("CM108 PTT device for usb=%s not found",
+                                         info["usb_path"])
+        # Punkt 4: PTT vor dem Start aus (nur wenn kein GNOS-Direwolf laeuft)
+        if not self._owns_running_direwolf():
+            self._cm108_ptt_off(info["hid_device"], info["gpio"])
+
+    def _release_cm108_ptt(self) -> None:
+        """CM108-PTT nach dem Direwolf-Stopp sicher aus (best effort)."""
+        if self.cfg.modem not in ("direwolf", "ax25", "auto"):
+            return
+        if self._owns_running_direwolf():
+            return
+        path = self._direwolf_conf_path()
+        if not path or not path.is_file():
+            return
+        info = self._read_cm108_ptt(path)
+        if not info["hid_device"]:
+            return
+        self._cm108_ptt_off(info["hid_device"], info["gpio"])
 
     TRANSPORT_FLUSH_TIMEOUT = 3.0
 

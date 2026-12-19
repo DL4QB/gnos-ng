@@ -512,9 +512,15 @@ def scan(devices: Optional[list[str]] = None) -> dict:
     _log.info("radio scan %s: finish elapsed=%.3fs radios=%r warnings=%r", scan_id,
               time.monotonic() - started, radios, warnings)
 
+    try:
+        interfaces = hwdetect.cm108_interfaces()
+    except Exception:
+        interfaces = []
+
     return {
         "scan_id": scan_id,
         "radios": radios,
+        "interfaces": interfaces,
         "serial_ports": [{"device": p["device"], "label": p["label"]}
                          for p in serial],
         "sound_cards": [{"id": s["id"], "name": s["name"], "label": s["label"]}
@@ -669,6 +675,57 @@ def test_ptt(cat_port: str, baud: int, civ_addr: str, ptt_port: str,
             except Exception:
                 pass
     return {"keyed": keyed}
+
+
+def test_ptt_cm108(hid: str, gpio) -> dict:
+    """CM108-PTT (HID-Report) kurz tasten; Freigabe IMMER im ``finally``.
+
+    Schickt den 5-Byte-Report (Report-ID 0) ``[0, 0, mask, mask, 0]`` fuer
+    GPIO ``gpio`` (1..8), wartet hoechstens 1 s und gibt die PTT danach mit
+    ``[0, 0, 0, mask, 0]`` wieder frei.  Der Test sendet nur einen Traeger.
+    """
+    try:
+        g = int(gpio)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "invalid CM108 GPIO"}
+    if not (1 <= g <= 8):
+        return {"ok": False, "error": "invalid CM108 GPIO"}
+    # Ungueltiger Pfad: nichts schreiben.
+    if not hid or not stationsetup._valid_hid(hid, None):
+        return {"ok": False, "error": f"invalid CM108 device {hid}"}
+    on = hwdetect.cm108_report(g, 1)
+    off = hwdetect.cm108_report(g, 0)
+    fd = None
+    error = ""
+    try:
+        try:
+            if _is_windows():
+                hwdetect.cm108_ptt_write(hid, g, 1)
+            else:
+                fd = os.open(hid, os.O_RDWR | os.O_NONBLOCK)
+                os.write(fd, on)
+            time.sleep(1.0)
+        except OSError as exc:
+            error = f"cannot write {hid}: {exc.strerror or exc}"
+        except Exception:
+            error = f"cannot test {hid}"
+    finally:
+        try:
+            if _is_windows():
+                # Windows: eigener open/close je Aufruf, PTT IMMER freigeben.
+                hwdetect.cm108_ptt_write(hid, g, 0)
+            elif fd is not None:
+                os.write(fd, off)
+        except Exception:
+            pass
+        if fd is not None:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+    if error:
+        return {"ok": False, "error": error}
+    return {"keyed": None, "method": "cm108"}
 
 
 def find_ptt(hit: dict) -> Optional[dict]:

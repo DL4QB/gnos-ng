@@ -407,8 +407,16 @@ function Get-YaesuModels {
 }
 
 function Get-RadioModels {
-    # list for the choice: Icom first (unchanged order), then Yaesu
-    return @(@(Get-IcomModels) + @(Get-YaesuModels))
+    # list for the choice: Icom first (unchanged order), then Yaesu, then CM108
+    return @(
+        @(Get-IcomModels) +
+        @(Get-YaesuModels) +
+        @([pscustomobject]@{ Name = "Digirig Lite (USB interface, no CAT)"; Hamlib = 0; Baud = 0; Match = "Digirig"; Cm108 = $true })
+    )
+}
+
+function Test-IsCm108Model($Model) {
+    return ($null -ne $Model -and [bool]$Model.Cm108)
 }
 
 function Find-DetectedModels($Devices, $Models) {
@@ -418,8 +426,9 @@ function Find-DetectedModels($Devices, $Models) {
         if ($device.FriendlyName) { $text += " $($device.FriendlyName)" }
         if ($device.InstanceId) { $text += " $($device.InstanceId)" }
         foreach ($model in $Models) {
+            if (-not $model.Match) { continue }
             if ($text -match $model.Match) {
-                if (-not ($found | Where-Object { $_.Hamlib -eq $model.Hamlib })) {
+                if (-not ($found | Where-Object { $_.Name -eq $model.Name })) {
                     $found += $model
                 }
             }
@@ -523,6 +532,136 @@ function Find-RadioAudio([string[]]$Names) {
     }
     if ($list.Count -eq 1) { return 0 }
     return -1
+}
+
+function Find-Cm108Devices([string]$PythonExe = "") {
+    # CM108-HID-Geraete (z. B. Digirig Lite) ueber Python hwdetect oder PnP-Fallback ermitteln.
+    if (-not $PythonExe) {
+        $cand = Join-Path $Root "python\python.exe"
+        if (Test-Path -LiteralPath $cand) { $PythonExe = $cand }
+    }
+    $pyWorked = $false
+    $devices = @()
+    if ($PythonExe -and (Test-Path -LiteralPath $PythonExe)) {
+        try {
+            Push-Location $Root
+            try {
+                $res = Invoke-Native $PythonExe @("-m", "gnos_ng.hwdetect", "cm108")
+            } finally {
+                Pop-Location
+            }
+            if ($res.Code -eq 0) {
+                $pyWorked = $true
+                foreach ($line in @($res.Output)) {
+                    $raw = "$line".Trim()
+                    if (-not $raw) { continue }
+                    $parts = @($raw -split "`t")
+                    if ($parts.Count -lt 2 -or -not $parts[1].Trim()) { continue }
+                    $gpio = 3
+                    if ($parts.Count -ge 3) {
+                        $parsedGpio = 0
+                        if ([int]::TryParse($parts[2].Trim(), [ref]$parsedGpio) -and $parsedGpio -ge 1 -and $parsedGpio -le 8) {
+                            $gpio = $parsedGpio
+                        }
+                    }
+                    $vidPid = if ($parts.Count -ge 5) { $parts[4].Trim().ToLower() } else { "" }
+                    $dev = [pscustomobject]@{
+                        Name     = if ($parts[0].Trim()) { $parts[0].Trim() } else { "Digirig Lite" }
+                        Hid      = $parts[1].Trim()
+                        Gpio     = $gpio
+                        Card     = if ($parts.Count -ge 4) { $parts[3].Trim() } else { "" }
+                        VidPid   = $vidPid
+                        Writable = if ($parts.Count -ge 6) { $parts[5].Trim() } else { "" }
+                        IsDigirig = ($vidPid -eq "0d8c:0012")
+                        Source   = "python"
+                    }
+                    $devices += $dev
+                }
+                Write-SetupDebug "cm108 detect (python): $($devices.Count) device(s)"
+                foreach ($d in $devices) {
+                    Write-SetupDebug "cm108: name='$($d.Name)' hid='$($d.Hid)' gpio=$($d.Gpio) card='$($d.Card)' writable='$($d.Writable)'"
+                }
+                return @(@($devices | Where-Object { $_.IsDigirig }) + @($devices | Where-Object { -not $_.IsDigirig }))
+            } else {
+                Write-SetupDebug "cm108 detect (python) exited with code $($res.Code)"
+            }
+        } catch {
+            Write-SetupDebug "cm108 detect (python) failed: $_"
+        }
+    }
+    if (-not $pyWorked) {
+        try {
+            $pnp = @(Get-PnpDevice -PresentOnly -Class HIDClass -ErrorAction SilentlyContinue |
+                Where-Object { $_.InstanceId -match '^HID\\VID_0D8C' })
+            foreach ($p in $pnp) {
+                $inst = "$($p.InstanceId)".Trim()
+                if (-not $inst) { continue }
+                $hid = "\\?\" + ($inst.ToLower() -replace '\\', '#') + "#{4d1e55b2-f16f-11cf-88cb-001111000030}"
+                $name = if ($p.FriendlyName) { "$($p.FriendlyName)".Trim() } else { "Digirig Lite" }
+                $vidPid = ""
+                if ($inst -match 'VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})') {
+                    $vidPid = ("{0}:{1}" -f $matches[1], $matches[2]).ToLower()
+                }
+                $dev = [pscustomobject]@{
+                    Name     = $name
+                    Hid      = $hid
+                    Gpio     = 3
+                    Card     = ""
+                    VidPid   = $vidPid
+                    Writable = ""
+                    IsDigirig = ($vidPid -eq "0d8c:0012")
+                    Source   = "pnp"
+                }
+                $devices += $dev
+            }
+            Write-SetupDebug "cm108 detect (pnp fallback): $($devices.Count) device(s)"
+            foreach ($d in $devices) {
+                Write-SetupDebug "cm108 (pnp): name='$($d.Name)' hid='$($d.Hid)' gpio=$($d.Gpio)"
+            }
+        } catch {
+            Write-SetupDebug "cm108 detect (pnp fallback) failed: $_"
+        }
+    }
+    return @(@($devices | Where-Object { $_.IsDigirig }) + @($devices | Where-Object { -not $_.IsDigirig }))
+}
+
+# Nur das Digirig Lite (USB-Kennung 0d8c:0012) wird automatisch vorgeschlagen;
+# andere CM108-Adapter teilen sich die Kennung nicht und bleiben der Handauswahl vorbehalten.
+function Get-DigirigDevices($Devices) {
+    return @(@($Devices) | Where-Object { $_ -and $_.IsDigirig })
+}
+
+function Get-Cm108AudioIndices($Device, [string[]]$Inputs, [string[]]$Outputs) {
+    $inIdx = -1
+    $outIdx = -1
+    if ($Device -and $Device.Card -and ($Device.Card -match '^\s*(\d+)\s+(\d+)\s*$')) {
+        $cIn = [int]$matches[1]
+        $cOut = [int]$matches[2]
+        if ($cIn -ge 0 -and $cIn -lt @($Inputs).Count) { $inIdx = $cIn }
+        if ($cOut -ge 0 -and $cOut -lt @($Outputs).Count) { $outIdx = $cOut }
+    }
+    if ($inIdx -lt 0) { $inIdx = Find-RadioAudio $Inputs }
+    if ($outIdx -lt 0) { $outIdx = Find-RadioAudio $Outputs }
+    return [pscustomobject]@{ Input = $inIdx; Output = $outIdx }
+}
+
+function Test-DirewolfPtt([string]$Value) {
+    $t = "$Value".Trim()
+    if ($t -match '^(?i)(COM[0-9]+)\s+(RTS|DTR)$') { return $true }
+    if ($t -match '^(?i)CM108\s+([1-8])\s+(\S+)$') { return $true }
+    return $false
+}
+
+function Format-DirewolfPtt([string]$Value) {
+    $t = "$Value".Trim()
+    if ($t -match '^(?i)(COM[0-9]+)\s+(RTS|DTR)$') {
+        return "$($matches[1].ToUpper()) $($matches[2].ToUpper())"
+    }
+    if ($t -match '^(?i)CM108\s+([1-8])\s+(.+)$') {
+        # HID-Pfad nicht in Grossbuchstaben umwandeln
+        return "CM108 $($matches[1]) $($matches[2].Trim())"
+    }
+    return $t
 }
 
 # ---------------------------------------------------------- debug log
@@ -868,7 +1007,69 @@ function Send-SerialPtt([string]$Name, [string]$Signal, [int]$Milliseconds = 700
     }
 }
 
+function Send-Cm108Ptt([string]$Hid, [int]$Gpio = 3, [int]$Milliseconds = 1000) {
+    # SENDET: CM108-PTT ueber HID-Output-Report schalten (GPIO 1..8)
+    if (-not $Hid) { throw "Missing CM108 HID device path." }
+    if ($Gpio -lt 1 -or $Gpio -gt 8) { throw "CM108 GPIO must be between 1 and 8 (got $Gpio)." }
+    if (-not ("GnosCm108" -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class GnosCm108 {
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern SafeFileHandle CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool WriteFile(
+        SafeFileHandle hFile,
+        byte[] lpBuffer,
+        uint nNumberOfBytesToWrite,
+        out uint lpNumberOfBytesWritten,
+        IntPtr lpOverlapped);
+}
+"@
+    }
+    [uint32]$access = [uint32]3221225472
+    [uint32]$share = 3
+    [uint32]$openExisting = 3
+    $handle = [GnosCm108]::CreateFileW($Hid, $access, $share, [IntPtr]::Zero, $openExisting, 0, [IntPtr]::Zero)
+    if ($handle.IsInvalid) {
+        $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        throw "Cannot open CM108 HID device '$Hid' (Win32 error $err)."
+    }
+    [byte]$mask = [byte](1 -shl ($Gpio - 1))
+    [byte[]]$reportOn = [byte[]](0, 0, $mask, $mask, 0)
+    [byte[]]$reportOff = [byte[]](0, 0, 0, $mask, 0)
+    [uint32]$written = 0
+    Write-SetupDebug "CM108 PTT: key HID='$Hid' GPIO=$Gpio ms=$Milliseconds"
+    try {
+        $ok = [GnosCm108]::WriteFile($handle, $reportOn, [uint32]5, [ref]$written, [IntPtr]::Zero)
+        if (-not $ok) {
+            $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            throw "CM108 PTT write failed (Win32 error $err)."
+        }
+        Start-Sleep -Milliseconds $Milliseconds
+    } finally {
+        try {
+            if (-not $handle.IsClosed -and -not $handle.IsInvalid) {
+                [void][GnosCm108]::WriteFile($handle, $reportOff, [uint32]5, [ref]$written, [IntPtr]::Zero)
+            }
+        } catch {}
+        $handle.Dispose()
+    }
+}
+
 function Get-ModelByHamlib([int]$Number) {
+    if ($Number -le 0) { return $null }
     foreach ($model in (Get-RadioModels)) {
         if ($model.Hamlib -eq $Number) { return $model }
     }
@@ -878,7 +1079,11 @@ function Get-ModelByHamlib([int]$Number) {
 function Select-RadioModelInteractive($Models) {
     Write-Host "  Please choose the radio:"
     for ($i = 0; $i -lt $Models.Count; $i++) {
-        Write-Host ("    {0}) {1}  (Hamlib {2})" -f ($i + 1), $Models[$i].Name, $Models[$i].Hamlib)
+        if ($Models[$i].Cm108) {
+            Write-Host ("    {0}) {1}" -f ($i + 1), $Models[$i].Name)
+        } else {
+            Write-Host ("    {0}) {1}  (Hamlib {2})" -f ($i + 1), $Models[$i].Name, $Models[$i].Hamlib)
+        }
     }
     Write-Host ("    {0}) other Icom or Yaesu model" -f ($Models.Count + 1))
     Write-Host ("    {0}) other radio (Hamlib number)" -f ($Models.Count + 2))
@@ -1419,8 +1624,8 @@ dynamic = no
 ; DB0XYZ = vhf
 
 [ax25]
-; repeat broadcasts heard on VHF/UHF once (only one station per area)
-digipeat = no
+; repeat broadcasts heard on VHF/UHF once (default on; duplicates are filtered)
+digipeat = yes
 paclen = 200
 maxframe = 4
 retry = 20
@@ -2665,7 +2870,7 @@ function Add-MissingMeshKeys([string]$Text) {
             "fun_broadcast" = "no"
         }
         "ax25" = [ordered]@{
-            "digipeat" = "no"
+            "digipeat" = "yes"
             "paclen" = "200"
             "maxframe" = "4"
             "retry" = "8"

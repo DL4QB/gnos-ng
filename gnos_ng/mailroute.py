@@ -2,8 +2,10 @@
 
 Je Empfaenger (Grundrufzeichen) gibt es genau einen Zustand:
 
-- eine **Runde** sind zwei Funkversuche im Abstand von ``PAUSE`` s; der
-  Zustellversuch selbst ist die Pruefung (kein eigener Ping),
+- eine **Runde** sind zwei Funkversuche im Abstand von ``PAUSE`` s; wurde
+  die Station zuletzt vor hoechstens ``HEARD_RECENT`` s auf Funk gehoert,
+  sind es bis zu ``ATTEMPTS_HEARD`` Versuche im Abstand von ``PAUSE_HEARD``
+  s; der Zustellversuch selbst ist die Pruefung (kein eigener Ping),
 - scheitert die Runde, ist Funk gesperrt: ``base`` (30 min), nach jeder
   weiteren Runde doppelt so lange, hoechstens ``LOCK_MAX``,
 - danach gibt es eine neue Runde erst, wenn die Station seit dem
@@ -21,6 +23,10 @@ from dataclasses import dataclass
 
 ATTEMPTS = 2
 PAUSE = 60.0
+# Station zuletzt frisch auf Funk gehoert: laengere Runde mit mehr Versuchen.
+ATTEMPTS_HEARD = 6
+PAUSE_HEARD = 120.0
+HEARD_RECENT = 1800.0
 LOCK_MAX = 6 * 3600.0
 # Ein angefangener Versuchslauf ohne Fortsetzung verfaellt.
 STALE = 900.0
@@ -64,13 +70,23 @@ def locked(state: RadioState, now: float) -> bool:
     return bool(state.rounds) and not _open_tries(state, now) and now < state.not_before
 
 
-def after_failure(state: RadioState, now: float, port: str, base: float) -> RadioState:
-    """Neuer Zustand nach einem erfolglosen Funkversuch."""
+def after_failure(state: RadioState, now: float, port: str, base: float,
+                  heard_at: float = 0.0) -> RadioState:
+    """Neuer Zustand nach einem erfolglosen Funkversuch.
+
+    ``heard_at``: letzter Zeitpunkt, zu dem die Station auf Funk zu hoeren
+    war (0 = nie im MHeard-Zeitraum).  Das Limit der Runde wird bei JEDEM
+    Fehlschlag neu bestimmt: wurde die Station zuletzt vor hoechstens
+    ``HEARD_RECENT`` s gehoert, umfasst die Runde bis zu ``ATTEMPTS_HEARD``
+    Versuche (Pause ``PAUSE_HEARD``), sonst ``ATTEMPTS`` (Pause ``PAUSE``)."""
     if locked(state, now):
         return state                       # schon gesperrt: nicht doppelt zaehlen
     tries = _open_tries(state, now) + 1
-    if tries < ATTEMPTS:
-        return RadioState(tries, state.rounds, now + PAUSE, now, port)
+    heard = heard_at > 0 and now - heard_at <= HEARD_RECENT
+    limit = ATTEMPTS_HEARD if heard else ATTEMPTS
+    pause = PAUSE_HEARD if heard else PAUSE
+    if tries < limit:
+        return RadioState(tries, state.rounds, now + pause, now, port)
     return abandon(state, now, port, base)
 
 

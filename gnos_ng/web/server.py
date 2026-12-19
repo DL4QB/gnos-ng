@@ -38,6 +38,7 @@ from . import stationsetup as websetup
 from . import update as webupdate
 from . import backup as webbackup
 from . import radios as webradios
+from . import audio as webaudio
 from .events import EventHub, StatePoller
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -50,7 +51,8 @@ THEMES = ("auto", "light", "dark")
 RESERVED_PORTS = (8300, 8301, 8100, 8001, 2323, 1799, 4719)
 # Seiten, die es im Profil meshcom nicht gibt (Funk)
 RADIO_ONLY = ("/api/bbs", "/api/convers", "/api/broadcast", "/api/beacon", "/api/files",
-              "/api/ports", "/api/modem", "/api/digipeat", "/api/radios", "/api/meshroute")
+              "/api/ports", "/api/modem", "/api/digipeat", "/api/radios", "/api/audio",
+              "/api/meshroute")
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -847,6 +849,11 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, websetup.get_setup(app))
         elif path == "/api/radios":
             self._json(HTTPStatus.OK, webradios.get_radios(app))
+        elif path == "/api/audio":
+            self._json(HTTPStatus.OK, webaudio.get_audio(app))
+        elif path == "/api/audio/txtest":
+            code, res = webaudio.txtest_status(app)
+            self._json(HTTPStatus(code), res)
         elif path == "/api/update":
             data = webupdate.update_status(app)
             if data is None:
@@ -1327,6 +1334,18 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             res = pages.set_ukw(app, body["enabled"])
             self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.FORBIDDEN, res)
+        elif path == "/api/audio/volume":
+            code, res = webaudio.set_volume(app, body)
+            self._json(HTTPStatus(code), res)
+        elif path == "/api/audio/agc":
+            code, res = webaudio.set_agc(app, body)
+            self._json(HTTPStatus(code), res)
+        elif path == "/api/audio/txtest/start":
+            code, res = webaudio.txtest_start(app, body)
+            self._json(HTTPStatus(code), res)
+        elif path == "/api/audio/txtest/stop":
+            code, res = webaudio.txtest_stop(app)
+            self._json(HTTPStatus(code), res)
         elif path == "/api/radios/scan":
             code, res = webradios.scan_radios(app)
             self._json(HTTPStatus(code), res)

@@ -3,8 +3,100 @@
 
 import { state, t, el, icon, field, api, toast, go } from "./core.js";
 import { confirmDialog } from "./mail.js";
+import { audioPanel } from "./audio.js";
 
 const BAUD_OPTIONS = ["4800", "9600", "19200", "38400", "57600", "115200"];
+const GPIO_OPTIONS = ["1", "2", "3", "4", "5", "6", "7", "8"];
+
+function shortHidPath(dev) {
+  const s = String(dev || "");
+  return s.length > 24 ? `${s.slice(0, 24)}...` : s;
+}
+
+function hidOptionLabel(d) {
+  const dev = String(d.device || "");
+  // Windows-HID-Pfade sind sehr lang; dort nur Label oder gekuerzten Pfad zeigen.
+  const isWinPath = dev.startsWith("\\\\?\\");
+  const base = isWinPath
+    ? (d.label || shortHidPath(dev))
+    : (d.label ? `${d.label} (${dev})` : dev);
+  const withCard = d.card ? `${base} - ${t("setup.ptt.hid_card", { card: d.card })}` : base;
+  return d.writable === false ? `${withCard} (${t("setup.ptt.hid_readonly")})` : withCard;
+}
+
+function isWindowsEnv(src) {
+  const plat = (src && (src.platform || (src.detected && src.detected.platform))) || "";
+  if (plat) return plat === "windows";
+  const hid = (src && (src.hid || src.hid_devices || (src.detected && src.detected.hid_devices))) || [];
+  if (hid.some((d) => String(d.device || "").startsWith("\\\\?\\"))) return true;
+  const serial = (src && (src.serial || src.serial_ports)) || [];
+  if (serial.some((p) => /^COM\d+$/i.test(String(p.device || "")))) return true;
+  const sounds = (src && (src.sounds || src.sound_cards)) || [];
+  if (sounds.some((s) => /^\d+\s+\d+$/.test(String(s.id || "")))) return true;
+  return false;
+}
+
+function formatCardHid(hidPath, hidDevices) {
+  if (!hidPath) return "–";
+  const s = String(hidPath);
+  if (!s.startsWith("\\\\?\\")) return s;
+  const low = s.toLowerCase();
+  const match = (hidDevices || []).find((d) => String(d.device || "").toLowerCase() === low);
+  if (match && match.label) return match.label;
+  return shortHidPath(s);
+}
+
+// Passende Soundkarte zu einem HID-Geraet ueber Kennung oder ALSA-Kartennamen suchen
+function findSoundCardForHid(hidDev, soundCards) {
+  if (!hidDev || !hidDev.card) return "";
+  const card = String(hidDev.card).toLowerCase();
+  const match = (soundCards || []).find((c) => {
+    const cid = String(c.id || "").toLowerCase();
+    const clabel = String(c.label || "").toLowerCase();
+    const cname = String(c.name || "").toLowerCase();
+    return cid === card || cid.includes(`card=${card},`) || cid.endsWith(`card=${card}`)
+      || clabel.startsWith(`${card}:`) || cname === card;
+  });
+  return match ? String(match.id || "") : "";
+}
+
+function modelOptionLabel(m) {
+  if (m && m.id === "digirig-lite") return t("setup.cat.model_digirig_lite");
+  return `${m.name}`;
+}
+
+function interfaceUsedByProfile(iface, profiles) {
+  const hid = String((iface && iface.hid) || "").trim().toLowerCase();
+  if (!hid) return false;
+  return (profiles || []).some((p) => {
+    const phid = String((p && p.device && p.device.ptt_hid) || "").trim().toLowerCase();
+    return phid && phid === hid;
+  });
+}
+
+function findUnassignedInterface(interfaces, profiles) {
+  const list = (interfaces || []).filter((i) => !interfaceUsedByProfile(i, profiles));
+  return list.find((i) => i.id === "digirig-lite") || list[0] || null;
+}
+
+function presetForInterface(iface) {
+  if (!iface) return null;
+  const isDigirig = iface.id === "digirig-lite";
+  return {
+    hid: iface.hid || "",
+    gpio: String(iface.gpio || "3"),
+    card: iface.card || "",
+    name: isDigirig ? "Digirig Lite" : (iface.name || "CM108"),
+    writable: iface.writable,
+  };
+}
+
+function findCardIdForPreset(card, soundCards) {
+  if (!card) return "";
+  const direct = (soundCards || []).find((c) => String(c.id || "") === String(card));
+  if (direct) return String(direct.id || "");
+  return findSoundCardForHid({ card }, soundCards);
+}
 
 function parseEndpoint(raw) {
   const s = String(raw || "").trim();
@@ -26,7 +118,7 @@ function fillSelect(sel, options, current) {
     const val = String(opt.value || "");
     if (seen.has(val)) continue;
     seen.add(val);
-    nodes.push(el("option", { value: val, text: String(opt.label || val) }));
+    nodes.push(el("option", { value: val, text: String(opt.label || val), title: opt.title || null }));
   }
   const cur = String(current || "");
   if (cur && !seen.has(cur)) {
@@ -80,6 +172,12 @@ export function radiosPage(main) {
   main.replaceChildren(root);
   let data = null;
   let destroyed = false;
+  let audioView = null;
+
+  function cleanupAudio() {
+    if (audioView && typeof audioView.destroy === "function") audioView.destroy();
+    audioView = null;
+  }
 
   async function load() {
     const r = await api("/api/radios");
@@ -112,10 +210,17 @@ export function radiosPage(main) {
       el("h2", {}, icon("radio"), el("span", { text: p.name })));
     if (p.active) head.append(badgeAktiv());
     const identName = p.ident && p.ident.model ? p.ident.name : "";
-    const meta = el("p", { class: "muted",
-      text: [p.model_name || p.model, band,
-        identName ? t("radios.card.device", { name: identName }) : t("radios.card.unknown")]
-        .filter(Boolean).join(" · ") });
+    const isCm108 = p.device && p.device.ptt_method === "cm108";
+    const hidList = data.hid_devices || (data.detected && data.detected.hid_devices) || [];
+    const metaText = isCm108
+      ? [band, t("radios.card.cm108", {
+          gpio: p.device.ptt_gpio || "3",
+          hid: formatCardHid(p.device.ptt_hid, hidList),
+        })].filter(Boolean).join(" · ")
+      : [p.model_name || p.model, band,
+          identName ? t("radios.card.device", { name: identName }) : t("radios.card.unknown")]
+          .filter(Boolean).join(" · ");
+    const meta = el("p", { class: "muted", text: metaText });
     const askBox = el("div", { class: "stack" });
     const actions = el("div", { class: "segmented" },
       el("button", { class: "btn btn-primary", type: "button", disabled: p.active,
@@ -263,8 +368,29 @@ export function radiosPage(main) {
     });
   }
 
+  function digirigBannerNode(iface, onStart) {
+    const isDigirig = iface.id === "digirig-lite";
+    const title = isDigirig
+      ? t("radios.digirig.banner_title")
+      : t("radios.cm108.banner_title", { name: iface.name || "CM108" });
+    const btnText = isDigirig ? t("radios.digirig.banner_btn") : t("radios.cm108.banner_btn");
+    const box = el("div", { class: "msg msg-info stack", role: "status" },
+      el("strong", { text: title }));
+    if (isDigirig) box.append(el("p", { text: t("radios.digirig.banner_desc") }));
+    box.append(el("div", { class: "dialog-actions" },
+      el("button", { class: "btn btn-primary", type: "button", onclick: onStart }, btnText)));
+    return box;
+  }
+
   function renderList() {
     const nodes = [];
+    const unassigned = findUnassignedInterface(data.interfaces, data.profiles);
+    if (unassigned) {
+      nodes.push(digirigBannerNode(unassigned, () => {
+        const w = createWizardState();
+        startCm108(w, presetForInterface(unassigned));
+      }));
+    }
     const hint = hintBanner();
     if (hint) nodes.push(hint);
     if (data.profiles.length) {
@@ -279,6 +405,9 @@ export function radiosPage(main) {
         el("button", { class: "btn", type: "button",
           onclick: () => doSwitch(data.previous) }, t("radios.back"))));
     }
+    cleanupAudio();
+    audioView = audioPanel();
+    nodes.push(audioView);
     nodes.push(el("div", { class: "dialog-actions" },
       el("button", { class: "btn btn-primary", type: "button",
         onclick: () => startWizard() }, icon("plus"), el("span", { text: t("radios.add") }))));
@@ -286,8 +415,8 @@ export function radiosPage(main) {
   }
 
   // ---------------------------------------------------------------- Assistent
-  function startWizard() {
-    const w = {
+  function createWizardState() {
+    return {
       step: 1,
       hit: null,            // Treffer der Suche
       manual: null,         // manuelle Angaben
@@ -301,14 +430,21 @@ export function radiosPage(main) {
       freqHz: 0,
       freqText: "",
       modelHints: [],
+      platform: data.platform || (data.detected && data.detected.platform) || "",
       serial: data.serial_ports || [],
+      hid: data.hid_devices || (data.detected && data.detected.hid_devices) || [],
+      interfaces: data.interfaces || [],
       sounds: data.sound_cards || [],
       models: data.models || [],
     };
-    renderWizard(w);
+  }
+
+  function startWizard() {
+    renderWizard(createWizardState());
   }
 
   function renderWizard(w) {
+    cleanupAudio();
     const box = el("div", { class: "stack" });
     const cancel = el("button", { class: "btn", type: "button",
       onclick: () => load() }, t("radios.wiz.cancel"));
@@ -323,11 +459,16 @@ export function radiosPage(main) {
   }
 
   function step1(w) {
+    const nodes = [];
+    const unassigned = findUnassignedInterface(w.interfaces, data.profiles);
+    if (unassigned) {
+      nodes.push(digirigBannerNode(unassigned, () => startCm108(w, presetForInterface(unassigned))));
+    }
     const next = el("button", { class: "btn btn-primary", type: "button",
       onclick: () => { w.step = 2; renderWizard(w); } }, t("radios.wiz.next"));
-    return el("div", { class: "stack" },
-      el("p", { text: t("radios.wiz.step1") }),
+    nodes.push(el("p", { text: t("radios.wiz.step1") }),
       el("div", { class: "dialog-actions" }, next));
+    return el("div", { class: "stack" }, ...nodes);
   }
 
   function step2(w) {
@@ -336,7 +477,9 @@ export function radiosPage(main) {
       onclick: () => doScan(w, out, scanBtn) }, t("radios.wiz.scan"));
     const manualBtn = el("button", { class: "btn", type: "button",
       onclick: () => startManual(w) }, t("radios.wiz.manual"));
-    out.append(el("div", { class: "dialog-actions" }, scanBtn, manualBtn));
+    const cm108Btn = el("button", { class: "btn", type: "button",
+      onclick: () => startCm108(w) }, t("radios.wiz.cm108"));
+    out.append(el("div", { class: "dialog-actions" }, scanBtn, manualBtn, cm108Btn));
     return out;
   }
 
@@ -355,7 +498,19 @@ export function radiosPage(main) {
       return;
     }
     const radios = r.data.radios || [];
+    const interfaces = r.data.interfaces || w.interfaces || [];
+    const iface = interfaces.find((x) => x.id === "digirig-lite") || interfaces[0] || null;
     if (radios.length === 0) {
+      if (iface) {
+        out.replaceChildren(
+          el("p", { text: t("radios.wiz.digirig_found") }),
+          el("div", { class: "dialog-actions" },
+            el("button", { class: "btn btn-primary", type: "button",
+              onclick: () => startCm108(w, presetForInterface(iface)) }, t("radios.yes")),
+            el("button", { class: "btn", type: "button",
+              onclick: () => startManual(w) }, t("radios.no"))));
+        return;
+      }
       out.replaceChildren(el("p", { class: "msg msg-warn", text: t("radios.wiz.none") }),
         ...(r.data.scan_id ? [el("p", { class: "muted",
           text: t("radios.wiz.scan_id", { id: r.data.scan_id }) })] : []),
@@ -370,13 +525,23 @@ export function radiosPage(main) {
     }
     if (radios.length === 1) {
       const hit = radios[0];
-      out.replaceChildren(
+      const nodes = [
         el("p", { text: t("radios.wiz.found", { name: hit.name }) }),
         el("div", { class: "dialog-actions" },
           el("button", { class: "btn btn-primary", type: "button",
             onclick: () => acceptHit(w, hit) }, t("radios.yes")),
           el("button", { class: "btn", type: "button",
-            onclick: () => startManual(w) }, t("radios.no"))));
+            onclick: () => startManual(w) }, t("radios.no"))),
+      ];
+      if (iface) {
+        const btnText = iface.id === "digirig-lite" ? t("radios.digirig.banner_btn") : t("radios.cm108.banner_btn");
+        nodes.push(
+          el("p", { class: "muted", text: t("radios.wiz.digirig_alt") }),
+          el("div", { class: "dialog-actions" },
+            el("button", { class: "btn", type: "button",
+              onclick: () => startCm108(w, presetForInterface(iface)) }, btnText)));
+      }
+      out.replaceChildren(...nodes);
       return;
     }
     const nodes = [el("p", { text: t("radios.wiz.choose") })];
@@ -384,6 +549,12 @@ export function radiosPage(main) {
       nodes.push(el("button", { class: "choice", type: "button",
         onclick: () => acceptHit(w, hit) },
         el("strong", { text: hit.name }), el("span", { text: hit.cat_port })));
+    }
+    if (iface) {
+      const label = iface.id === "digirig-lite" ? "Digirig Lite" : (iface.name || "CM108");
+      nodes.push(el("button", { class: "choice", type: "button",
+        onclick: () => startCm108(w, presetForInterface(iface)) },
+        el("strong", { text: label }), el("span", { text: t("radios.wiz.cm108") })));
     }
     out.replaceChildren(...nodes);
   }
@@ -427,7 +598,7 @@ export function radiosPage(main) {
   function startManual(w) {
     w.manual = {};
     const modelSel = el("select", { "aria-label": t("radios.manual.model") });
-    fillSelect(modelSel, w.models.map((m) => ({ value: m.id, label: `${m.name}` })), "");
+    fillSelect(modelSel, w.models.map((m) => ({ value: m.id, label: modelOptionLabel(m) })), "");
     modelSel.append(el("option", { value: "__other", text: t("radios.manual.other") }));
     const hamlibIn = el("input", { type: "text", inputmode: "numeric", maxlength: "6",
       placeholder: "3085", "aria-label": t("radios.manual.hamlib_id") });
@@ -455,6 +626,12 @@ export function radiosPage(main) {
     fillSelect(audioSel, w.sounds.map((s) => ({ value: s.id, label: s.label || s.name || s.id })), "");
 
     const applyModel = () => {
+      if (modelSel.value === "digirig-lite") {
+        const iface = findUnassignedInterface(w.interfaces, data.profiles)
+          || (w.interfaces || [])[0] || null;
+        startCm108(w, iface ? presetForInterface(iface) : { name: "Digirig Lite" });
+        return;
+      }
       const isOther = modelSel.value === "__other";
       otherBox.hidden = !isOther;
       otherHint.hidden = !isOther;
@@ -541,6 +718,168 @@ export function radiosPage(main) {
         el("button", { class: "btn btn-primary", type: "submit", text: t("radios.wiz.next") })));
     root.replaceChildren(el("div", { class: "stack" },
       el("div", { class: "card-head" }, el("h2", { text: t("radios.wiz.manual") }),
+        el("button", { class: "btn", type: "button", onclick: () => load(),
+          text: t("radios.wiz.cancel") })),
+      form));
+  }
+
+  // Assistent-Zweig fuer USB-Interfaces mit CM108-GPIO-PTT ohne CAT
+  function startCm108(w, preset = null) {
+    const audioSel = el("select", { "aria-label": t("radios.manual.audio") });
+    fillSelect(audioSel, w.sounds.map((s) => ({ value: s.id, label: s.label || s.name || s.id })), null);
+
+    const isWin = isWindowsEnv(w);
+    const hidSel = el("select", { "aria-label": t("radios.wiz.cm108.hid") });
+    const hidOpts = w.hid.map((d) => ({ value: d.device, label: hidOptionLabel(d), title: d.device || "" }));
+    if (preset && preset.hid && !hidOpts.some((o) => o.value === preset.hid)) {
+      hidOpts.unshift({ value: preset.hid, label: preset.hid, title: preset.hid });
+    }
+    fillSelect(hidSel, hidOpts, null);
+    hidSel.append(el("option", { value: "__custom", text: t("radios.wiz.cm108.hid_custom") }));
+    if (preset && preset.hid) hidSel.value = preset.hid;
+    else if (w.hid.length === 0) hidSel.value = "__custom";
+    else hidSel.value = w.hid[0].device;   // erstes erkanntes Geraet vorwaehlen
+
+    const hidCustomIn = el("input", { type: "text", class: "mono", maxlength: "260",
+      autocomplete: "off", spellcheck: "false",
+      placeholder: isWin ? "\\\\?\\hid#vid_0d8c&pid_0012&mi_03#..." : "/dev/hidraw0",
+      "aria-label": t("radios.wiz.cm108.hid_path") });
+    const hidCustomWrap = field(t("radios.wiz.cm108.hid_path"), hidCustomIn);
+    const hidWarn = el("p", { class: "msg msg-warn", text: t("setup.ptt.hid_not_writable") });
+    const hidNoneWin = el("p", { class: "msg msg-info", text: t("setup.ptt.hid_none_win") });
+    hidNoneWin.hidden = !isWin || w.hid.length > 0;
+
+    const gpioSel = el("select", { "aria-label": t("radios.wiz.cm108.gpio") },
+      GPIO_OPTIONS.map((g) => el("option", { value: g, text: g })));
+    const presetGpio = preset && preset.gpio ? String(preset.gpio) : "";
+    gpioSel.value = GPIO_OPTIONS.includes(presetGpio) ? presetGpio : "3";
+
+    const nameIn = el("input", { type: "text", maxlength: "60", autocomplete: "off",
+      spellcheck: "false", placeholder: t("radios.wiz.cm108.name_placeholder"),
+      "aria-label": t("radios.name") });
+    if (preset && preset.name) nameIn.value = preset.name;
+    if (preset && preset.card) {
+      const cardId = findCardIdForPreset(preset.card, w.sounds);
+      if (cardId) audioSel.value = cardId;
+    }
+
+    const currentHid = () => (hidSel.value === "__custom" ? hidCustomIn.value.trim() : hidSel.value);
+
+    const syncHidState = () => {
+      const isCustom = hidSel.value === "__custom";
+      hidCustomWrap.hidden = !isCustom;
+      const dev = !isCustom ? w.hid.find((d) => d.device === hidSel.value) : null;
+      const presetRo = Boolean(preset && preset.hid && hidSel.value === preset.hid && preset.writable === false);
+      hidWarn.hidden = isWin || ((!dev || dev.writable !== false) && !presetRo);
+      if (dev && !audioSel.value) {
+        const cardId = findSoundCardForHid(dev, w.sounds);
+        if (cardId) audioSel.value = cardId;
+      }
+    };
+    hidSel.addEventListener("change", syncHidState);
+    syncHidState();
+
+    const audioOut = el("div", { class: "stack" });
+    const audioTestBtn = el("button", { class: "btn", type: "button",
+      onclick: async () => {
+        if (!audioSel.value) {
+          audioOut.replaceChildren(el("p", { class: "msg msg-warn", text: t("radios.wiz.audio.choose") }));
+          return;
+        }
+        audioTestBtn.disabled = true;
+        audioOut.replaceChildren(el("p", { class: "msg msg-info", text: t("radios.checking") }));
+        const r = await api("/api/radios/test", { kind: "audio", audio: audioSel.value });
+        audioTestBtn.disabled = false;
+        if (r.ok && r.data && r.data.ok) {
+          const msg = r.data.text ? `${t("radios.wiz.audio.ok")} (${r.data.text})` : t("radios.wiz.audio.ok");
+          audioOut.replaceChildren(el("p", { class: "msg msg-ok", text: msg }));
+          return;
+        }
+        const err = (r.data && (r.data.error || r.data.text)) || t("radios.wiz.cm108.audio_fail");
+        audioOut.replaceChildren(el("p", { class: "msg msg-err", text: err }));
+      } }, t("radios.wiz.cm108.test_audio"));
+
+    const pttOut = el("div", { class: "stack" });
+    const pttTestBtn = el("button", { class: "btn", type: "button",
+      onclick: async () => {
+        const hid = currentHid();
+        if (!hid) {
+          pttOut.replaceChildren(el("p", { class: "msg msg-warn", text: t("radios.wiz.cm108.missing_fields") }));
+          return;
+        }
+        pttTestBtn.disabled = true;
+        pttOut.replaceChildren(el("p", { class: "msg msg-info", text: t("radios.checking") }));
+        const r = await api("/api/radios/test", {
+          kind: "ptt", ptt_method: "cm108", ptt_hid: hid, ptt_gpio: gpioSel.value,
+        });
+        pttTestBtn.disabled = false;
+        if (!r.ok || !r.data || !r.data.ok) {
+          pttOut.replaceChildren(el("p", { class: "msg msg-err",
+            text: (r.data && r.data.error) || t("radios.wiz.ptt.fail") }));
+          return;
+        }
+        pttOut.replaceChildren(
+          el("p", { text: t("radios.wiz.cm108.ptt_asked") }),
+          el("div", { class: "dialog-actions" },
+            el("button", { class: "btn btn-primary", type: "button", onclick: () => {
+              pttOut.replaceChildren(el("p", { class: "msg msg-ok", text: t("radios.wiz.ptt.ok") }));
+            } }, t("radios.yes")),
+            el("button", { class: "btn", type: "button", onclick: () => {
+              pttOut.replaceChildren(el("p", { class: "msg msg-warn", text: t("radios.wiz.ptt.fail") }));
+            } }, t("radios.no"))));
+      } }, t("radios.wiz.cm108.test_ptt"));
+
+    const formOut = el("div", { class: "form-out" });
+    const saveBtn = el("button", { class: "btn btn-primary", type: "submit", text: t("radios.wiz.save") });
+
+    const form = el("form", { class: "stack", onsubmit: async (ev) => {
+      ev.preventDefault();
+      formOut.replaceChildren();
+      const audio = audioSel.value;
+      const hid = currentHid();
+      const name = nameIn.value.trim();
+      if (!audio || !hid || !name) {
+        formOut.replaceChildren(el("p", { class: "msg msg-warn", text: t("radios.wiz.cm108.missing_fields") }));
+        return;
+      }
+      saveBtn.disabled = true;
+      const r = await api("/api/radios/add", {
+        name, model: "", cat_port: "", cat_baud: "", civ_addr: "",
+        ptt_method: "cm108", ptt_hid: hid, ptt_gpio: gpioSel.value,
+        ptt_hid_usb_path: ((w.hid.find((d) => d.device === hid) || {}).usb_path || ""),
+        audio, audio_name: soundNameFor(w, audio), band: "vhf", ax25_baud: "2400",
+      });
+      if (!r.ok || !r.data || !r.data.ok) {
+        saveBtn.disabled = false;
+        formOut.replaceChildren(el("p", { class: "msg msg-warn",
+          text: r.data && r.data.error ? r.data.error : t("radios.error") }));
+        return;
+      }
+      await activateNewProfile(r.data.profile && r.data.profile.id, saveBtn);
+    } },
+      el("p", { class: "msg msg-info", text: t("setup.ptt.cm108_hint") }),
+      el("div", { class: "setup-grid" },
+        field(t("radios.manual.audio"), audioSel),
+        field(t("radios.wiz.cm108.hid"), hidSel),
+        field(t("radios.wiz.cm108.gpio"), gpioSel),
+        field(t("radios.name"), nameIn)),
+      hidCustomWrap,
+      hidWarn,
+      hidNoneWin,
+      el("div", { class: "dialog-actions" }, audioTestBtn),
+      audioOut,
+      el("div", { class: "dialog-actions" },
+        el("span", { class: "muted", text: t("radios.wiz.cm108.ptt_hint") }),
+        pttTestBtn),
+      pttOut,
+      formOut,
+      el("div", { class: "dialog-actions" },
+        el("button", { class: "btn", type: "button", onclick: () => load(),
+          text: t("radios.wiz.cancel") }),
+        saveBtn));
+
+    root.replaceChildren(el("div", { class: "stack" },
+      el("div", { class: "card-head" }, el("h2", { text: t("radios.wiz.cm108") }),
         el("button", { class: "btn", type: "button", onclick: () => load(),
           text: t("radios.wiz.cancel") })),
       form));
@@ -747,6 +1086,10 @@ export function radiosPage(main) {
       return;
     }
     const id = r.data.profile && r.data.profile.id;
+    await activateNewProfile(id, saveBtn);
+  }
+
+  async function activateNewProfile(id, saveBtn) {
     const a = await api("/api/radios/activate", { profile_id: id });
     if (a.status === 409 && a.data && a.data.blocked) {
       saveBtn.disabled = false;
@@ -771,7 +1114,7 @@ export function radiosPage(main) {
   load();
   return {
     onEvent: () => {},
-    destroy: () => { destroyed = true; },
+    destroy: () => { destroyed = true; cleanupAudio(); },
   };
 }
 

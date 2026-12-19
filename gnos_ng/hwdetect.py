@@ -13,17 +13,22 @@ Aufrufe (Ausgabe tabulatorgetrennt, beste Wahl zuerst)::
         -> ALSA-Geraet  Beschreibung  Testergebnis  Punkte
     python3 -m gnos_ng.hwdetect serial [--card CODEC]
         -> Geraet  Beschreibung  gleicher-Hub-wie-Karte(yes/no)
+    python3 -m gnos_ng.hwdetect cm108 [--json yes]
+        -> Name  HID  GPIO  Karte  vid:pid  writable  usb-Pfad
 """
 
 from __future__ import annotations
 
 import array
+import ctypes
 import glob
+import json
 import math
 import os
 import re
 import subprocess
 import sys
+from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Optional
 
@@ -34,6 +39,24 @@ DEV = "/dev"
 # USB-Hersteller-Kennungen
 TI_CODEC = ("08bb", ("2900", "2901", "2902", "2904", "2910"))
 CMEDIA = "0d8c"
+
+# C-Media-CM108/CM119-HID-Kennungen fuer die GPIO-PTT (Vendor: Produkte).
+# Digirig Lite (CM108/CM119) und aehnliche USB-Soundkarten mit GPIO-PTT.
+CM_HID = {
+    "0d8c": ("000c", "000e", "013c", "0012", "0139", "013a", "0013",
+             "0014", "0150"),
+    "0c76": ("0000",),   # JMTek (CM108-Klone)
+}
+
+# GUID der Windows-HID-Geraeteklasse (fuer Direwolf- und CreateFile-Pfade).
+HID_CLASS_GUID = "4d1e55b2-f16f-11cf-88cb-001111000030"
+
+# Zugriffsrechte fuer CreateFileW auf den HID-Knoten (wie unter Windows belegt).
+_GENERIC_READ = 0x80000000
+_GENERIC_WRITE = 0x40000000
+_FILE_SHARE_READ = 0x00000001
+_FILE_SHARE_WRITE = 0x00000002
+_OPEN_EXISTING = 3
 
 
 # -- USB-Baum ----------------------------------------------------------------
@@ -259,6 +282,355 @@ def key_line(device: str, line: str, seconds: float = 1.0) -> bool:
         os.close(fd)
 
 
+# -- HID-Geraete fuer die CM108-PTT (GPIO ueber /dev/hidrawN) --------------
+@dataclass
+class HidDevice:
+    device: str               # /dev/hidrawN
+    label: str
+    card: str                 # ALSA-Kartenkennung am selben USB-Geraet, sonst ""
+    usb_path: str             # z. B. "3-7"
+    vendor: str
+    product: str
+    writable: bool
+
+
+def _is_cm_hid(vendor: str, product: str) -> bool:
+    return product.lower() in CM_HID.get(vendor.lower(), ())
+
+
+def hid_path_from_instance_id(instance_id: str) -> str:
+    """Windows-HID-Pfad fuer Direwolf/CreateFile aus einer InstanceId bauen.
+
+    ``\\?\\`` + InstanceId (alles klein, ``\\`` -> ``#``) + ``#{GUID}``.
+    """
+    node = (instance_id or "").strip().lower().replace("\\", "#")
+    if not node:
+        return ""
+    return f"\\\\?\\{node}#{{{HID_CLASS_GUID}}}"
+
+
+def _json_field(item: dict, key: str) -> str:
+    """Feld case-insensitiv aus einem PowerShell-JSON-Objekt lesen."""
+    for k, v in item.items():
+        if isinstance(k, str) and k.lower() == key.lower():
+            return str(v or "") if v is not None else ""
+    return ""
+
+
+def _parse_hid_json(text: str) -> list[dict]:
+    """``ConvertTo-Json``-Ausgabe robust zu einer Liste von Dicts machen.
+
+    Ein einzelnes Objekt, eine Liste, ``null`` oder leer liefern eine Liste;
+    kaputtes JSON liefert ``[]``.
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    if isinstance(data, dict):
+        return [data]
+    if isinstance(data, list):
+        return [d for d in data if isinstance(d, dict)]
+    return []
+
+
+def _vid_pid_from_instance_id(instance_id: str) -> tuple[str, str]:
+    """(vendor, product) kleingeschrieben aus einer Windows-InstanceId."""
+    vendor = ""
+    product = ""
+    m = re.search(r"VID_([0-9A-Fa-f]{4})", instance_id or "")
+    if m:
+        vendor = m.group(1).lower()
+    m = re.search(r"PID_([0-9A-Fa-f]{4})", instance_id or "")
+    if m:
+        product = m.group(1).lower()
+    return vendor, product
+
+
+def _match_windows_card(product_name: str, sound_cards: list) -> str:
+    """Direwolf-Kennung (``"<ein> <aus>"``), wenn genau EINE Windows-Soundkarte
+    den Produktnamen der USB-Komponente traegt; sonst leer."""
+    token = (product_name or "").strip().lower()
+    if not token or not sound_cards:
+        return ""
+    hits = []
+    for c in sound_cards:
+        name = (c.get("name") or "").strip()
+        low = name.lower()
+        prod = name.partition("(")[2].rstrip(" )").lower()
+        if token in low or (prod and (token in prod or prod in token)):
+            hits.append(c)
+    return hits[0].get("id", "") if len(hits) == 1 else ""
+
+
+def _hid_device_from_item(item: dict, sound_cards: list) -> Optional[HidDevice]:
+    """Ein PnP-JSON-Objekt zu einem ``HidDevice`` (``None``, wenn kein CM1xx)."""
+    instance_id = _json_field(item, "InstanceId")
+    if not instance_id:
+        return None
+    vendor, product = _vid_pid_from_instance_id(instance_id)
+    if not _is_cm_hid(vendor, product):
+        return None
+    parent_id = _json_field(item, "ParentInstanceId")
+    parent_name = _json_field(item, "ParentFriendlyName")
+    # Name der Audio-Schnittstelle desselben USB-Geraets (z. B. "USB Audio Device")
+    audio_name = _json_field(item, "AudioFriendlyName").strip()
+    usb_path = (parent_id or instance_id).strip()
+    label = audio_name or parent_name.strip() or "C-Media USB Audio Device"
+    return HidDevice(
+        device=hid_path_from_instance_id(instance_id),
+        label=label,
+        card=_match_windows_card(audio_name or parent_name, sound_cards),
+        usb_path=usb_path,
+        vendor=vendor,
+        product=product,
+        writable=True,
+    )
+
+
+def _windows_hid_query(run=subprocess.run) -> str:
+    """CM1xx-HID-Schnittstellen per PowerShell abfragen; bei Fehler leerer Text."""
+    if os.name != "nt":
+        return ""
+    cmd = (
+        # Ausgabe als UTF-8 ohne BOM: deutsche Windows-Systeme liefern sonst die
+        # OEM-Codepage (Umlaute) und Python bricht beim Dekodieren ab
+        "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n"
+        "$ErrorActionPreference = 'SilentlyContinue'\n"
+        "Get-PnpDevice -PresentOnly -Class HIDClass |\n"
+        "  Where-Object { $_.InstanceId -like 'HID\\VID_*' } |\n"
+        "  ForEach-Object {\n"
+        "    $id = $_.InstanceId\n"
+        "    $parentId = (Get-PnpDeviceProperty -InstanceId $id "
+        "-KeyName 'DEVPKEY_Device_Parent').Data\n"
+        "    $parent = Get-PnpDevice -PresentOnly | "
+        "Where-Object { $_.InstanceId -eq $parentId } | Select-Object -First 1\n"
+        "    [PSCustomObject]@{\n"
+        "      InstanceId = $id\n"
+        "      FriendlyName = $_.FriendlyName\n"
+        "      ParentInstanceId = $parent.InstanceId\n"
+        "      ParentFriendlyName = $parent.FriendlyName\n"
+        "      AudioFriendlyName = (Get-PnpDevice -PresentOnly -Class MEDIA | "
+        "Where-Object { $_.InstanceId -like ($id -replace '^HID\\\\(VID_[0-9A-F]{4}&PID_[0-9A-F]{4}).*', 'USB\\$1*') } | "
+        "Select-Object -First 1).FriendlyName\n"
+        "    }\n"
+        "  } | ConvertTo-Json -Compress"
+    )
+    try:
+        out = run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+            capture_output=True, text=True, timeout=10,
+            encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if getattr(out, "returncode", 1) != 0:
+        return ""
+    return out.stdout or ""
+
+
+def _hid_devices_windows(sound_cards: Optional[list] = None,
+                         run=subprocess.run) -> list[HidDevice]:
+    """Windows-Zweig: CM1xx-HID-Geraete mit Soundkarten-Zuordnung."""
+    if sound_cards is None:
+        from . import stationsetup  # lazy: liefert _detect_windows_sound()
+        try:
+            sound_cards = stationsetup._detect_windows_sound()
+        except Exception:
+            sound_cards = []
+    found: list[HidDevice] = []
+    for item in _parse_hid_json(_windows_hid_query(run)):
+        try:
+            dev = _hid_device_from_item(item, sound_cards)
+        except Exception:
+            dev = None
+        if dev is not None:
+            found.append(dev)
+    return found
+
+
+def hid_devices() -> list[HidDevice]:
+    """CM108/CM119-HID-Geraete mit Soundkarten-Zuordnung.
+
+    Linux: ``/dev/hidrawN``; Windows: HID-Pfade aus ``\\?\\hid#...``.
+    """
+    if os.name == "nt":
+        return _hid_devices_windows()
+    card_by_path: dict[str, str] = {}
+    try:
+        cards = sound_cards()
+    except Exception:
+        cards = []
+    for c in cards:
+        usb = usb_device_dir(f"{SYS}/class/sound/card{c.num}/device")
+        if usb:
+            card_by_path.setdefault(os.path.basename(usb), c.card_id)
+    found: list[HidDevice] = []
+    for dev in sorted(glob.glob(f"{DEV}/hidraw*")):
+        sysdir = f"{SYS}/class/hidraw/{os.path.basename(dev)}/device"
+        usb = usb_device_dir(sysdir)
+        if not usb:
+            continue
+        vendor = _read(os.path.join(usb, "idVendor")).lower()
+        product = _read(os.path.join(usb, "idProduct")).lower()
+        if not _is_cm_hid(vendor, product):
+            continue
+        usb_path = os.path.basename(usb)
+        label = (_read(os.path.join(usb, "product")).strip()
+                 or "C-Media USB Audio Device")
+        found.append(HidDevice(
+            device=dev, label=label,
+            card=card_by_path.get(usb_path, ""),
+            usb_path=usb_path, vendor=vendor, product=product,
+            writable=os.access(dev, os.W_OK)))
+    return found
+
+
+def cm108_interfaces() -> list[dict]:
+    """CM108-USB-Interfaces (z. B. Digirig Lite) fuer die Funkgeraete-Auswahl.
+
+    Liefert zu jedem C-Media-HID-Geraet aus :func:`hid_devices` einen Eintrag
+    mit Anzeigename, HID-Pfad, GPIO, Soundkarten-Kennung und USB-Kennung.
+    Digirig Lite (VID 0d8c, PID 0012) kommt zuerst; die Kennung teilen sich
+    auch andere CM108-Adapter, Digirig Lite ist aber die haeufigste.
+    """
+    found: list[dict] = []
+    for h in hid_devices():
+        vendor = (h.vendor or "").lower()
+        product = (h.product or "").lower()
+        digirig = vendor == "0d8c" and product == "0012"
+        if digirig:
+            entry = {
+                "kind": "cm108",
+                "id": "digirig-lite",
+                "name": "Digirig Lite",
+                "note": ("The USB ID is shared with other CM108 adapters; "
+                         "Digirig Lite is the most common."),
+            }
+        else:
+            label = (h.label or "").strip()
+            shown = (label if label and label != "C-Media USB Audio Device"
+                     else f"{vendor}:{product}")
+            entry = {
+                "kind": "cm108",
+                "id": "cm108-generic",
+                "name": f"CM108 USB interface ({shown})",
+            }
+        entry.update({
+            "hid": h.device,
+            "gpio": "3",
+            "card": h.card,
+            "usb_path": h.usb_path,
+            "vendor": vendor,
+            "product": product,
+            "writable": h.writable,
+        })
+        found.append(entry)
+    found.sort(key=lambda e: e["id"] != "digirig-lite")
+    return found
+
+
+def resolve_hidraw(usb_path: str, vendor: str = "", product: str = "") -> str:
+    """hidraw-Geraet zu einem USB-Pfad; leer, wenn nicht (mehr) da.
+
+    Linux-spezifisch: unter Windows wird das Geraet nicht umnummeriert.
+    """
+    if os.name == "nt":
+        return ""
+    if not usb_path:
+        return ""
+    for h in hid_devices():
+        if h.usb_path != usb_path:
+            continue
+        if vendor and h.vendor.lower() != vendor.lower():
+            continue
+        if product and h.product.lower() != product.lower():
+            continue
+        return h.device
+    return ""
+
+
+def cm108_report(gpio: int, state: int) -> bytes:
+    """5-Byte-HID-Report (Report-ID 0) fuer einen CM108-GPIO 1..8."""
+    mask = 1 << (gpio - 1)
+    return bytes([0, 0, mask if state else 0, mask, 0])
+
+
+def cm108_ptt_write(hid: str, gpio: int, state: int) -> None:
+    """CM108-GPIO per HID-Report setzen (1 = an, 0 = aus). Wirft OSError."""
+    if os.name == "nt":
+        _cm108_ptt_write_windows(hid, gpio, state)
+        return
+    fd = os.open(hid, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        os.write(fd, cm108_report(gpio, state))
+    finally:
+        os.close(fd)
+
+
+def _cm108_ptt_write_windows(hid: str, gpio: int, state: int,
+                             ctypes_module=None) -> None:
+    """Windows-Zweig: CreateFileW/WriteFile/CloseHandle, Handle IMMER schliessen.
+
+    Bei fehlgeschlagenem Oeffnen/Schreiben wird ``OSError`` geworfen
+    (``ctypes.WinError``); ein erfolgreich geoeffnetes Handle wird in jedem
+    Fall geschlossen.
+    """
+    ct = ctypes_module or ctypes
+    windll = getattr(ct, "WinDLL", None)
+    if windll is None:
+        raise OSError("ctypes.WinDLL is not available")
+    invalid = wintypes.HANDLE(-1).value
+    win_error = getattr(ct, "WinError", None)
+    get_last_error = getattr(ct, "get_last_error", None)
+
+    def _fail() -> None:
+        code = get_last_error() if get_last_error is not None else 0
+        if win_error is not None:
+            raise win_error(code)
+        raise OSError(code, "CM108 PTT HID write failed")
+
+    kernel32 = windll("kernel32", use_last_error=True)
+    create = kernel32.CreateFileW
+    create.restype = wintypes.HANDLE
+    create.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    write = kernel32.WriteFile
+    write.restype = wintypes.BOOL
+    write.argtypes = [
+        wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID,
+    ]
+    close = kernel32.CloseHandle
+    close.restype = wintypes.BOOL
+    close.argtypes = [wintypes.HANDLE]
+
+    handle = create(
+        hid,
+        _GENERIC_READ | _GENERIC_WRITE,
+        _FILE_SHARE_READ | _FILE_SHARE_WRITE,
+        None,
+        _OPEN_EXISTING,
+        0,
+        None,
+    )
+    if handle == invalid:
+        _fail()
+    try:
+        report = cm108_report(gpio, state)
+        written = wintypes.DWORD(0)
+        if not write(handle, report, len(report), ctypes.byref(written), None):
+            _fail()
+    finally:
+        close(handle)
+
+
 def main(argv: Optional[list] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     what = args.pop(0) if args else ""
@@ -279,7 +651,22 @@ def main(argv: Optional[list] = None) -> int:
         return 0
     if what == "key":
         return 0 if key_line(opts.get("device", ""), opts.get("line", "RTS")) else 1
-    print("usage: python3 -m gnos_ng.hwdetect sound|serial|key", file=sys.stderr)
+    if what == "cm108":
+        try:
+            devices = cm108_interfaces()
+        except Exception as exc:  # Installer duerfen daran nie scheitern
+            print(f"cm108: detection failed: {exc}", file=sys.stderr)
+            return 0
+        if opts.get("json", "") == "yes":
+            print(json.dumps(devices))
+            return 0
+        for d in devices:
+            writable = "yes" if d["writable"] else "no"
+            print(f"{d['name']}\t{d['hid']}\t{d['gpio']}\t{d['card']}\t"
+                  f"{d['vendor']}:{d['product']}\t{writable}\t{d.get('usb_path', '')}")
+        return 0
+    print("usage: python3 -m gnos_ng.hwdetect sound|serial|key|cm108",
+          file=sys.stderr)
     return 2
 
 

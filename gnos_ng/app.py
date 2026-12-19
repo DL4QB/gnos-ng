@@ -737,6 +737,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self._fwd_done: dict[str, int] = {}
         # Mailserver -> gnos-Station (Abholung m?g): je Empfaenger-Mesh-Call
         self._gm_out: dict[str, dict] = {}
+        # Startzeit der letzten m?g-Uebertragung je (Basisrufzeichen, Mail-Id);
+        # Bremse gegen erneutes Senden derselben Mail (resend_min_interval).
+        self._gm_last_start: dict[tuple[str, int], float] = {}
+        self._gm_ignored_note: set[tuple[str, int]] = set()
         # Vor dem Kopf angekommene gm:-Zeilen (Mesh ueberholt): je Absender
         self._fwd_early: dict[str, list] = {}
         self._gm_pickup_at = 0.0
@@ -2330,6 +2334,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self._stopped = True
         self.running = False
         self._stop.set()
+        try:
+            from . import txtest
+            txtest.shutdown()     # laufender Sendepegel-Test: PTT sicher aus
+        except Exception:
+            self.log.exception("txtest shutdown")
         radio_done = self._stop_radio_ports(immediate=True) if immediate else True
         if self.updater is not None:
             self.updater.stop()
@@ -7402,6 +7411,52 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         """Hoechstens so viele MeshCom-Zeilen je Mail bei ``m?`` (0 = alle)."""
         return max(0, self.cfg.getint("meshcom", "pickup_max_lines", 6))
 
+    def _mesh_short_hint_text(self, limit: int, budget: int) -> str:
+        """Kurzer englischer Hinweis bei gekuerzten MeshCom-Mails (``budget``
+        Bytes fuer den reinen Text ohne Praefix); liefert die lange Fassung,
+        sonst die kuerzere, notfalls weiter gekuerzt (leer, wenn nichts
+        passt)."""
+        long = (f"[shortened: MeshCom max is {limit} lines. For the full mail "
+                f"use GNOS-NG (radio/HAMNET)]")
+        short = f"[shortened: MeshCom max is {limit} lines - use GNOS-NG]"
+        text = long if len(long.encode("utf-8")) <= budget else short
+        while text and len(text.encode("utf-8")) > budget:
+            text = text[:-1]
+        return text
+
+    def _mesh_short_hint_lines(self, limit: int) -> list[str]:
+        """Hinweiszeile (inkl. Praefix) fuer gekuerzte MeshCom-Mails, ueber
+        ``_mesh_lines`` gebaut; bei Ueberlaenge die kuerzere Fassung, sonst
+        leer."""
+        long = (f"[shortened: MeshCom max is {limit} lines. For the full mail "
+                f"use GNOS-NG (radio/HAMNET)]")
+        short = f"[shortened: MeshCom max is {limit} lines - use GNOS-NG]"
+        for text in (long, short):
+            try:
+                lines = self._mesh_lines(text)
+            except ValueError:
+                continue
+            if len(lines) == 1:
+                return lines
+        return []
+
+    def _mesh_too_long_hint_lines(self, shown: int, total: int,
+                                  limit: int) -> list[str]:
+        """Hinweis beim ``m?``-Pfad: 'mail too long for MeshCom (...)' plus
+        Maximum/Hinweis auf GNOS-NG; bei Ueberlaenge die kuerzere Fassung."""
+        long = (f"mail too long for MeshCom ({shown} of {total} lines) - max is "
+                f"{limit} lines, use GNOS-NG for the full mail")
+        short = (f"mail too long for MeshCom ({shown} of {total} lines) - max is "
+                 f"{limit} lines, use GNOS-NG")
+        for text in (long, short):
+            try:
+                lines = self._mesh_lines(text)
+            except ValueError:
+                continue
+            if len(lines) == 1:
+                return lines
+        return []
+
     def _mesh_compose_hint(self) -> None:
         """Beim Beginn einer Mail (``m``): was MeshCom uebertragen kann."""
         limit = self._mesh_pickup_limit()
@@ -12311,7 +12366,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         old = self.store.radio_get(key)
         now = time.time()
         state = mailroute.after_failure(old, now, getattr(port, "name", ""),
-                                        self._radio_lock_base())
+                                        self._radio_lock_base(),
+                                        heard_at=self._radio_heard_at(call))
         if state is old:
             return
         # Erster Fehlschlag einer Runde: gibt es eine Mesh-Alternative mit
@@ -12333,9 +12389,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if not state.tries:
             self.rmesh_link_failed(call)
         if state.tries:
+            pause = state.not_before - now
             self.mail_status(f"{key}: radio attempt {state.tries} failed - next "
-                             f"attempt in {int(mailroute.PAUSE)} s.", "info")
-            self._retry_soon(mailroute.PAUSE + 1)
+                             f"attempt in {int(pause)} s.", "info")
+            self._retry_soon(pause + 1)
         else:
             self._radio_report_lock(key, state, now)
             self._retry_soon()
@@ -13145,12 +13202,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 finished.append(msg)
                 if len(lines) < len(full):
                     cut[msg.id] = (len(lines), len(full))
-                    try:
-                        block.extend(self._mesh_lines(
-                            f"mail too long for MeshCom ({len(lines)} of "
-                            f"{len(full)} lines)"))
-                    except ValueError:
-                        pass
+                    block.extend(self._mesh_too_long_hint_lines(
+                        len(lines), len(full), limit))
             else:
                 remaining += len(lines) - pos
         if remaining:
@@ -13672,12 +13725,17 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
     # -- Mailserver: Abholung durch eine gnos-Station (m?g) --------------------
     def _gm_pickup(self, call: str) -> None:
         base = call.split("-")[0].upper()
+        now = time.time()
+        interval = self.cfg.getint("meshcom", "resend_min_interval", 900)
         out = self._gm_out.get(call)
         if out is not None:
             # Erneutes m?g waehrend der Uebertragung: die Station hat nach
             # Stille neu gefragt (Zeilen oder "w" verloren) -> von vorn.
             msg = self.store.get(out["mail"])
             if msg is not None and msg.state in ("queued", "deferred"):
+                if self._gm_recent_start(base, msg.id, now, interval):
+                    self._gm_ignore_resend(call, base, msg.id, now)
+                    return
                 self._gm_out_start(call, msg)
                 return
             del self._gm_out[call]
@@ -13688,17 +13746,51 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if not mails:
             self._fwd_ctrl(call, f"no mail for {base}")
             return
+        if self._gm_recent_start(base, mails[0].id, now, interval):
+            self._gm_ignore_resend(call, base, mails[0].id, now)
+            return
         self.mail_status(f"MeshCom: gnos station {call} picks up {len(mails)} mail(s).", "ok")
         self._gm_out_start(call, mails[0])
+
+    def _gm_recent_start(self, base: str, mail_id: int, now: float,
+                         interval: int) -> bool:
+        """Dieselbe Mail an dasselbe Basisrufzeichen wurde vor weniger als
+        ``interval`` s schon einmal uebertragen."""
+        start = self._gm_last_start.get((base, mail_id))
+        return bool(start and now - start < interval)
+
+    def _gm_ignore_resend(self, call: str, base: str, mail_id: int,
+                          now: float) -> None:
+        """Erneutes m?g fuer dieselbe Mail innerhalb der Frist: still
+        ignorieren, einmalig je Mail/Station melden."""
+        key = (base, mail_id)
+        if key in self._gm_ignored_note:
+            return
+        self._gm_ignored_note.add(key)
+        start = self._gm_last_start.get(key, now)
+        self.log.info("m?g from %s ignored: mail #%d was sent %d s ago",
+                      call, mail_id, int(now - start))
+        self.mail_status(f"m?g from {call} ignored: mail #{mail_id} was sent "
+                         f"{int(now - start)} s ago", "info")
 
     def _gm_out_start(self, call: str, msg: Message) -> None:
         if self._reject_invalid_recipient(msg):
             return
-        mid, lines = self._gm_build(msg, tag="", reply_prefix=True)
+        limit = self._mesh_pickup_limit()
+        mid, lines = self._gm_build(msg, tag="", reply_prefix=True,
+                                    max_lines=limit)
         if not lines:
             return
+        if limit and any("[shortened:" in c for c in lines[1:]):
+            _mid, full = self._gm_build(msg, tag="", reply_prefix=True)
+            self.mail_status(f"Mail #{msg.id} to {msg.to_call} via MeshCom to {call}: "
+                             f"only the first {limit - 1} of {len(full) - 1} lines "
+                             f"sent (too long for MeshCom).", "warn")
+        self._gm_last_start[(call.split("-")[0].upper(), msg.id)] = time.time()
+        self._gm_ignored_note.discard((call.split("-")[0].upper(), msg.id))
         self._gm_out[call] = {"mail": msg.id, "id": mid, "lines": lines, "pos": 0,
-                              "t": time.time()}
+                              "t": time.time(),
+                              "cut": bool(limit and any("[shortened:" in c for c in lines[1:]))}
         # Waehrend der Abholung nicht faellig: kein paralleler HF-Versuch und
         # kein neuer Abholhinweis (wie _fwd_tx_start).
         timeout = self.cfg.getint("meshcom", "forward_timeout", 900)
@@ -13720,6 +13812,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.meshcom.send_lines(call, block, track=False)
             out["pos"] += len(block)
         out["t"] = time.time()
+        # Gekuerzte Mail (MeshCom-Maximum): nach der letzten Zeile gilt sie als
+        # zugestellt, ohne "msg saved" abzuwarten - sonst fragt die Station bei
+        # schlechter Verbindung immer wieder neu (Betreiber 19.12.2026).
+        if out.get("cut") and out["pos"] >= len(out["lines"]):
+            if self.store.mark_sent(out["mail"]):
+                self.mail_status(f"Mail #{out['mail']} to {call}: sent via MeshCom, shortened "
+                                 f"to the MeshCom maximum; counts as delivered.", "ok")
+            self._gm_out.pop(call, None)
 
     def _gm_out_saved(self, call: str, mid: str) -> None:
         out = self._gm_out.get(call)
@@ -13744,10 +13844,20 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 continue
             self.mail_status(f"Mail #{out['mail']}: pickup by {call} aborted without "
                         f"confirmation; the mail keeps waiting.", "warn")
+        # Merker fuer resend_min_interval nicht unbegrenzt wachsen lassen.
+        keep = time.time() - 3600
+        for key in [k for k, t in list(self._gm_last_start.items()) if t < keep]:
+            self._gm_last_start.pop(key, None)
+            self._gm_ignored_note.discard(key)
 
-    def _gm_build(self, msg: Message, tag: str, reply_prefix: bool):
+    def _gm_build(self, msg: Message, tag: str, reply_prefix: bool,
+                  max_lines: int = 0):
         """Kopf + Textzeilen einer gm:-Uebertragung.  ``tag``: z. B.
-        ``hf:dl4qb-2 `` vor dem Kopf (Einlieferung an den Mailserver)."""
+        ``hf:dl4qb-2 `` vor dem Kopf (Einlieferung an den Mailserver).
+        ``max_lines``: hoechstens so viele Textzeilen (0 = unbegrenzt); bei
+        Kuerzung folgt als letzte Zeile ein Hinweis statt weiterer
+        Textzeilen.  Die Zahl im Kopf ist die tatsaechliche Zahl der
+        uebertragenen Textzeilen (inklusive Hinweis)."""
         if self._reject_invalid_recipient(msg):
             return "", []
         import hashlib
@@ -13765,6 +13875,12 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         pre = (self.cfg.mesh_call.lower() + ": ") if reply_prefix else ""
         chunks = [(pre + "." + c[len(pre):]) if self._gm_needs_escape(c[len(pre):]) else c
                   for c in chunks]
+        if max_lines > 0 and len(chunks) > max_lines:
+            chunks = chunks[:max_lines - 1]
+            hint = self._mesh_short_hint_text(max_lines,
+                                              budget - len(pre.encode("utf-8")))
+            if hint:
+                chunks.append(pre + hint)
         mid = hashlib.sha1(msg.msgid.encode()).hexdigest()[:6]
         head = (f"{tag}{pre}gm:{mid}:{self.cfg.mesh_call.upper()}:"
                 f"{msg.from_call.upper()}:{msg.to_call.upper()}:{len(chunks)}:")
@@ -14427,7 +14543,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 continue
             max_lines = self.cfg.getint("meshcom", "mail_max_lines", 6)
             short = len(lines) > max_lines > 0
-            lines = meshmod.limit_lines(lines, max_lines)
+            if short:
+                lines = lines[:max_lines - 1]
+                lines.extend(self._mesh_short_hint_lines(max_lines))
             acked = self._mesh_mail_acked.get(msg.id, set())
             lines = [line for line in lines if line not in acked]
             if not lines:

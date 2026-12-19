@@ -9,6 +9,7 @@ trennen, nie aber mitten in der Aussendung).
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import logging
 import threading
@@ -16,7 +17,7 @@ import time
 from typing import Any, Optional
 
 from .. import radios, stationsetup as core
-from .. import radiodetect, rigctld_recovery
+from .. import hwdetect, radiodetect, rigctld_recovery
 from . import stationsetup as websetup
 
 _LOCK = threading.Lock()
@@ -42,6 +43,9 @@ def _profile_entry(app, profile: dict, is_active: bool) -> dict[str, Any]:
         "device": {
             "cat_port": device.get("cat_port", ""),
             "ptt_port": device.get("ptt_port", ""),
+            "ptt_method": device.get("ptt_method", ""),
+            "ptt_hid": device.get("ptt_hid", ""),
+            "ptt_gpio": device.get("ptt_gpio", ""),
             "audio": device.get("audio", ""),
         },
         "band": _band_of(profile),
@@ -158,6 +162,14 @@ def get_radios(app) -> dict[str, Any]:
     profiles = [_profile_entry(app, p, p.get("id") == active_id)
                 for p in data.get("profiles", [])]
     serial, sounds = _enumeration()
+    try:
+        hid = [dataclasses.asdict(h) for h in hwdetect.hid_devices()]
+    except Exception:
+        hid = []
+    try:
+        interfaces = hwdetect.cm108_interfaces()
+    except Exception:
+        interfaces = []
     return {
         "ok": True,
         "profiles": profiles,
@@ -170,6 +182,8 @@ def get_radios(app) -> dict[str, Any]:
         "models": core.RADIO_MODELS,
         "serial_ports": serial,
         "sound_cards": sounds,
+        "hid_devices": hid,
+        "interfaces": interfaces,
     }
 
 
@@ -245,7 +259,8 @@ def _release_modems(app, held: list) -> None:
 def test_radio(app, body: dict) -> tuple[int, dict]:
     with _LOCK:
         details = {key: body.get(key) for key in (
-            "kind", "cat_port", "cat_baud", "civ_addr", "ptt_port", "ptt_line", "audio")}
+            "kind", "cat_port", "cat_baud", "civ_addr", "ptt_port", "ptt_line",
+            "ptt_method", "ptt_hid", "ptt_gpio", "audio")}
         _log.info("radio web: device test requested settings=%r", details)
 
         def run_test(kind):
@@ -287,6 +302,11 @@ def _test_radio_inner(app, body: dict, kind: str) -> tuple[int, dict]:
                 return 200, {"ok": True,
                              **radiodetect.test_audio(str(body.get("audio", "")))}
             if kind == "ptt":
+                if str(body.get("ptt_method", "")) == "cm108":
+                    hid = str(body.get("ptt_hid", ""))
+                    gpio = str(body.get("ptt_gpio", "3") or "3")
+                    res = radiodetect.test_ptt_cm108(hid, gpio)
+                    return 200, {"ok": True, **res}
                 cat_port = str(body.get("cat_port", ""))
                 baud = int(body.get("cat_baud") or 0)
                 civ = str(body.get("civ_addr", ""))
@@ -340,9 +360,18 @@ def _missing_device(app, target: Optional[dict]) -> Optional[dict]:
         return None
     ident = target.get("ident") or {}
     model = str(ident.get("model") or "").strip()
+    device = target.get("device") or {}
+    cat = device.get("cat_port", "")
+    if device.get("ptt_method") == "cm108":
+        hid = device.get("ptt_hid", "")
+        if not hid or not radios.cat_port_present(hid):
+            _log.warning("radio web: preflight CM108 PTT device missing "
+                         "profile=%r hid=%r", target.get("id"), hid)
+            return {"name": target.get("name") or ident.get("name") or model,
+                    "found": []}
+        return None
     if not model:
         return None
-    cat = (target.get("device") or {}).get("cat_port", "")
     network = radios.network_cat_address(cat)
     if network and (target.get("device") or {}).get("shared"):
         from .. import cat as cat_module
@@ -453,6 +482,10 @@ def add_radio(app, body: dict) -> dict:
             "civ_addr": str(body.get("civ_addr", "") or "").strip(),
             "ptt_port": str(body.get("ptt_port", "") or "").strip(),
             "ptt_line": str(body.get("ptt_line", "RTS") or "RTS").strip(),
+            "ptt_method": str(body.get("ptt_method", "") or "").strip(),
+            "ptt_hid": str(body.get("ptt_hid", "") or "").strip(),
+            "ptt_gpio": str(body.get("ptt_gpio", "3") or "3").strip(),
+            "ptt_hid_usb_path": str(body.get("ptt_hid_usb_path", "") or "").strip(),
             "audio": str(body.get("audio", "") or "").strip(),
             "audio_name": str(body.get("audio_name", "") or "").strip(),
             "band": str(body.get("band", "vhf") or "vhf").strip(),

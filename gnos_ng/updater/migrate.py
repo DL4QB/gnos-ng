@@ -280,6 +280,44 @@ def _step_restore_web_lan(ctx):
 # (Version, Beschreibung, Funktion(ctx) -> Meldung).  Ausgefuehrt werden alle
 # Schritte mit  von < Version <= neu, in dieser Reihenfolge.  ctx: dict mit
 # config (Path der gnos.ini), from, to, log (Funktion).
+def _step_digipeat_on(ctx):
+    """[ax25] digipeat = no -> yes (Betreiberentscheidung 19.12.2026: alle
+    Stationen wiederholen gehoerte Broadcasts, Doppelte filtert der Filter).
+    Nur der alte Standardwert ``no``; Kommentar und Format bleiben."""
+    path = Path(ctx["config"])
+    if not path.is_file():
+        return "no config"
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    changed = False
+    for section, (start, end, _keys) in _sections(lines).items():
+        if section != "ax25":
+            continue
+        for i in range(start, end):
+            swapped = _swap_value(lines[i], "digipeat", "no", "yes")
+            if swapped is not None and swapped != lines[i]:
+                lines[i] = swapped
+                changed = True
+    if not changed:
+        return "nothing to do"
+    mode = None
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        pass
+    tmp = path.with_name(path.name + ".gnos-update")
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(nl.join(lines) + nl)
+    if mode is not None:
+        try:
+            os.chmod(tmp, mode)
+        except OSError:
+            pass
+    os.replace(tmp, path)
+    return "ax25 digipeat no->yes"
+
+
 STEPS = [
     ("0.42.0", "self-update support", _step_noop),
     ("0.42.6", "AX.25 air defaults", _step_ax25_air),
@@ -291,6 +329,7 @@ STEPS = [
     # bezogen haben, ziehen backup_keep = 20 hier sicher nach.
     ("0.43.56", "Ensure internal backup stays disabled", _step_disable_internal_backup),
     ("0.47.9", "Mesh routing timing defaults", _step_mesh_timing),
+    ("0.47.29", "Digipeat on by default", _step_digipeat_on),
 ]
 
 

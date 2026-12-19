@@ -7,6 +7,89 @@ import { confirmDialog } from "./mail.js";
 const PING_MS = 2000;
 const PING_TIMEOUT_MS = 180000;
 const BAUD_OPTIONS = ["4800", "9600", "19200", "38400", "57600", "115200"];
+const GPIO_OPTIONS = ["1", "2", "3", "4", "5", "6", "7", "8"];
+
+function fillPttMethods(sel, includeCm108) {
+  const opts = [
+    el("option", { value: "cat", text: t("setup.ptt.cat") }),
+    el("option", { value: "serial", text: t("setup.ptt.serial") }),
+    el("option", { value: "vox", text: t("setup.ptt.vox") }),
+  ];
+  if (includeCm108) {
+    opts.push(el("option", { value: "cm108", text: t("setup.ptt.cm108") }));
+  }
+  sel.replaceChildren(...opts);
+}
+
+function hidOptionLabel(d) {
+  const dev = String(d.device || "");
+  // Windows-HID-Pfade sind sehr lang; dort nur Label oder gekuerzten Pfad zeigen.
+  const isWinPath = dev.startsWith("\\\\?\\");
+  const base = isWinPath
+    ? (d.label || (dev.length > 24 ? `${dev.slice(0, 24)}...` : dev))
+    : (d.label ? `${d.label} (${dev})` : dev);
+  const withCard = d.card ? `${base} - ${t("setup.ptt.hid_card", { card: d.card })}` : base;
+  return d.writable === false ? `${withCard} (${t("setup.ptt.hid_readonly")})` : withCard;
+}
+
+// Passende Soundkarte zu einem HID-Geraet ueber Kennung oder ALSA-Kartennamen suchen
+function findSoundCardForHid(hidDev, soundCards) {
+  if (!hidDev || !hidDev.card) return "";
+  const card = String(hidDev.card).toLowerCase();
+  const match = (soundCards || []).find((c) => {
+    const cid = String(c.id || "").toLowerCase();
+    const clabel = String(c.label || "").toLowerCase();
+    const cname = String(c.name || "").toLowerCase();
+    return cid === card || cid.includes(`card=${card},`) || cid.endsWith(`card=${card}`)
+      || clabel.startsWith(`${card}:`) || cname === card;
+  });
+  return match ? String(match.id || "") : "";
+}
+
+function modelOptionLabel(m) {
+  if (m && m.id === "digirig-lite") return t("setup.cat.model_digirig_lite");
+  return `${m.name} (${m.id})`;
+}
+
+function pickCm108Interface(interfaces) {
+  if (!interfaces || !interfaces.length) return null;
+  return interfaces.find((x) => x.id === "digirig-lite") || interfaces[0];
+}
+
+function findCardIdForInterface(iface, soundCards) {
+  if (!iface || !iface.card) return "";
+  const direct = (soundCards || []).find((c) => String(c.id || "") === String(iface.card));
+  if (direct) return String(direct.id || "");
+  return findSoundCardForHid({ card: iface.card }, soundCards);
+}
+
+function cardDisplayName(cardId, soundCards) {
+  if (!cardId) return t("common.none");
+  const found = (soundCards || []).find((c) => String(c.id || "") === String(cardId));
+  return found ? (found.label || found.name || found.id) : String(cardId);
+}
+
+function fillHidSelect(sel, hidOpts, currentVal, customInput) {
+  const seen = new Set();
+  const nodes = [el("option", { value: "", text: t("common.none") })];
+  seen.add("");
+  for (const opt of hidOpts) {
+    const val = String(opt.value || "");
+    if (seen.has(val)) continue;
+    seen.add(val);
+    nodes.push(el("option", { value: val, text: String(opt.label || val), title: opt.title || null }));
+  }
+  nodes.push(el("option", { value: "__custom", text: t("radios.wiz.cm108.hid_custom") }));
+  sel.replaceChildren(...nodes);
+  const cur = String(currentVal || "");
+  if (cur && !seen.has(cur)) {
+    sel.value = "__custom";
+    if (customInput) customInput.value = cur;
+  } else {
+    sel.value = cur;
+    if (customInput) customInput.value = "";
+  }
+}
 
 function toggleHidden(node, hide) {
   if (!node) return;
@@ -24,7 +107,7 @@ function fillSelectWithCustom(sel, options, currentVal, emptyLabel) {
     const val = String(opt.value || "");
     if (seen.has(val)) continue;
     seen.add(val);
-    nodes.push(el("option", { value: val, text: String(opt.label || val) }));
+    nodes.push(el("option", { value: val, text: String(opt.label || val), title: opt.title || null }));
   }
   const cur = String(currentVal || "");
   if (cur && !seen.has(cur)) {
@@ -153,27 +236,29 @@ export function renderStationSetup(container, hooks = {}) {
   const rigAddrInput = el("input", { type: "text", class: "mono", placeholder: "127.0.0.1:4532", spellcheck: "false" });
   const civInput = el("input", { type: "text", class: "mono", placeholder: "COM3:19200:88", spellcheck: "false" });
 
-  const pttMethodSel = el("select", { "aria-label": t("setup.ptt.method") }, [
-    el("option", { value: "cat", text: t("setup.ptt.cat") }),
-    el("option", { value: "serial", text: t("setup.ptt.serial") }),
-    el("option", { value: "vox", text: t("setup.ptt.vox") }),
-  ]);
+  const pttMethodSel = el("select", { "aria-label": t("setup.ptt.method") });
+  fillPttMethods(pttMethodSel, false);
   const pttSerialSel = el("select", { "aria-label": t("setup.ptt.serial_port") });
   const pttLineSel = el("select", { "aria-label": t("setup.ptt.serial_line") }, [
     el("option", { value: "RTS", text: "RTS" }),
     el("option", { value: "DTR", text: "DTR" }),
   ]);
+  const pttHidSel = el("select", { "aria-label": t("setup.ptt.hid_device") });
+  const pttGpioSel = el("select", { "aria-label": t("setup.ptt.gpio") },
+    GPIO_OPTIONS.map((g) => el("option", { value: g, text: g })));
+  pttGpioSel.value = "3";
 
-  const pttHfMethodSel = el("select", { "aria-label": t("setup.ptt.method") }, [
-    el("option", { value: "cat", text: t("setup.ptt.cat") }),
-    el("option", { value: "serial", text: t("setup.ptt.serial") }),
-    el("option", { value: "vox", text: t("setup.ptt.vox") }),
-  ]);
+  const pttHfMethodSel = el("select", { "aria-label": t("setup.ptt.method") });
+  fillPttMethods(pttHfMethodSel, false);
   const pttHfSerialSel = el("select", { "aria-label": t("setup.ptt.serial_port") });
   const pttHfLineSel = el("select", { "aria-label": t("setup.ptt.serial_line") }, [
     el("option", { value: "RTS", text: "RTS" }),
     el("option", { value: "DTR", text: "DTR" }),
   ]);
+  const pttHfHidSel = el("select", { "aria-label": t("setup.ptt.hid_device") });
+  const pttHfGpioSel = el("select", { "aria-label": t("setup.ptt.gpio") },
+    GPIO_OPTIONS.map((g) => el("option", { value: g, text: g })));
+  pttHfGpioSel.value = "3";
 
   const hnEnabledCb = el("input", { type: "checkbox" });
   const hnHostInput = el("input", { type: "text", class: "mono", placeholder: "dl4qb.ikev2.hamnet.cloud", spellcheck: "false" });
@@ -191,6 +276,7 @@ export function renderStationSetup(container, hooks = {}) {
 
   // Gruppencontainer fuer gezieltes Ein-/Ausblenden
   const customNotice = el("div", { class: "msg msg-info is-hidden" });
+  const digirigBanner = el("div", { class: "msg msg-info is-hidden" });
   const radioSection = el("div", { class: "stack setup-section" });
   const ax25Wrap = field(t("setup.ax25_baud"), ax25BaudSel);
   const hfAudioWrap = field(t("setup.audio.hf"), hfAudioSel);
@@ -198,18 +284,120 @@ export function renderStationSetup(container, hooks = {}) {
   const rigAddrWrap = field(t("setup.cat.rig_addr"), rigAddrInput);
   const civWrap = field(t("setup.cat.civ"), civInput);
   const pttHeading = el("h4", { text: t("setup.section.ptt") });
+  // Funkgeraet-Auswahl bleibt auch bei CM108-PTT sichtbar (dort steht "Digirig Lite");
+  // nur die CAT-Felder (Port, Baud, Adresse) entfallen ohne CAT
+  const catDetailWrap = el("div", { class: "setup-grid" },
+    field(t("setup.cat.serial"), catSerialSel),
+    field(t("setup.cat.baud"), catBaudSel),
+    rigAddrWrap,
+    civWrap);
+  const catBlock = el("div", { class: "stack" },
+    el("h4", { text: t("setup.section.cat") }),
+    el("div", { class: "setup-grid" }, field(t("setup.cat.model"), modelSel)),
+    catDetailWrap);
   const pttSerialWrap = el("div", { class: "setup-grid" },
     field(t("setup.ptt.serial_port"), pttSerialSel),
     field(t("setup.ptt.serial_line"), pttLineSel));
+  const pttHidCustomIn = el("input", {
+    type: "text",
+    class: "mono",
+    maxlength: "260",
+    autocomplete: "off",
+    spellcheck: "false",
+    "aria-label": t("radios.wiz.cm108.hid_path"),
+  });
+  const pttHidCustomWrap = field(t("radios.wiz.cm108.hid_path"), pttHidCustomIn);
+  const pttHidWarn = el("p", { class: "msg msg-warn is-hidden", text: t("setup.ptt.hid_not_writable") });
+  const pttHidNoneWin = el("p", { class: "msg msg-info is-hidden", text: t("setup.ptt.hid_none_win") });
+  const pttDigirigMissingWarn = el("p", { class: "msg msg-warn is-hidden", text: t("setup.digirig.not_found") });
+  const pttCm108Wrap = el("div", { class: "stack is-hidden" },
+    el("div", { class: "setup-grid" },
+      field(t("setup.ptt.hid_device"), pttHidSel),
+      field(t("setup.ptt.gpio"), pttGpioSel)),
+    pttHidCustomWrap,
+    pttDigirigMissingWarn,
+    pttHidWarn,
+    pttHidNoneWin,
+    el("p", { class: "msg msg-info", text: t("setup.ptt.cm108_hint") }));
   const pttHfSerialWrap = el("div", { class: "setup-grid" },
     field(t("setup.ptt.serial_port"), pttHfSerialSel),
     field(t("setup.ptt.serial_line"), pttHfLineSel));
+  const pttHfHidWarn = el("p", { class: "msg msg-warn is-hidden", text: t("setup.ptt.hid_not_writable") });
+  const pttHfHidNoneWin = el("p", { class: "msg msg-info is-hidden", text: t("setup.ptt.hid_none_win") });
+  const pttHfCm108Wrap = el("div", { class: "stack is-hidden" },
+    el("div", { class: "setup-grid" },
+      field(t("setup.ptt.hid_device"), pttHfHidSel),
+      field(t("setup.ptt.gpio"), pttHfGpioSel)),
+    pttHfHidWarn,
+    pttHfHidNoneWin,
+    el("p", { class: "msg msg-info", text: t("setup.ptt.cm108_hint") }));
   const pttHfBlock = el("div", { class: "stack" },
     el("h4", { text: t("setup.section.ptt_hf") }),
     field(t("setup.ptt.method"), pttHfMethodSel),
-    pttHfSerialWrap);
+    pttHfSerialWrap,
+    pttHfCm108Wrap);
   const hamnetSection = el("div", { class: "stack setup-section" });
   const hamnetFields = el("div", { class: "stack" });
+
+  let pttAutoFromDigirig = false;
+  let pttBeforeDigirig = "vox";
+  let digirigMissingMode = false;
+
+  function currentPttHid() {
+    return pttHidSel.value === "__custom" ? pttHidCustomIn.value.trim() : pttHidSel.value;
+  }
+
+  function suggestVhfAudioForCm108(force = false) {
+    if (!data || pttMethodSel.value !== "cm108") return;
+    if (!force && vhfAudioSel.value) return;
+    const det = data.detected || {};
+    const interfaces = det.cm108_interfaces || [];
+    const curHid = currentPttHid();
+    const iface = interfaces.find((x) => x.hid === curHid) || (!curHid ? pickCm108Interface(interfaces) : null);
+    if (iface) {
+      const cardId = findCardIdForInterface(iface, det.sound_cards);
+      if (cardId) {
+        vhfAudioSel.value = cardId;
+        return;
+      }
+    }
+    const hidList = det.hid_devices || [];
+    const dev = hidList.find((d) => d.device === curHid)
+      || (!curHid && hidList.length === 1 ? hidList[0] : null);
+    if (!dev) return;
+    const cardId = findSoundCardForHid(dev, det.sound_cards);
+    if (cardId) vhfAudioSel.value = cardId;
+  }
+
+  function applyDigirigSelection(iface) {
+    const hasCm108 = [...pttMethodSel.options].some((o) => o.value === "cm108");
+    if (hasCm108) {
+      if (!pttAutoFromDigirig) pttBeforeDigirig = pttMethodSel.value || "vox";
+      pttMethodSel.value = "cm108";
+      pttAutoFromDigirig = true;
+    }
+    if (!radioModeSel.value || radioModeSel.value === "hf") {
+      radioModeSel.value = "vhf";
+    }
+    if (iface) {
+      digirigMissingMode = false;
+      if (iface.hid) {
+        if (![...pttHidSel.options].some((o) => o.value === iface.hid)) {
+          const customOpt = pttHidSel.querySelector('option[value="__custom"]');
+          pttHidSel.insertBefore(el("option", { value: iface.hid, text: iface.hid }), customOpt);
+        }
+        pttHidSel.value = iface.hid;
+      }
+      const gpio = String(iface.gpio || "3");
+      pttGpioSel.value = GPIO_OPTIONS.includes(gpio) ? gpio : "3";
+      suggestVhfAudioForCm108(true);
+    } else {
+      digirigMissingMode = true;
+      const hidList = (data && data.detected && data.detected.hid_devices) || [];
+      if (hidList.length === 0) pttHidSel.value = "__custom";
+    }
+    updateVisibility();
+  }
 
   function updateVisibility() {
     if (!data) return;
@@ -224,10 +412,35 @@ export function renderStationSetup(container, hooks = {}) {
     toggleHidden(rigAddrWrap, isWin);
     toggleHidden(civWrap, !isWin);
     const isBoth = rmode === "both";
+    const isCm108 = pttMethodSel.value === "cm108";
+    const isHfCm108 = pttHfMethodSel.value === "cm108";
+    const hideCat = isCm108 && (!isBoth || isHfCm108);
+    toggleHidden(catDetailWrap, hideCat);
+    if (hideCat && [...modelSel.options].some((o) => o.value === "digirig-lite")) {
+      // CM108-PTT bedeutet kein CAT: die Auswahl zeigt das passende Geraet
+      if (modelSel.value !== "digirig-lite") modelSel.value = "digirig-lite";
+    }
     pttHeading.textContent = isBoth ? t("setup.section.ptt_vhf") : t("setup.section.ptt");
     toggleHidden(pttSerialWrap, pttMethodSel.value !== "serial");
+    toggleHidden(pttCm108Wrap, !isCm108);
+    toggleHidden(pttHidCustomWrap, !isCm108 || pttHidSel.value !== "__custom");
+    toggleHidden(pttDigirigMissingWarn, !isCm108 || !digirigMissingMode);
     toggleHidden(pttHfBlock, !isBoth);
     toggleHidden(pttHfSerialWrap, pttHfMethodSel.value !== "serial");
+    toggleHidden(pttHfCm108Wrap, !isHfCm108);
+
+    const isLinux = Boolean(data.detected && data.detected.platform === "linux");
+    const hidList = (data.detected && data.detected.hid_devices) || [];
+    const interfaces = (data.detected && data.detected.cm108_interfaces) || [];
+    const curHid = currentPttHid();
+    const selHid = hidList.find((d) => d.device === curHid);
+    const selIface = interfaces.find((x) => x.hid === curHid);
+    const hidReadonly = (selHid && selHid.writable === false) || (selIface && selIface.writable === false);
+    toggleHidden(pttHidWarn, !isLinux || !isCm108 || !hidReadonly);
+    toggleHidden(pttHidNoneWin, !isWin || !isCm108 || hidList.length > 0 || digirigMissingMode);
+    const selHfHid = hidList.find((d) => d.device === pttHfHidSel.value);
+    toggleHidden(pttHfHidWarn, !isLinux || !isHfCm108 || !selHfHid || selHfHid.writable !== false);
+    toggleHidden(pttHfHidNoneWin, !isWin || !isHfCm108 || hidList.length > 0);
 
     const hnLocked = itype === "hamnet";
     if (hnLocked) hnEnabledCb.checked = true;
@@ -254,7 +467,15 @@ export function renderStationSetup(container, hooks = {}) {
         hf_device: hfAudioSel.value,
         vhf_device: vhfAudioSel.value,
       };
-      payload.cat = {
+      const isBoth = radioModeSel.value === "both";
+      const hideCat = pttMethodSel.value === "cm108" && (!isBoth || pttHfMethodSel.value === "cm108");
+      payload.cat = hideCat ? {
+        model: modelSel.value === "digirig-lite" ? "digirig-lite" : "",
+        serial_port: "",
+        serial_baud: "",
+        rig_addr: "",
+        civ: "",
+      } : {
         model: modelSel.value,
         serial_port: catSerialSel.value,
         serial_baud: catBaudSel.value,
@@ -265,12 +486,16 @@ export function renderStationSetup(container, hooks = {}) {
         method: pttMethodSel.value,
         serial_port: pttSerialSel.value,
         serial_line: pttLineSel.value,
+        hid_device: currentPttHid(),
+        gpio: pttGpioSel.value,
       };
-      if (radioModeSel.value === "both") {
+      if (isBoth) {
         payload.ptt_hf = {
           method: pttHfMethodSel.value,
           serial_port: pttHfSerialSel.value,
           serial_line: pttHfLineSel.value,
+          hid_device: pttHfHidSel.value,
+          gpio: pttHfGpioSel.value,
         };
       }
     }
@@ -418,7 +643,7 @@ export function renderStationSetup(container, hooks = {}) {
     fillSelectWithCustom(hfAudioSel, cardOpts, st.audio.hf_device, t("common.none"));
     fillSelectWithCustom(vhfAudioSel, cardOpts, st.audio.vhf_device, t("common.none"));
 
-    const modelOpts = models.map((m) => ({ value: m.id, label: `${m.name} (${m.id})` }));
+    const modelOpts = models.map((m) => ({ value: m.id, label: modelOptionLabel(m) }));
     fillSelectWithCustom(modelSel, modelOpts, st.cat.model, t("setup.cat.none"));
 
     const serOpts = (det.serial_ports || []).map((p) => ({ value: p.device, label: p.label ? `${p.label} (${p.device})` : p.device }));
@@ -427,14 +652,31 @@ export function renderStationSetup(container, hooks = {}) {
     rigAddrInput.value = st.cat.rig_addr || "";
     civInput.value = st.cat.civ || "";
 
-    pttMethodSel.value = st.ptt.method || "vox";
-    fillSelectWithCustom(pttSerialSel, serOpts, st.ptt.serial_port, t("common.none"));
-    pttLineSel.value = st.ptt.serial_line || "RTS";
+    const hasCm108 = det.platform === "linux" || det.platform === "windows";
+    fillPttMethods(pttMethodSel, hasCm108);
+    fillPttMethods(pttHfMethodSel, hasCm108);
+    const hidOpts = (det.hid_devices || []).map((d) => ({ value: d.device, label: hidOptionLabel(d), title: d.device || "" }));
 
-    const pttHf = st.ptt_hf || st.ptt;
-    pttHfMethodSel.value = pttHf.method || "vox";
+    pttAutoFromDigirig = false;
+    digirigMissingMode = false;
+    toggleHidden(digirigBanner, true);
+    pttHidCustomIn.placeholder = det.platform === "windows"
+      ? "\\\\?\\hid#vid_0d8c&pid_0012&mi_03#..."
+      : "/dev/hidraw0";
+
+    const ptt = st.ptt || {};
+    pttMethodSel.value = (ptt.method === "cm108" && !hasCm108) ? "vox" : (ptt.method || "vox");
+    fillSelectWithCustom(pttSerialSel, serOpts, ptt.serial_port, t("common.none"));
+    pttLineSel.value = ptt.serial_line || "RTS";
+    fillHidSelect(pttHidSel, hidOpts, ptt.hid_device || "", pttHidCustomIn);
+    pttGpioSel.value = GPIO_OPTIONS.includes(String(ptt.gpio || "")) ? String(ptt.gpio) : "3";
+
+    const pttHf = st.ptt_hf || ptt;
+    pttHfMethodSel.value = (pttHf.method === "cm108" && !hasCm108) ? "vox" : (pttHf.method || "vox");
     fillSelectWithCustom(pttHfSerialSel, serOpts, pttHf.serial_port, t("common.none"));
     pttHfLineSel.value = pttHf.serial_line || "RTS";
+    fillSelectWithCustom(pttHfHidSel, hidOpts, pttHf.hid_device || "", t("common.none"));
+    pttHfGpioSel.value = GPIO_OPTIONS.includes(String(pttHf.gpio || "")) ? String(pttHf.gpio) : "3";
 
     hnEnabledCb.checked = Boolean(st.hamnet.enabled);
     hnHostInput.value = st.hamnet.host || "";
@@ -452,26 +694,51 @@ export function renderStationSetup(container, hooks = {}) {
 
   installSel.addEventListener("change", updateVisibility);
   radioModeSel.addEventListener("change", updateVisibility);
-  pttMethodSel.addEventListener("change", updateVisibility);
+  modelSel.addEventListener("change", () => {
+    if (!data) return;
+    if (modelSel.value === "digirig-lite") {
+      const interfaces = (data.detected && data.detected.cm108_interfaces) || [];
+      applyDigirigSelection(pickCm108Interface(interfaces));
+      return;
+    }
+    digirigMissingMode = false;
+    if (pttAutoFromDigirig) {
+      pttMethodSel.value = pttBeforeDigirig || "vox";
+      pttAutoFromDigirig = false;
+    }
+    updateVisibility();
+  });
+  pttMethodSel.addEventListener("change", () => {
+    pttAutoFromDigirig = false;
+    if (pttMethodSel.value !== "cm108") {
+      digirigMissingMode = false;
+      // ohne CM108-PTT ist "Digirig Lite" nicht mehr passend: Auswahl leeren
+      if (modelSel.value === "digirig-lite") modelSel.value = "";
+    }
+    suggestVhfAudioForCm108();
+    updateVisibility();
+  });
+  pttHidSel.addEventListener("change", () => {
+    if (pttHidSel.value && pttHidSel.value !== "__custom") digirigMissingMode = false;
+    suggestVhfAudioForCm108();
+    updateVisibility();
+  });
   pttHfMethodSel.addEventListener("change", updateVisibility);
+  pttHfHidSel.addEventListener("change", updateVisibility);
   hnEnabledCb.addEventListener("change", updateVisibility);
 
   radioSection.replaceChildren(
     el("h3", { text: t("setup.section.radio") }),
+    digirigBanner,
     el("div", { class: "setup-grid" },
       field(t("setup.radio_mode"), radioModeSel, t("setup.rmode.hint")),
       ax25Wrap),
     el("div", { class: "setup-grid" }, hfAudioWrap, vhfAudioWrap),
-    el("h4", { text: t("setup.section.cat") }),
-    el("div", { class: "setup-grid" },
-      field(t("setup.cat.model"), modelSel),
-      field(t("setup.cat.serial"), catSerialSel),
-      field(t("setup.cat.baud"), catBaudSel),
-      rigAddrWrap,
-      civWrap),
+    catBlock,
     pttHeading,
     field(t("setup.ptt.method"), pttMethodSel),
     pttSerialWrap,
+    pttCm108Wrap,
     pttHfBlock);
 
   hamnetFields.replaceChildren(
@@ -533,6 +800,44 @@ export function renderStationSetup(container, hooks = {}) {
       originalCall = String(data.state.callsign || "").toUpperCase();
       originalSsid = Number(data.state.ssid || 0);
       initialPayload = buildPayload();
+      // Frische Installation: Digirig Lite automatisch vorwaehlen, ohne zu speichern
+      const st = data.state || {};
+      const det = data.detected || {};
+      const interfaces = det.cm108_interfaces || [];
+      const noCat = !st.cat || !st.cat.model;
+      const noPtt = !st.ptt || !st.ptt.method || st.ptt.method === "vox";
+      if (installSel.value === "radio" && noCat && noPtt && interfaces.length > 0) {
+        const digirig = interfaces.find((x) => x.id === "digirig-lite");
+        if (digirig) {
+          if ([...modelSel.options].some((o) => o.value === "digirig-lite")) {
+            modelSel.value = "digirig-lite";
+          }
+          applyDigirigSelection(digirig);
+          const cardName = cardDisplayName(vhfAudioSel.value || digirig.card, det.sound_cards);
+          digirigBanner.replaceChildren(
+            el("p", { text: t("setup.digirig.detected", { gpio: pttGpioSel.value || "3", card: cardName }) }),
+          );
+          toggleHidden(digirigBanner, false);
+          if (typeof hooks.onChange === "function") hooks.onChange();
+        } else {
+          const gen = interfaces[0];
+          digirigBanner.replaceChildren(
+            el("p", { text: t("setup.cm108.detected", { name: gen.name || "CM108" }) }),
+            el("div", { class: "dialog-actions" },
+              el("button", {
+                type: "button",
+                class: "btn btn-primary",
+                text: t("setup.cm108.setup_btn"),
+                onclick: () => {
+                  applyDigirigSelection(gen);
+                  toggleHidden(digirigBanner, true);
+                  if (typeof hooks.onChange === "function") hooks.onChange();
+                },
+              })),
+          );
+          toggleHidden(digirigBanner, false);
+        }
+      }
       if (typeof hooks.registerSave === "function") {
       hooks.registerSave({
         id: "station-setup",

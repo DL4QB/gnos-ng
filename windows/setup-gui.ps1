@@ -73,6 +73,7 @@ $S = @{
     TextualOk = $false
     Mercury = ""
     RadioDevices = @()
+    Cm108 = @()
     IsVm = $false
     Previous = @()
     ModePreset = $false     # "MeshCom only" schon vorbelegt
@@ -534,9 +535,16 @@ function Update-ModelFields {
     $models = @(Get-RadioModels)
     $i = $cbModel.SelectedIndex
     if ($i -ge 0 -and $i -lt $models.Count) {
-        $tbHamlib.Text = "$($models[$i].Hamlib)"
-        $tbHamlib.ReadOnly = $true
-        $cbBaud.Text = "$($models[$i].Baud)"
+        if (Test-IsCm108Model $models[$i]) {
+            $tbHamlib.Text = ""
+            $tbHamlib.ReadOnly = $true
+            $cbBaud.Text = ""
+            if ($cbPorts.SelectedIndex -ne 1) { $cbPorts.SelectedIndex = 1 }
+        } else {
+            $tbHamlib.Text = "$($models[$i].Hamlib)"
+            $tbHamlib.ReadOnly = $true
+            $cbBaud.Text = "$($models[$i].Baud)"
+        }
     } elseif ($i -ge $models.Count) {
         $tbHamlib.ReadOnly = $false
         $tbHamlib.Focus() | Out-Null
@@ -546,7 +554,7 @@ function Update-ModelFields {
         $tbHamlib.ReadOnly = $true
         $cbBaud.Text = ""
     }
-    Update-ModelHint
+    Update-PortsFields
 }
 
 function Update-ModelHint {
@@ -557,6 +565,8 @@ function Update-ModelHint {
     $other = $cbModel.SelectedIndex -ge $models.Count
     if ((Test-NoRadio)) {
         $lblModelHint.Text = ""
+    } elseif (Test-IsCm108Model (Get-SelectedModel)) {
+        $lblModelHint.Text = "no CAT cable: PTT via the interface"
     } elseif ((Get-PortsValue) -eq "vhf") {
         $lblModelHint.Text = "VHF/UHF: not needed, PTT on next page"
     } elseif ($other) {
@@ -588,8 +598,10 @@ function Test-NoRadio {
 function Update-PortsFields {
     $ports = Get-PortsValue
     $meshOnly = (Test-NoRadio)
+    $isCm108 = Test-IsCm108Model (Get-SelectedModel)
     $hasDirewolf = ($ports -ne "hf") -and -not $meshOnly
     $direwolfOnly = ($ports -eq "vhf") -and -not $meshOnly
+    $cbPorts.Enabled = (-not $meshOnly) -and (-not $isCm108)
     $grpDirewolf.Visible = $hasDirewolf
     $grpDirewolf.Enabled = $hasDirewolf
     $grpPtt.Enabled = -not $direwolfOnly -and -not $meshOnly
@@ -599,11 +611,17 @@ function Update-PortsFields {
     # the radio is always freely selectable; for VHF only it is not needed
     # (Direwolf keys through the serial PTT, no Hamlib)
     $cbModel.Enabled = -not $meshOnly
-    $tbHamlib.Enabled = -not $direwolfOnly -and -not $meshOnly
-    $cbBaud.Enabled = -not $direwolfOnly -and -not $meshOnly
+    $tbHamlib.Enabled = -not $direwolfOnly -and -not $meshOnly -and -not $isCm108
+    $cbBaud.Enabled = -not $direwolfOnly -and -not $meshOnly -and -not $isCm108
     Update-ModelHint
     switch ($ports) {
-        "vhf" { $lblPortsHint.Text = "Direwolf only: any radio (choice optional), keyed by the serial PTT on the next page." }
+        "vhf" {
+            if ($isCm108) {
+                $lblPortsHint.Text = "Digirig Lite (no CAT): VHF/UHF only (Direwolf, CM108 PTT)."
+            } else {
+                $lblPortsHint.Text = "Direwolf only: any radio (choice optional), keyed by the serial PTT on the next page."
+            }
+        }
         "both" { $lblPortsHint.Text = "Two radios: Mercury on HF, Direwolf on VHF (separate sound cards)." }
         "auto" { $lblPortsHint.Text = "One radio: CAT/rigctld (127.0.0.1:4532) chooses Mercury or Direwolf." }
         default { $lblPortsHint.Text = "Mercury only, no AX.25 on VHF/UHF." }
@@ -695,8 +713,10 @@ function Update-Summary {
                 $lines += "Direwolf:       $dw, PTT $($tbDirewolfPtt.Text), sound $($cbDirewolfAudio.Text) / $($cbDirewolfOut.Text)"
             }
             $lines += "Audio:          $($cbCapture.Text)"
-            $ptt = if ($ports -eq "vhf") { "serial $($tbDirewolfPtt.Text)" }
-                   elseif ($rbHamlib.Checked) { "Hamlib/CAT" } else { "serial $($cbLine.Text)" }
+            $dwPttText = Format-DirewolfPtt $tbDirewolfPtt.Text
+            $ptt = if ($ports -eq "vhf") {
+                       if ($dwPttText -match '^CM108\s+') { $dwPttText } else { "serial $dwPttText" }
+                   } elseif ($rbHamlib.Checked) { "Hamlib/CAT" } else { "serial $($cbLine.Text)" }
             $ok = if ($ports -eq "vhf") { $S.DwPttOk } else { $S.PttOk }
             $tested = if ($ok) { "tested" } else { "NOT tested" }
             $lines += "PTT:            $ptt ($tested)"
@@ -802,31 +822,40 @@ function Invoke-SystemCheck {
             Add-CheckRow "Radio (USB)" "not detected (only needed for a full installation)" "hint"
         }
 
-        # No model name from Windows (VM, plain serial port): ask via CI-V.
-        # (also gives the CAT port, needed to suggest the Direwolf PTT)
-        $S.Civ = Find-CivRadio
-        $S.PttMenu = $null
-        if ($S.Civ) {
-            Add-CheckRow "Radio (CAT)" "$($S.Civ.Model.Name) answers on $($S.Civ.Port)"
-            $S.PttMenu = Get-RadioPttSettings $S.Civ
-            if ($S.PttMenu) {
-                $problem = Get-RadioPttText $S.PttMenu
-                if ($problem) {
-                    Add-CheckRow "PTT (radio menu)" "not ready - see message" "warn"
-                    Show-Warn $problem
-                } else {
-                    Add-CheckRow "PTT (radio menu)" "USB SEND and DATA MOD are set"
-                }
-            }
+        $S.Cm108 = @(Find-Cm108Devices $S.PythonExe)
+        $digirigFound = @(Get-DigirigDevices $S.Cm108)
+        if ($digirigFound.Count -gt 0) {
+            Add-CheckRow "Digirig Lite" "Digirig Lite found ($($digirigFound[0].Name))"
+            $S.Civ = $null
+            $S.PttMenu = $null
+            Write-SetupDebug "CAT: skipped (Digirig Lite / CM108 detected)"
         } else {
-            Write-SetupDebug "CAT: no Icom or Yaesu answered"
-            $busyText = Get-CivBusyText
-            if ($busyText) {
-                Add-CheckRow "Radio (CAT)" "$($script:CivBusyPorts -join ', ') in use by another program" "warn"
-                Write-SetupDebug "CI-V: $busyText"
+            # No model name from Windows (VM, plain serial port): ask via CI-V.
+            # (also gives the CAT port, needed to suggest the Direwolf PTT)
+            $S.Civ = Find-CivRadio
+            $S.PttMenu = $null
+            if ($S.Civ) {
+                Add-CheckRow "Radio (CAT)" "$($S.Civ.Model.Name) answers on $($S.Civ.Port)"
+                $S.PttMenu = Get-RadioPttSettings $S.Civ
+                if ($S.PttMenu) {
+                    $problem = Get-RadioPttText $S.PttMenu
+                    if ($problem) {
+                        Add-CheckRow "PTT (radio menu)" "not ready - see message" "warn"
+                        Show-Warn $problem
+                    } else {
+                        Add-CheckRow "PTT (radio menu)" "USB SEND and DATA MOD are set"
+                    }
+                }
             } else {
-                Add-CheckRow "Radio (CAT)" ("no Icom or Yaesu answered - no problem: choose your radio on the next page, " +
-                                            "then the COM port and the PTT test") "hint"
+                Write-SetupDebug "CAT: no Icom or Yaesu answered"
+                $busyText = Get-CivBusyText
+                if ($busyText) {
+                    Add-CheckRow "Radio (CAT)" "$($script:CivBusyPorts -join ', ') in use by another program" "warn"
+                    Write-SetupDebug "CI-V: $busyText"
+                } else {
+                    Add-CheckRow "Radio (CAT)" ("no Icom or Yaesu answered - no problem: choose your radio on the next page, " +
+                                                "then the COM port and the PTT test") "hint"
+                }
             }
         }
 
@@ -935,7 +964,10 @@ function Install-Missing {
 function Initialize-StationPage {
     $models = @(Get-RadioModels)
     $cbModel.Items.Clear()
-    foreach ($m in $models) { [void]$cbModel.Items.Add("$($m.Name)  (Hamlib $($m.Hamlib))") }
+    foreach ($m in $models) {
+        if ($m.Cm108) { [void]$cbModel.Items.Add($m.Name) }
+        else { [void]$cbModel.Items.Add("$($m.Name)  (Hamlib $($m.Hamlib))") }
+    }
     [void]$cbModel.Items.Add("Other radio (Hamlib number)")
 
     $S.Existing = Read-IniValues (Join-Path $CfgDir "gnos.ini")
@@ -978,11 +1010,19 @@ function Initialize-StationPage {
     # by device name only Icom (Yaesu has no model name in Windows); Icom
     # entries come first in $models, so the index stays the same
     $detected = @(Find-DetectedModels $S.RadioDevices @(Get-IcomModels))
+    if ($null -eq $S.Cm108) { $S.Cm108 = @(Find-Cm108Devices $S.PythonExe) }
     $hamlibOld = 0
     [void][int]::TryParse("$($S.ExistingMerc['ptt.hamlib_model'])", [ref]$hamlibOld)
     if ($detected.Count -ge 1) {
         $index = [array]::IndexOf(@($models | ForEach-Object { $_.Hamlib }), $detected[0].Hamlib)
         $lblDetected.Text = "detected: " + (($detected | ForEach-Object { $_.Name }) -join ", ")
+    } elseif (@(Get-DigirigDevices $S.Cm108).Count -ge 1) {
+        for ($mi = 0; $mi -lt $models.Count; $mi++) {
+            if ($models[$mi].Cm108) { $index = $mi; break }
+        }
+        $lblDetected.Text = "Digirig Lite found"
+        $cbPorts.SelectedIndex = 1
+        Write-SetupDebug "station page: Digirig Lite preselected (index $index)"
     } elseif ($S.Civ) {
         $index = [array]::IndexOf(@($models | ForEach-Object { $_.Hamlib }), $S.Civ.Model.Hamlib)
         $lblDetected.Text = "detected on $($S.Civ.Port): $($S.Civ.Model.Name)"
@@ -1256,11 +1296,20 @@ function Test-StationInput {
 
 function Initialize-DirewolfAudio {
     $w = Get-WaveDevices
-    foreach ($pair in @(@($cbDirewolfAudio, $w.Inputs), @($cbDirewolfOut, $w.Outputs))) {
-        $combo = $pair[0]; $names = @($pair[1])
+    $cmAudio = $null
+    if ((Test-IsCm108Model (Get-SelectedModel)) -and @($S.Cm108).Count -ge 1) {
+        $cmAudio = Get-Cm108AudioIndices $S.Cm108[0] $w.Inputs $w.Outputs
+        Write-SetupDebug "Direwolf CM108 audio indices: in=$($cmAudio.Input) out=$($cmAudio.Output) (card='$($S.Cm108[0].Card)')"
+    }
+    $pairs = @(
+        @($cbDirewolfAudio, $w.Inputs, $(if ($cmAudio) { $cmAudio.Input } else { -1 })),
+        @($cbDirewolfOut, $w.Outputs, $(if ($cmAudio) { $cmAudio.Output } else { -1 }))
+    )
+    foreach ($pair in $pairs) {
+        $combo = $pair[0]; $names = @($pair[1]); $forcedIdx = [int]$pair[2]
         if ($combo.Items.Count -gt 0) { continue }
         foreach ($n in $names) { [void]$combo.Items.Add($n) }
-        $combo.SelectedIndex = Find-RadioAudio $names
+        $combo.SelectedIndex = if ($forcedIdx -ge 0) { $forcedIdx } else { Find-RadioAudio $names }
         Write-SetupDebug "Direwolf sound preselected: $($combo.Text)"
     }
     if ($w.Inputs.Count -eq 0 -or $w.Outputs.Count -eq 0) {
@@ -1273,17 +1322,26 @@ function Initialize-DirewolfPtt {
     $names = @(Get-SerialPortNames)
     $current = $tbDirewolfPtt.Text
     $tbDirewolfPtt.Items.Clear()
+    foreach ($dev in @($S.Cm108)) {
+        [void]$tbDirewolfPtt.Items.Add("CM108 $($dev.Gpio) $($dev.Hid)")
+    }
     foreach ($n in $names) {
         [void]$tbDirewolfPtt.Items.Add("$n DTR")
         [void]$tbDirewolfPtt.Items.Add("$n RTS")
     }
-    if (-not $current) {
+    $isCm108 = Test-IsCm108Model (Get-SelectedModel)
+    if ($isCm108 -and @($S.Cm108).Count -ge 1) {
+        # CM108-Geraet hat Vorrang vor COM-Ports
+        if (-not $current -or ($current.Trim() -notmatch '^(?i)CM108\s+')) {
+            $current = "CM108 $($S.Cm108[0].Gpio) $($S.Cm108[0].Hid)"
+        }
+    } elseif (-not $current) {
         # an existing direwolf.conf of this folder wins over the suggestion
         $conf = Join-Path $CfgDir "direwolf.conf"
         if (Test-Path $conf) {
-            $m = Select-String -Path $conf -Pattern '^\s*PTT\s+(COM[0-9]+\s+(RTS|DTR))\s*$' |
+            $m = Select-String -Path $conf -Pattern '^\s*PTT\s+(COM[0-9]+\s+(RTS|DTR)|CM108\s+[1-8]\s+\S+)\s*$' |
                 Select-Object -First 1
-            if ($m) { $current = $m.Matches[0].Groups[1].Value }
+            if ($m) { $current = Format-DirewolfPtt $m.Matches[0].Groups[1].Value }
         }
         # with two radios ("both") the detected one need not be the VHF radio
         if (-not $current -and (Get-PortsValue) -ne "both") {
@@ -1292,7 +1350,7 @@ function Initialize-DirewolfPtt {
         }
     }
     $tbDirewolfPtt.Text = $current
-    Write-SetupDebug "Direwolf PTT preselected: '$current' (ports: $($names -join ', '))"
+    Write-SetupDebug "Direwolf PTT preselected: '$current' (ports: $($names -join ', '), cm108: $(@($S.Cm108).Count))"
 }
 
 function Invoke-DirewolfPttTest {
@@ -1300,34 +1358,46 @@ function Invoke-DirewolfPttTest {
                          "Antenna or dummy load connected, gnos closed?"))) { return }
     $names = @(Get-SerialPortNames)
     $found = ""
+    $pttVal = Format-DirewolfPtt $tbDirewolfPtt.Text
+    $isCm108Ptt = ($pttVal -match '^CM108\s+([1-8])\s+(.+)$')
+    $cm108Gpio = if ($isCm108Ptt) { [int]$matches[1] } else { 0 }
+    $cm108Hid = if ($isCm108Ptt) { $matches[2].Trim() } else { "" }
     Write-SetupDebug "PTT test clicked; field '$($tbDirewolfPtt.Text)', CAT $(Get-CivSetting $S.Civ)"
-    if ($S.Civ) {
+    if (-not $isCm108Ptt -and -not (Test-IsCm108Model (Get-SelectedModel)) -and $S.Civ) {
         $S.PttMenu = Get-RadioPttSettings $S.Civ
         $problem = Get-RadioPttText $S.PttMenu
         if ($problem) { Show-Warn $problem; return }
     }
     Set-Busy $true "Testing the PTT ..."
     try {
-        if (-not $S.Civ) { $S.Civ = Find-CivRadio }
-        if ($S.Civ -and $S.Civ.Vendor -ne "yaesu" -and (Get-PortsValue) -ne "both") {
-            $found = Find-DirewolfPtt $S.Civ $names
-        } elseif ($tbDirewolfPtt.Text.Trim().ToUpper() -match '^(COM[0-9]+)\s+(RTS|DTR)$') {
-            $name = $matches[1]; $signal = $matches[2]
-            Send-SerialPtt $name $signal
-            if (Ask-YesNo "Did the radio transmit?") { $found = "$name $signal" }
-        } else {
-            Show-Warn "Please choose the COM port and line first."
+        if ($isCm108Ptt) {
+            Send-Cm108Ptt $cm108Hid $cm108Gpio 1000
+            if (Ask-YesNo "Did the radio transmit?") { $found = "CM108 $cm108Gpio $cm108Hid" }
+        } elseif (Test-IsCm108Model (Get-SelectedModel)) {
+            Show-Warn "Please choose the CM108 PTT entry first."
             return
+        } else {
+            if (-not $S.Civ) { $S.Civ = Find-CivRadio }
+            if ($S.Civ -and $S.Civ.Vendor -ne "yaesu" -and (Get-PortsValue) -ne "both") {
+                $found = Find-DirewolfPtt $S.Civ $names
+            } elseif ($pttVal -match '^(COM[0-9]+)\s+(RTS|DTR)$') {
+                $name = $matches[1]; $signal = $matches[2]
+                Send-SerialPtt $name $signal
+                if (Ask-YesNo "Did the radio transmit?") { $found = "$name $signal" }
+            } else {
+                Show-Warn "Please choose the COM port and line first."
+                return
+            }
         }
     } finally {
         Set-Busy $false ""
     }
     Write-SetupDebug "PTT test result: '$found'"
     $fromMenu = ""
-    if (-not $found -and $S.Civ) { $fromMenu = Get-PttFromSettings $S.PttMenu $S.Civ $names }
+    if (-not $isCm108Ptt -and -not $found -and $S.Civ) { $fromMenu = Get-PttFromSettings $S.PttMenu $S.Civ $names }
     # the radio did not report TX: let the operator check the TX lamp
-    $chosen = $tbDirewolfPtt.Text.Trim().ToUpper()
-    if (-not $found -and $S.Civ -and $chosen -match '^(COM[0-9]+)\s+(RTS|DTR)$') {
+    $chosen = Format-DirewolfPtt $tbDirewolfPtt.Text
+    if (-not $isCm108Ptt -and -not $found -and $S.Civ -and $chosen -match '^(COM[0-9]+)\s+(RTS|DTR)$') {
         $name = $matches[1]; $signal = $matches[2]
         if (Ask-YesNo ("The radio did not report a transmission. Key $chosen once more for about a " +
                        "second and watch the radio?")) {
@@ -1345,21 +1415,25 @@ function Invoke-DirewolfPttTest {
         $S.DwPttOk = $false
         $lblDwPtt.Text = "Not confirmed."
         $lblDwPtt.ForeColor = $colErr
-        if ($fromMenu -and $fromMenu -eq $tbDirewolfPtt.Text.Trim().ToUpper()) {
+        if ($fromMenu -and $fromMenu -eq $chosen) {
             Show-Info ("The test could not confirm the transmission, but $fromMenu matches the " +
                        "setting of the radio. You can continue; check it in gnos with the beacon.")
             return
         }
-        Show-Warn ("The radio did not transmit.`n`nIn the radio menu set 'USB SEND' to DTR (or RTS), " +
-                   "close other programs using the COM ports and test again.")
+        if ($isCm108Ptt) {
+            Show-Warn "The radio did not transmit. Check the Digirig Lite cable and HID device, then test again."
+        } else {
+            Show-Warn ("The radio did not transmit.`n`nIn the radio menu set 'USB SEND' to DTR (or RTS), " +
+                       "close other programs using the COM ports and test again.")
+        }
     }
 }
 
 function Test-DirewolfInput {
     $ports = Get-PortsValue
     if (-not (Test-NoRadio) -and $ports -ne "hf") {
-        if ($tbDirewolfPtt.Text.Trim().ToUpper() -notmatch '^COM[0-9]+\s+(RTS|DTR)$') {
-            Show-Warn "Direwolf PTT must be 'COMx RTS' or 'COMx DTR' (no CAT/Hamlib on Windows)."
+        if (-not (Test-DirewolfPtt $tbDirewolfPtt.Text)) {
+            Show-Warn "Direwolf PTT must be 'COMx RTS', 'COMx DTR', or 'CM108 <gpio> <hid>'."
             return $false
         }
         if ($cbDirewolfAudio.SelectedIndex -lt 0 -or $cbDirewolfOut.SelectedIndex -lt 0) {
@@ -1499,14 +1573,14 @@ function Invoke-Install {
                 Add-Progress "1. MeshCom only: no radio, no mercury.ini"
             } elseif ($direwolfOnly) {
                 Add-Progress "1. VHF/UHF only: no Mercury, writing etc\direwolf.conf"
-                Write-DirewolfConf $direwolfConf $tbCall.Text.Trim().ToUpper() "$($cbDirewolfAudio.SelectedIndex) $($cbDirewolfOut.SelectedIndex)" $tbDirewolfPtt.Text.Trim().ToUpper() $S.IsVm $(Get-GuiAx25Baud)
+                Write-DirewolfConf $direwolfConf $tbCall.Text.Trim().ToUpper() "$($cbDirewolfAudio.SelectedIndex) $($cbDirewolfOut.SelectedIndex)" (Format-DirewolfPtt $tbDirewolfPtt.Text) $S.IsVm $(Get-GuiAx25Baud)
                 $direwolfCommand = "`"$($tbDirewolf.Text.Trim())`" -c `"$direwolfConf`" -t 0"
             } else {
                 Add-Progress "1. Writing etc\mercury.ini"
                 Save-MercuryIni | Out-Null
                 if ($portsValue -ne "hf") {
                     Add-Progress "   Writing etc\direwolf.conf"
-                    Write-DirewolfConf $direwolfConf $tbCall.Text.Trim().ToUpper() "$($cbDirewolfAudio.SelectedIndex) $($cbDirewolfOut.SelectedIndex)" $tbDirewolfPtt.Text.Trim().ToUpper() $S.IsVm $(Get-GuiAx25Baud)
+                    Write-DirewolfConf $direwolfConf $tbCall.Text.Trim().ToUpper() "$($cbDirewolfAudio.SelectedIndex) $($cbDirewolfOut.SelectedIndex)" (Format-DirewolfPtt $tbDirewolfPtt.Text) $S.IsVm $(Get-GuiAx25Baud)
                     $direwolfCommand = "`"$($tbDirewolf.Text.Trim())`" -c `"$direwolfConf`" -t 0"
                 }
                 if ($portsValue -eq "auto") {

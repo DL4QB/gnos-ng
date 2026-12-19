@@ -51,6 +51,14 @@ BBS_NODE_GIVEN=no
 WEB=ask               # ask | no | local | lan: web interface in the browser
 DW_PTT_DEV=""         # Direwolf PTT serial device (vhf/both without CAT or second radio)
 DW_PTT_LINE="RTS"     # Direwolf PTT line: RTS | DTR
+CM108_HID=""          # Digirig Lite/CM108: hidraw node for GPIO PTT (no CAT cable)
+CM108_GPIO=""         # CM108 GPIO line (Digirig Lite: 3)
+CM108_CARD=""         # ALSA card of the CM108 interface (e.g. "Device")
+CM108_NAME=""         # product name of the CM108 interface (e.g. "Digirig Lite")
+CM108_WRITABLE=no     # yes: the hidraw node is writable by the current user
+CM108_ID=""           # USB id of the CM108 interface (Digirig Lite: 0d8c:0012)
+CM108_USB=""          # USB bus path of the interface (stable, hidraw numbers change)
+CM108_IS_DIGIRIG=no   # yes: id 0d8c:0012 -> preselected/automatic
 UPGRADE_MODE=ask      # ask | yes | no: upgrade existing installation
 UPGRADE_TARGET=""     # explicit target directory for --upgrade PFAD
 SERVICE_MODE=no       # yes | no: install and enable systemd service (gnos-ng.service)
@@ -1168,11 +1176,51 @@ if [ "$CHECK_ONLY" != yes ] && [ "${#GNOS_OLD_DIRS[@]}" -gt 0 ]; then
 fi
 
 # ---------------------------------------------------------------- requirements
-# a radio on USB (CAT port with a radio name, or a radio sound card)?
+# CM108-GPIO-Interface (Digirig Lite u. a.): PTT ueber /dev/hidrawN statt
+# CAT/seriell.  "python3 -m gnos_ng.hwdetect cm108" liefert je Geraet eine
+# Zeile: name<TAB>hid<TAB>gpio<TAB>card<TAB>vid:pid<TAB>writable(yes|no).
+# Das Kommando kann in aelteren Staenden fehlen -> nie ein Fehler; im
+# Testmodus ueberschreibbar ueber GNOS_CM108_FAKE.
+cm108_scan() {
+    if [ -n "${GNOS_CM108_FAKE:-}" ] && [ "${GNOS_SETUP_TEST:-0}" = 1 ]; then
+        printf '%s\n' "$GNOS_CM108_FAKE"
+        return 0
+    fi
+    (cd "$HERE" && python3 -m gnos_ng.hwdetect cm108 2>>"$SETUP_LOG") || true
+}
+
+# erste Zeile aus cm108_scan in die Felder zerlegen (ein Interface ist der
+# Normalfall); keine Zeile = nichts gefunden.
+cm108_detect() {
+    local first
+    CM108_ROWS="$(cm108_scan)"
+    first="$(head -n 1 <<<"$CM108_ROWS")"
+    # per cut (nicht read): leere Felder (z. B. Karte) duerfen die Spalten nicht verschieben
+    CM108_NAME="$(cut -f1 <<<"$first")"
+    CM108_HID="$(cut -f2 <<<"$first")"
+    CM108_GPIO="$(cut -f3 <<<"$first")"; CM108_GPIO="${CM108_GPIO:-3}"
+    CM108_CARD="$(cut -f4 <<<"$first")"
+    CM108_ID="$(cut -f5 <<<"$first")"
+    CM108_WRITABLE=no
+    [ "$(cut -f6 <<<"$first")" = yes ] && CM108_WRITABLE=yes
+    CM108_USB="$(cut -f7 <<<"$first")"
+    # Vorgabe/Automatik nur fuer die Digirig-Kennung 0d8c:0012; andere CM108-
+    # Adapter (z. B. reine USB-Soundkarten) werden nur angeboten, nie von selbst gewaehlt
+    CM108_IS_DIGIRIG=no
+    [ "$CM108_ID" = "0d8c:0012" ] && CM108_IS_DIGIRIG=yes
+    dbg "cm108: $(tr '\t\n' ' ;' <<<"$CM108_ROWS")"
+}
+
+# a radio on USB (CAT port with a radio name, a radio sound card, or a
+# CM108/Digirig interface)?
 radio_plugged() {
     ls /dev/serial/by-id/ 2>/dev/null | grep -q -E 'IC-[0-9]|FT-[0-9]|TS-[0-9]|CP210|Digirig' && return 0
-    grep -q -E 'USB Audio CODEC|C-Media' /proc/asound/cards 2>/dev/null
+    grep -q -E 'USB Audio CODEC|C-Media' /proc/asound/cards 2>/dev/null && return 0
+    [ -n "$CM108_HID" ]
 }
+
+# Digirig Lite/CM108 schon vor der Installationsart-Frage erkennen.
+cm108_detect
 
 # Installation type: with radio ("full") or MeshCom only (no radio, Mercury,
 # rigctld or PTT test).  The screen is always the full one ([ui] profile).
@@ -1700,16 +1748,36 @@ cat_answers() {   # device baud model
     timeout 6 rigctl -m "$3" -r "$1" -s "$2" f 2>/dev/null | grep -E "^[0-9]+$" | tail -n 1
 }
 choose_radio() {
-    local answer names models i dev label near freq baud devs=() labels=()
+    local answer names models i dev label near freq baud devs=() labels=() digirig_idx default_num
     names=("Icom IC-7100" "Icom IC-7300" "Icom IC-705" "Icom IC-9700" "Icom IC-7610"
            "Yaesu FT-991 / FT-991A" "Yaesu FT-891" "Yaesu FT-710" "Yaesu FT-818"
            "Kenwood TS-590S" "Kenwood TS-590SG" "Kenwood TS-890S" "Kenwood TS-2000"
            "Xiegu G90")
     models=(3070 3073 3085 3081 3078 1035 1036 1049 1041 2031 2037 2041 2014 3088)
+    # Digirig Lite (CM108-GPIO-PTT, kein CAT-Kabel) als zusaetzliche Auswahl.
+    digirig_idx=$(( ${#names[@]} + 1 ))
     echo "Which radio is connected?"
     for i in "${!names[@]}"; do printf '  %2d) %s\n' "$((i + 1))" "${names[$i]}"; done
+    printf '  %2d) Digirig Lite (USB interface, no CAT cable)\n' "$digirig_idx"
     echo "   0) another radio or no CAT cable (PTT via interface or VOX)"
-    read -r -p "Number [0]: " answer || answer=0
+    default_num=0
+    if [ -n "$CM108_HID" ]; then
+        echo "USB interface found: $CM108_NAME (PTT via $CM108_HID, GPIO ${CM108_GPIO:-3})"
+        if [ "$CM108_IS_DIGIRIG" = yes ]; then
+            default_num=$digirig_idx
+        else
+            echo "  (a CM108 sound interface; choose number $digirig_idx if it is your radio interface without CAT cable)"
+        fi
+    fi
+    read -r -p "Number [$default_num]: " answer || answer=$default_num
+    answer="${answer:-$default_num}"      # Enter nimmt die angezeigte Vorgabe
+    # Digirig Lite: keine CAT-Suche ("Asking the radio on every USB port"),
+    # PTT kommt spaeter ueber den CM108-GPIO.
+    if [[ "${answer:-0}" =~ ^[0-9]+$ ]] && [ "${answer:-0}" = "$digirig_idx" ]; then
+        NO_CAT=yes
+        RADIO_NAME="Digirig Lite"
+        return 0
+    fi
     if ! [[ "${answer:-0}" =~ ^[0-9]+$ ]] || [ "${answer:-0}" -lt 1 ] \
             || [ "${answer:-0}" -gt "${#names[@]}" ]; then
         read -r -p "Hamlib model number of your radio (empty = no CAT): " answer || answer=""
@@ -1750,6 +1818,17 @@ choose_radio() {
         NO_CAT=yes
     fi
 }
+# Digirig Lite/CM108 ohne CAT: im nichtinteraktiven Lauf automatisch uebernehmen
+# (keine Frage), sofern der Modus nicht MeshCom/Hamnet-only ist.  Interaktiv
+# bietet choose_radio das Interface als Vorgabe an.
+if [ "$MESH_ONLY" != yes ] && [ "$CHECK_ONLY" != yes ] && [ -z "$RADIO_NAME" ] \
+        && [ "$SHARED_RIG" != yes ] && [ -z "$SERIAL" ] \
+        && { [ "$ASSUME_YES" = yes ] || [ ! -t 0 ]; } \
+        && [ "$CM108_IS_DIGIRIG" = yes ]; then
+    NO_CAT=yes
+    RADIO_NAME="Digirig Lite"
+    echo "Digirig Lite found: $CM108_NAME (PTT via $CM108_HID, GPIO ${CM108_GPIO:-3})"
+fi
 if [ "$MESH_ONLY" != yes ] && [ "$CHECK_ONLY" != yes ] && [ -z "$RADIO_NAME" ] \
         && [ "$SHARED_RIG" != yes ] && [ -z "$SERIAL" ] \
         && [ -t 0 ] && [ "$ASSUME_YES" != yes ]; then
@@ -1770,12 +1849,19 @@ if [ "$MESH_ONLY" = yes ]; then
 fi
 if [ "$MESH_ONLY" != yes ] && [ "$PORTS" = ask ]; then
     if [ "$ASSUME_YES" = yes ] || [ ! -t 0 ]; then
-        # unattended: follow the radio, without one keep the old default
-        if [ -n "$RADIO_FREQ" ]; then PORTS="$PORTS_SUGGEST"; else PORTS=hf; fi
+        # unattended: follow the radio, without one keep the old default;
+        # ohne CAT (Digirig Lite/CM108) nur VHF/UHF (Direwolf)
+        if [ -n "$RADIO_FREQ" ]; then PORTS="$PORTS_SUGGEST"
+        elif [ "$NO_CAT" = yes ]; then PORTS=vhf
+        else PORTS=hf; fi
     else
         if [ "$PORTS_SUGGEST" = hf ]; then PORTS_NUM=1; else PORTS_NUM=2; fi
         echo "Radio ports:"
-        echo "  1) HF only (Mercury) - shortwave, or SSB on VHF"
+        if [ "$NO_CAT" = yes ]; then
+            echo "  1) HF only (Mercury) - shortwave, or SSB on VHF (no CAT: VHF/UHF only)"
+        else
+            echo "  1) HF only (Mercury) - shortwave, or SSB on VHF"
+        fi
         echo "  2) VHF/UHF only (Direwolf, AX.25 1200/2400 Bd)"
         echo "  experts: 3) HF and VHF on two radios"
         echo "           4) One radio for HF and VHF (CAT chooses the modem)"
@@ -2047,6 +2133,13 @@ sound_list() {
 SOUND_ROWS=""
 suggest_audio() {
     local first score
+    # Digirig Lite/CM108: dessen Soundkarte (zum HID gehoerende ALSA-Karte)
+    # zuerst vorschlagen; der Nutzer kann sie weiterhin aendern.
+    if [ -n "$CM108_HID" ] && [ -n "$CM108_CARD" ] \
+            && arecord -D "plughw:CARD=$CM108_CARD,DEV=0" -f S16_LE -r 8000 -c 1 -d 1 \
+                /dev/null >/dev/null 2>&1; then
+        echo "plughw:CARD=$CM108_CARD,DEV=0"; return 0
+    fi
     first="$(head -n 1 <<<"$SOUND_ROWS")"
     score="$(cut -f4 <<<"$first")"
     if [ -n "$first" ] && [ "${score:-0}" -ge 20 ]; then
@@ -2197,6 +2290,39 @@ while port < 4600:
 print(port)
 PYPORT
 }
+# CM108-GPIO (Digirig Lite): PTT kurz tasten (1 s) und IMMER wieder freigeben
+# (test_ptt_cm108 tut das im finally).  Fehler sind nie fatal; das Kommando
+# kann in aelteren Staenden fehlen.
+cm108_ptt_test() {
+    (cd "$HERE" && python3 -c 'import sys; from gnos_ng import radiodetect; print(radiodetect.test_ptt_cm108(sys.argv[1], sys.argv[2]))' \
+        "$CM108_HID" "${CM108_GPIO:-3}") 2>>"$SETUP_LOG" \
+        || warn "Could not key the CM108 PTT line."
+}
+# /dev/hidrawN ist standardmaessig nur fuer root lesbar.  Eine udev-Regel gibt
+# die Digirig-Geraete der Gruppe dialout (MODE 0660); setup.sh hat den Nutzer
+# oben schon in dialout aufgenommen.  Im Testmodus wird nichts geschrieben.
+cm108_udev_rule() {
+    local rule="/etc/udev/rules.d/99-gnos-cm108.rules"
+    local line='SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", MODE="0660", GROUP="dialout"'
+    if ! id -nG | tr ' ' '\n' | grep -qx dialout; then
+        warn "User $(id -un) is not in group dialout: sudo usermod -aG dialout $(id -un), then log in again."
+    fi
+    if [ "${GNOS_SETUP_TEST:-0}" = 1 ]; then
+        warn "Would install a udev rule for the Digirig PTT device (skipped in test mode):"
+        echo "  $rule: $line"
+        return 0
+    fi
+    if [ -f "$rule" ] && grep -qF "$line" "$rule" 2>/dev/null; then
+        echo "  udev rule already present: $rule"
+        return 0
+    fi
+    echo "  Installing a udev rule so $(id -un) may use the Digirig PTT device ..."
+    printf '%s\n' "# created by gnos-ng setup.sh (Digirig/CM108 PTT)" "$line" \
+        | $SUDO tee "$rule" >/dev/null
+    $SUDO udevadm control --reload-rules 2>/dev/null || true
+    $SUDO udevadm trigger 2>/dev/null || true
+    warn "Log out and in again (or replug the Digirig) so the new permission applies."
+}
 if [ "$CAT_OK" = yes ] && [ "$SHARED_RIG" = yes ]; then
     say "Using the running rigctld $RIG_ADDR (CAT/PTT)"
     # an own rigctld of an earlier setup would fight for the serial port
@@ -2239,6 +2365,32 @@ EOF
     DIREWOLF_PTT="RIG 2 $RIG_ADDR"
 else
     say "No CAT: how does the computer switch the radio to transmit?"
+    # Ein rigctld von einer frueheren Einrichtung (z. B. IC-9700) gehoert nicht
+    # mehr dazu: stoppen, abschalten und die Unit entfernen, sonst kommt das alte
+    # Funkgeraet bei jedem Start wieder (start.sh startet die Unit, wenn sie
+    # existiert; Pi 19.12.2026).  Nicht im Testmodus.
+    if [ "${GNOS_SETUP_TEST:-0}" != 1 ] && [ -f /etc/systemd/system/rigctld-gnos.service ]; then
+        $SUDO systemctl disable --now rigctld-gnos.service >/dev/null 2>&1 || true
+        $SUDO rm -f /etc/systemd/system/rigctld-gnos.service
+        $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+        echo "  rigctld-gnos.service of an earlier setup removed (this setup uses no CAT)."
+    fi
+    if [ -n "$CM108_HID" ]; then
+        # Digirig Lite/CM108: PTT ueber den GPIO des USB-Interfaces, kein
+        # serieller Port.  Direwolf: "PTT CM108 <gpio> <hidraw>".
+        DIREWOLF_PTT="CM108 ${CM108_GPIO:-3} $CM108_HID"
+        [ -e "$CM108_HID" ] || die "CM108 PTT device does not exist: $CM108_HID"
+        if [ ! -w "$CM108_HID" ]; then
+            warn "The CM108 PTT device $CM108_HID is not writable by $(id -un)."
+            cm108_udev_rule
+        fi
+        if [ -t 0 ] && [ "$ASSUME_YES" != yes ] && [ "$PTT_TEST" = yes ] \
+                && confirm "Test PTT now? The radio transmits for 1 second."; then
+            cm108_ptt_test
+            confirm "Did the radio switch to transmit?" \
+                || warn "PTT not confirmed: check the Digirig connection and the PTT line (GPIO ${CM108_GPIO:-3})."
+        fi
+    else
     PTT_DEVS=(); PTT_LABELS=()
     while IFS=$'\t' read -r dev label near; do
         [ -n "$dev" ] || continue
@@ -2282,6 +2434,7 @@ else
             confirm "Did the radio switch to transmit?" \
                 || warn "PTT not confirmed: check the cable, the radio menu (USB SEND) or choose the other line."
         fi
+    fi
     fi
 fi
 
@@ -2412,8 +2565,13 @@ MODEM $AX25_BAUD
 # Direwolf 1.6 (Debian 12) ignores this line silently: there the start option
 # "-X 16" in the direwolf command of gnos.ini switches FX.25 on.
 FX25TX 16
-# PTT via rigctld/CAT or a serial line (set by the setup); none = VOX.
-$(if [ -n "$DIREWOLF_PTT" ]; then echo "PTT $DIREWOLF_PTT"; else echo "# VOX: no PTT line"; fi)
+# PTT via rigctld/CAT, a serial line or a CM108 GPIO (Digirig); none = VOX.
+$(if [ -n "$DIREWOLF_PTT" ]; then
+    case "$DIREWOLF_PTT" in CM108\ *) echo "# GNOS-CM108${CM108_USB:+ usb=$CM108_USB}" ;; esac
+    echo "PTT $DIREWOLF_PTT"
+else
+    echo "# VOX: no PTT line"
+fi)
 # KISS/TCP port for gnos; no AGWPE server.
 KISSPORT 8001
 AGWPORT 0
@@ -2797,8 +2955,8 @@ dynamic = no
 ; DB0XYZ = vhf
 
 [ax25]
-; repeat broadcasts heard on VHF/UHF once (only one station per area)
-digipeat = no
+; repeat broadcasts heard on VHF/UHF once (default on; duplicates are filtered)
+digipeat = yes
 paclen = 200
 maxframe = 4
 retry = 20
@@ -3427,10 +3585,14 @@ if [ "$PTT_TEST" = yes ] && [ "$MESH_ONLY" != yes ] && [ "$CAT_OK" = yes ]; then
         exit 1
     fi
 elif [ "$PTT_TEST" = yes ] && [ "$MESH_ONLY" != yes ]; then
-    warn "No CAT/rigctld: PTT test skipped. Direwolf uses the serial PTT line."
+    if [ -n "$CM108_HID" ]; then
+        warn "No CAT/rigctld: Direwolf uses the CM108 PTT line ($DIREWOLF_PTT, tested above if you confirmed it)."
+    else
+        warn "No CAT/rigctld: PTT test skipped. Direwolf uses the serial PTT line."
+    fi
 fi
 
-dbg "choices: call ${CALL:-?}; ports $PORTS; radio ${RADIO_NAME:-?} $RADIO_ADDR model $RIG_MODEL; CAT ${SERIAL:-none} $SERIAL_BAUD; sound ${AUDIO:-none}; Direwolf PTT ${DIREWOLF_PTT:-none}"
+dbg "choices: call ${CALL:-?}; ports $PORTS; radio ${RADIO_NAME:-?} $RADIO_ADDR model $RIG_MODEL; CAT ${SERIAL:-none} $SERIAL_BAUD; sound ${AUDIO:-none}; Direwolf PTT ${DIREWOLF_PTT:-none}${CM108_HID:+; CM108 $CM108_HID GPIO ${CM108_GPIO:-3} card ${CM108_CARD:-?}}"
 if [ -f "${GCONF:-}" ]; then dbg_cmd grep -vE '^[[:space:]]*(;|#|$)' "$GCONF"; fi
 if [ -f "${DWCONF:-}" ]; then dbg_cmd grep -vE '^[[:space:]]*(#|$)' "$DWCONF"; fi
 echo "Debug log:        $SETUP_LOG"

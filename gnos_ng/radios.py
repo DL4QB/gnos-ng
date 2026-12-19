@@ -282,15 +282,22 @@ def _capture_device(cfg) -> dict:
             cat_port = (cat.get("serial_port") or "").strip()
         ptt = state.get("ptt", {}) or {}
         audio = state.get("audio", {}) or {}
+        method = (ptt.get("method") or "").strip()
         return {
             "cat_port": cat_port,
             "ptt_port": (ptt.get("serial_port") or "").strip(),
+            "ptt_method": "cm108" if method == "cm108" else "",
+            "ptt_hid": (ptt.get("hid_device") or "").strip()
+            if method == "cm108" else "",
+            "ptt_gpio": (ptt.get("gpio") or "").strip()
+            if method == "cm108" else "",
             "audio": (audio.get("vhf_device") or audio.get("hf_device")
                       or "").strip(),
         }
     except Exception as exc:  # niemals einen Start verhindern
         _log.warning("could not read device metadata: %s", exc)
-        return {"cat_port": "", "ptt_port": "", "audio": ""}
+        return {"cat_port": "", "ptt_port": "", "ptt_method": "",
+                "ptt_hid": "", "ptt_gpio": "", "audio": ""}
 
 
 def _profile_name_from_state(state: dict) -> tuple[str, str]:
@@ -567,7 +574,8 @@ def _pick_mercury_device(items: list, want_name: str) -> tuple:
 
 def _mercury_ini_text(audio: str, ptt_port: str, ptt_line: str,
                       audio_name: str = "", mercury_path=None,
-                      rig: str = "") -> str:
+                      rig: str = "", ptt_method: str = "",
+                      ptt_hid: str = "", ptt_gpio: str = "3") -> str:
     parts = (audio or "").split()
     pair = len(parts) == 2 and all(p.isdigit() for p in parts)
     in_dev = parts[0] if pair else (audio or "default")
@@ -598,23 +606,35 @@ def _mercury_ini_text(audio: str, ptt_port: str, ptt_line: str,
         "verbose = true",
         "",
         "[ptt]",
-        f"method = {'serial' if ptt_port or not rig else 'hamlib'}",
     ]
-    if ptt_port:
-        lines.append(f"device = {ptt_port}")
-        lines.append(f"line = {ptt_line.lower()}")   # Mercury kennt nur rts/dtr/both
-    elif rig:
-        lines.append("hamlib_model = 2")
-        lines.append(f"device = {rig}")
+    if ptt_method == "cm108":
+        lines.append("method = cm108")
+        if os.name != "nt":
+            lines.append(f"device = {ptt_hid}")
+        lines.append(f"cm108_gpio = {ptt_gpio}")
+    else:
+        lines.append(f"method = {'serial' if ptt_port or not rig else 'hamlib'}")
+        if ptt_port:
+            lines.append(f"device = {ptt_port}")
+            lines.append(f"line = {ptt_line.lower()}")   # Mercury kennt nur rts/dtr/both
+        elif rig:
+            lines.append("hamlib_model = 2")
+            lines.append(f"device = {rig}")
     lines += ["", "[audio]", "tx_gain_db = -6.0", "", "[arq]",
               "call_max_s = 300", ""]
     return "\n".join(lines) + "\n"
 
 
 def _direwolf_text(audio: str, baud: str, ptt_port: str, ptt_line: str,
-                   model: str, cat_port: str, cat_baud: str) -> str:
+                   model: str, cat_port: str, cat_baud: str,
+                   ptt_method: str = "", ptt_hid: str = "",
+                   ptt_gpio: str = "3", cm108_usb_path: str = "") -> str:
     adevice = audio or ("0" if os.name == "nt" else "default")
-    if ptt_port:
+    if ptt_method == "cm108":
+        ptt = f"PTT CM108 {ptt_gpio} {ptt_hid}"
+        if os.name != "nt" and cm108_usb_path:
+            ptt = f"# GNOS-CM108 usb={cm108_usb_path}\n{ptt}"
+    elif ptt_port:
         ptt = f"PTT {ptt_port} {ptt_line}"
     elif network_cat_address(cat_port):
         ptt = f"PTT RIG 2 {cat_port}"
@@ -660,7 +680,10 @@ def add_profile(cfg, name: str, setup: dict) -> dict:
                 "profiles": [], "trial": None}
 
     model = str(setup.get("model", "") or "").strip()
-    if not re.fullmatch(r"[0-9]{1,6}", model) or int(model) <= 0:
+    no_cat = str(setup.get("ptt_method", "") or "").strip().lower() == "cm108"
+    if no_cat and not model:
+        pass   # Funkgeraet ohne CAT (CM108-PTT): kein Hamlib-Modell noetig
+    elif not re.fullmatch(r"[0-9]{1,6}", model) or int(model) <= 0:
         raise ValueError("model must be an ASCII Hamlib number from 1 to 999999")
     band = str(setup.get("band", "vhf") or "vhf").strip().lower()
     if band not in ("vhf", "hf"):
@@ -674,6 +697,19 @@ def add_profile(cfg, name: str, setup: dict) -> dict:
     ptt_line = str(setup.get("ptt_line", "RTS") or "RTS").strip().upper()
     if ptt_line not in ("RTS", "DTR"):
         ptt_line = "RTS"
+    ptt_method = str(setup.get("ptt_method", "") or "").strip().lower()
+    if ptt_method not in ("", "cat", "serial", "vox", "cm108"):
+        raise ValueError("ptt_method must be 'cat', 'serial', 'vox' or 'cm108'")
+    ptt_hid = str(setup.get("ptt_hid", "") or "").strip()
+    if ptt_method == "cm108" and (not ptt_hid
+                                  or not stationsetup._valid_hid(ptt_hid, None)):
+        raise ValueError("ptt_hid must be a valid CM108 HID device path")
+    ptt_gpio = str(setup.get("ptt_gpio", "3") or "3").strip()
+    if not ptt_gpio.isdigit() or not (1 <= int(ptt_gpio) <= 8):
+        raise ValueError("ptt_gpio must be 1-8")
+    ptt_hid_usb_path = ("" if os.name == "nt" else
+                        _check_profile_text(setup.get("ptt_hid_usb_path", ""),
+                                            "ptt_hid_usb_path"))
     audio = _check_profile_text(setup.get("audio", ""), "audio")
     audio_name = _check_profile_text(setup.get("audio_name", ""), "audio_name")
     baud = str(setup.get("ax25_baud", "2400") or "2400").strip()
@@ -681,7 +717,7 @@ def add_profile(cfg, name: str, setup: dict) -> dict:
         baud = "2400"
     name = _check_profile_text(name, "name")
 
-    if band == "hf" and not ptt_port and not rig_addr:
+    if band == "hf" and not ptt_port and not rig_addr and ptt_method != "cm108":
         raise ValueError("band 'hf' requires a ptt_port")
 
     civ = (f"{cat_port}:{cat_baud}:{civ_addr}"
@@ -704,7 +740,9 @@ def add_profile(cfg, name: str, setup: dict) -> dict:
         dw = {"path": str(dw_path), "text": None}
         mc = {"path": str(mc_path),
               "text": _mercury_ini_text(audio, ptt_port, ptt_line,
-                                        audio_name, mc_path, rig=rig_addr)}
+                                        audio_name, mc_path, rig=rig_addr,
+                                        ptt_method=ptt_method,
+                                        ptt_hid=ptt_hid, ptt_gpio=ptt_gpio)}
     else:
         sections["port:vhf"] = _vhf_section(civ, dw_path, baud, retry, t1, tx,
                                              inherited, rig=rig_addr)
@@ -717,7 +755,10 @@ def add_profile(cfg, name: str, setup: dict) -> dict:
         }
         dw = {"path": str(dw_path),
               "text": _direwolf_text(audio, baud, ptt_port, ptt_line,
-                                     model, cat_port, cat_baud)}
+                                     model, cat_port, cat_baud,
+                                     ptt_method=ptt_method, ptt_hid=ptt_hid,
+                                     ptt_gpio=ptt_gpio,
+                                     cm108_usb_path=ptt_hid_usb_path)}
         mc = {"path": str(mc_path), "text": None}
 
     profile = {
@@ -727,6 +768,9 @@ def add_profile(cfg, name: str, setup: dict) -> dict:
         "ident": _ident_for(model, civ_addr),
         "created": time.time(),
         "device": {"cat_port": cat_port, "ptt_port": ptt_port,
+                   "ptt_method": "cm108" if ptt_method == "cm108" else "",
+                   "ptt_hid": ptt_hid if ptt_method == "cm108" else "",
+                   "ptt_gpio": ptt_gpio if ptt_method == "cm108" else "",
                    "audio": audio or audio_name,
                    **({"shared": True} if rig_addr else {})},
         "ini": {"sections": sections, "mercury": mercury,
@@ -737,8 +781,10 @@ def add_profile(cfg, name: str, setup: dict) -> dict:
     data["profiles"].append(profile)
     _save(cfg, data)
     _log.info("radio profile: created id=%r name=%r model=%s CAT=%r cat_baud=%s address=%r "
-              "PTT=%r line=%r audio=%r band=%r ax25_baud=%s", profile["id"], profile["name"], model,
-              cat_port, cat_baud, civ_addr, ptt_port, ptt_line, audio or audio_name, band, baud)
+              "PTT=%r line=%r ptt_method=%r ptt_hid=%r ptt_gpio=%r audio=%r band=%r ax25_baud=%s",
+              profile["id"], profile["name"], model, cat_port, cat_baud, civ_addr,
+              ptt_port, ptt_line, ptt_method, ptt_hid, ptt_gpio,
+              audio or audio_name, band, baud)
     return profile
 
 
@@ -1131,7 +1177,11 @@ def network_cat_address(device: str):
 
 
 def cat_port_present(device: str) -> bool:
-    """Billige Pruefung, ob der CAT-Anschluss ueberhaupt da ist (kein Proben)."""
+    """Billige Pruefung, ob der CAT-Anschluss ueberhaupt da ist (kein Proben).
+
+    Unter Windows gilt das auch fuer CM108-HID-Pfade (``\\\\?\\hid#...``),
+    die dort als PTT-Geraet dienen und nicht als COM-Port vorkommen.
+    """
     device = (device or "").strip()
     if not device:
         return False
@@ -1140,8 +1190,14 @@ def cat_port_present(device: str) -> bool:
             ports = {p.get("device", "").upper()
                      for p in stationsetup._detect_windows_serial()}
         except Exception:
-            return False
-        return device.upper() in ports
+            ports = set()
+        if device.upper() in ports:
+            return True
+        try:
+            hids = {h.get("device") for h in stationsetup._detect_windows_hid()}
+        except Exception:
+            hids = set()
+        return device in hids
     return os.path.exists(device)
 
 
@@ -1186,6 +1242,10 @@ def background_check(cfg, quick: bool = True) -> dict:
 
     if not model:
         return result("no_profile_identity", unknown=True)
+    if device.get("ptt_method") == "cm108":
+        hid = device.get("ptt_hid", "")
+        if not hid or not cat_port_present(hid):
+            return result("cm108_ptt_device_missing")
     network = network_cat_address(cat)
     if network:
         from .cat import RigctldClient, CatError

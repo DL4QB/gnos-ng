@@ -48,6 +48,11 @@ _WIN_SERIAL_RE = re.compile(r"^COM\d{1,3}$", re.IGNORECASE)
 _LINUX_ALSA_RE = re.compile(
     r"^(?:(?:plughw|hw):(?:CARD=[A-Za-z0-9_.-]+(?:,DEV=\d+)?|\d+(?:,\d+)?)|default)$"
 )
+# hidraw-Geraet fuer die CM108-PTT (frei eingetragene Namen im Muster erlaubt)
+_HIDRAW_RE = re.compile(r"^/dev/hidraw[0-9]{1,3}$")
+# Windows-HID-Pfad fuer die CM108-PTT: "\\?\hid#...{GUID}" (kein "..", keine
+# Leerzeichen, nur die in einer InstanceId/GUID vorkommenden Zeichen).
+_WIN_HID_RE = re.compile(r"^\\\\\?\\hid#[A-Za-z0-9&_#{}\-]+$")
 # Nummer, "<ein> <aus>", Name oder die Windows-Geraetekennung, die das Setup schreibt
 _WIN_AUDIO_RE = re.compile(
     r"^(?:\d{1,3}|[A-Za-z0-9 ._()-]{1,120}"
@@ -84,6 +89,8 @@ RADIO_MODELS: list[dict[str, Any]] = [
     {"id": "2041", "name": "Kenwood TS-890S", "vendor": "kenwood", "baud": "115200", "civ": ""},
     {"id": "2014", "name": "Kenwood TS-2000", "vendor": "kenwood", "baud": "57600", "civ": ""},
     {"id": "3088", "name": "Xiegu G90", "vendor": "icom", "baud": "19200", "civ": ""},
+    {"id": "digirig-lite", "name": "Digirig Lite (USB interface, PTT via CM108, no CAT)",
+     "vendor": "digirig", "baud": "", "civ": "", "cat": False, "ptt": "cm108"},
 ]
 
 VALID_BAUDS = ("4800", "9600", "19200", "38400", "57600", "115200")
@@ -263,6 +270,42 @@ def pair_windows_sound(inputs: list[str], outputs: list[str]) -> list[dict[str, 
     return result
 
 
+def _detect_linux_hid() -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    try:
+        for h in hwdetect.hid_devices():
+            out.append({
+                "device": h.device,
+                "label": h.label,
+                "card": h.card,
+                "usb_path": h.usb_path,
+                "vendor": h.vendor,
+                "product": h.product,
+                "writable": h.writable,
+            })
+    except Exception:
+        pass
+    return out
+
+
+def _detect_windows_hid() -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    try:
+        for h in hwdetect.hid_devices():
+            out.append({
+                "device": h.device,
+                "label": h.label,
+                "card": h.card,
+                "usb_path": h.usb_path,
+                "vendor": h.vendor,
+                "product": h.product,
+                "writable": h.writable,
+            })
+    except Exception:
+        pass
+    return out
+
+
 def _detect_windows_sound() -> list[dict[str, str]]:
     try:
         import ctypes
@@ -316,6 +359,11 @@ def detect() -> dict[str, Any]:
     is_win = os.name == "nt"
     serial_ports = _detect_windows_serial() if is_win else _detect_linux_serial()
     sound_cards = _detect_windows_sound() if is_win else _detect_linux_sound()
+    hid_devices = _detect_windows_hid() if is_win else _detect_linux_hid()
+    try:
+        cm108_interfaces = hwdetect.cm108_interfaces()
+    except Exception:
+        cm108_interfaces = []
     binaries = {
         "direwolf": bool(find_program("direwolf")),
         "mercury": bool(find_program("mercury")),
@@ -326,6 +374,8 @@ def detect() -> dict[str, Any]:
         "platform": "windows" if is_win else "linux",
         "serial_ports": serial_ports,
         "sound_cards": sound_cards,
+        "hid_devices": hid_devices,
+        "cm108_interfaces": cm108_interfaces,
         "binaries": binaries,
         "rigctld_service": rig_svc,
     }
@@ -413,6 +463,7 @@ def _parse_mercury_ini(path: Path) -> dict[str, str]:
         "ptt_line": "",
         "hamlib_model": "",
         "hamlib_serial_speed": "",
+        "cm108_gpio": "",
     }
     if not path.is_file():
         return info
@@ -427,10 +478,33 @@ def _parse_mercury_ini(path: Path) -> dict[str, str]:
     info["ptt_line"] = mcfg.get("ptt", "line", "")
     info["hamlib_model"] = mcfg.get("ptt", "hamlib_model", "")
     info["hamlib_serial_speed"] = mcfg.get("ptt", "hamlib_serial_speed", "")
+    info["cm108_gpio"] = mcfg.get("ptt", "cm108_gpio", "")
     return info
 
 
 # ---------------------------------------------------------------- Zustand lesen
+
+def _cm108_from_value(value: str) -> dict[str, str]:
+    """``{hid_device, gpio}`` aus dem Rest einer ``PTT CM108 ...``-Zeile.
+
+    Versteht ``3 /dev/hidraw3``, ``-3 /dev/hidraw3`` (invertiert, nur die
+    Nummer zaehlt), nur ``/dev/hidraw3`` (GPIO-Vorgabe 3) und unter Windows
+    ``3 \\\\?\\hid#...`` (Token beginnt mit ``\\\\?\\hid#``, case-insensitiv).
+    """
+    gpio = "3"
+    hid = ""
+    for tok in value.split():
+        tok = tok.strip()
+        if tok.startswith("/dev/hidraw"):
+            hid = tok
+        elif tok.lower().startswith(r"\\?\hid#"):
+            hid = tok
+        elif tok.lstrip("-").isdigit():
+            n = int(tok.lstrip("-"))
+            if 1 <= n <= 8:
+                gpio = str(n)
+    return {"hid_device": hid, "gpio": gpio}
+
 
 def _ptt_from_mercury(mc_info: dict[str, str]) -> dict[str, str]:
     """Liest die PTT-Einstellungen aus den geparsten Mercury-INI-Daten."""
@@ -444,6 +518,10 @@ def _ptt_from_mercury(mc_info: dict[str, str]) -> dict[str, str]:
         serial = mc_info["ptt_device"]
         if mc_info["ptt_line"].upper() in ("RTS", "DTR"):
             line = mc_info["ptt_line"].upper()
+    elif mc_info["ptt_method"] == "cm108":
+        method = "cm108"
+        return {"method": method, "hid_device": mc_info["ptt_device"],
+                "gpio": _cm108_from_value(mc_info["cm108_gpio"])["gpio"]}
     return {"method": method, "serial_port": serial, "serial_line": line}
 
 
@@ -456,6 +534,10 @@ def _ptt_from_direwolf(dw_ptt: str) -> tuple[dict[str, str], str]:
         if len(parts) == 3:
             rig_addr = parts[2].strip()
         return {"method": "cat", "serial_port": "", "serial_line": "RTS"}, rig_addr
+    if raw.upper().startswith("CM108"):
+        parts = _cm108_from_value(raw)
+        return {"method": "cm108", "hid_device": parts["hid_device"],
+                "gpio": parts["gpio"]}, ""
     if raw:
         parts = raw.split()
         line = parts[1].upper() if len(parts) > 1 and parts[1].upper() in ("RTS", "DTR") else "RTS"
@@ -553,7 +635,17 @@ def read_state(cfg: Config) -> dict[str, Any]:
             if port_map[pname].civ and not civ:
                 civ = port_map[pname].civ
 
-    rig_svc = _read_rigctld_service()
+    # Die systemweite rigctld-gnos.service (und eine alte mercury-gnos.ini) kann
+    # von einer frueheren Einrichtung uebrig sein.  Sie zaehlt nur, wenn die
+    # aktuelle Konfiguration rigctld wirklich benutzt (Port-"rig"/civ, Direwolf-
+    # PTT "RIG ..." oder aktiver HF-Port mit Hamlib-PTT).  Sonst tauchte nach
+    # einer frischen Einrichtung (Digirig, kein CAT) das alte Funkgeraet wieder
+    # auf (Pi 19.12.2026: IC-9700).
+    uses_rigctld = bool(
+        rig_addr or civ
+        or dw_info["ptt"].strip().upper().startswith("RIG")
+        or ("hf" in active_list or "trx" in active_list))
+    rig_svc = _read_rigctld_service() if uses_rigctld else None
     cat_model = ""
     cat_serial = ""
     cat_baud = ""
@@ -561,7 +653,7 @@ def read_state(cfg: Config) -> dict[str, Any]:
         cat_model = rig_svc.get("model", "")
         cat_serial = rig_svc.get("serial", "")
         cat_baud = rig_svc.get("baud", "")
-    elif mc_info["ptt_method"] == "hamlib":
+    elif mc_info["ptt_method"] == "hamlib" and ("hf" in active_list or "trx" in active_list):
         cat_model = mc_info["hamlib_model"]
         cat_serial = mc_info["ptt_device"]
         cat_baud = mc_info["hamlib_serial_speed"]
@@ -575,6 +667,19 @@ def read_state(cfg: Config) -> dict[str, Any]:
             rig_addr = dw_rig
     else:
         ptt_state = dict(ptt_hf_state)
+
+    # Digirig Lite erkennen: PTT cm108 ohne CAT-Modell und ein erkanntes HID
+    # mit der Digirig-Kennung 0d8c:0012 -> als Modell "digirig-lite" melden.
+    if not cat_model and ptt_state.get("method") == "cm108":
+        hid_cfg = ptt_state.get("hid_device", "")
+        try:
+            for it in hwdetect.cm108_interfaces():
+                if it.get("id") == "digirig-lite" and (
+                        not hid_cfg or it.get("hid") == hid_cfg):
+                    cat_model = "digirig-lite"
+                    break
+        except Exception:
+            pass
 
     # Web-Modus
     web_enabled = cfg.getbool("web", "enabled", False)
@@ -649,6 +754,58 @@ def _valid_serial(val: str, detected: Optional[dict[str, Any]]) -> bool:
     return bool(_LINUX_SERIAL_RE.match(val)) and ".." not in val
 
 
+def _valid_hid(val: str, detected: Optional[dict[str, Any]]) -> bool:
+    if not val:
+        return True
+    if detected:
+        for item in detected.get("hid_devices", []):
+            if val == item.get("device"):
+                return True
+    if os.name == "nt":
+        # _WIN_HID_RE ist eine strenge Positivliste (keine Leerzeichen, kein
+        # "..", keine Sonderzeichen ausser den in InstanceId/GUID ueblichen).
+        return bool(_WIN_HID_RE.match(val))
+    if _has_forbidden(val):
+        return False
+    return bool(_HIDRAW_RE.match(val)) and ".." not in val
+
+
+def _hid_usb_path(hid_device: str, detected: Optional[dict[str, Any]]) -> str:
+    """USB-Pfad (z. B. ``3-7``) zu einem erkannten hidraw-Geraet, sonst leer."""
+    if not hid_device or not detected:
+        return ""
+    for item in detected.get("hid_devices", []):
+        if item.get("device") == hid_device:
+            return item.get("usb_path", "")
+    return ""
+
+
+def _sound_card_for_hid(card: str, sound_cards: Optional[list[dict]]) -> str:
+    """Volle Soundkarten-Kennung zu einer HID-Karte (``HidDevice.card``).
+
+    ``HidDevice.card`` ist unter Linux die ALSA-Kartenkennung (z. B.
+    ``"Device"``), unter Windows die Direwolf-Kennung ``"<ein> <aus>"``.  Die
+    Soundkarten-Liste liefert die volle Kennung (``plughw:CARD=Device,DEV=0``
+    bzw. ``"<ein> <aus>"``); ohne Treffer bleibt die kurze Kennung.
+    """
+    card = (card or "").strip()
+    if not card:
+        return ""
+    low = card.lower()
+    for s in sound_cards or []:
+        sid = (s.get("id") or "").strip()
+        if not sid:
+            continue
+        sid_low = sid.lower()
+        if sid_low == low or f"card={low}," in sid_low or sid_low.endswith(f"card={low}"):
+            return sid
+        if (s.get("label") or "").strip().lower().startswith(f"{low}:"):
+            return sid
+        if (s.get("name") or "").strip().lower() == low:
+            return sid
+    return card
+
+
 def _valid_audio(val: str, detected: Optional[dict[str, Any]]) -> bool:
     if not val:
         return True
@@ -703,7 +860,17 @@ def validate(wanted: dict[str, Any], detected: Optional[dict[str, Any]] = None) 
     cat = wanted.get("cat")
     if isinstance(cat, dict):
         model = _clean_text(cat.get("model", ""))
-        if model and (not model.isdigit() or _has_forbidden(model)):
+        if model == "digirig-lite":
+            # KEIN CAT: keine Modellnummer, Baudrate, CI-V oder serieller Port
+            # noetig.  Fehlt aber ein CM108-HID-Geraet (und ist auch keins
+            # angegeben), laesst sich die PTT nicht einrichten -> normaler
+            # Pflichtfeld-Fehler wie bei jedem anderen fehlenden Pflichtfeld.
+            ptt_w = wanted.get("ptt")
+            hid = (_clean_text((ptt_w or {}).get("hid_device", ""))
+                   if isinstance(ptt_w, dict) else "")
+            if not hid and not (detected or {}).get("cm108_interfaces"):
+                errors.append("No CM108 USB interface found.")
+        elif model and (not model.isdigit() or _has_forbidden(model)):
             errors.append("Invalid CAT radio model.")
         serial_port = _clean_text(cat.get("serial_port", ""))
         if not _valid_serial(serial_port, detected):
@@ -740,7 +907,7 @@ def validate(wanted: dict[str, Any], detected: Optional[dict[str, Any]] = None) 
         ptt = wanted.get(ptt_key)
         if isinstance(ptt, dict):
             method = _clean_text(ptt.get("method", ""))
-            if method and method not in ("cat", "serial", "vox"):
+            if method and method not in ("cat", "serial", "vox", "cm108"):
                 errors.append("Invalid PTT method.")
             if method == "serial":
                 p_ser = _clean_text(ptt.get("serial_port", ""))
@@ -749,6 +916,13 @@ def validate(wanted: dict[str, Any], detected: Optional[dict[str, Any]] = None) 
                     errors.append("Invalid PTT serial port.")
                 if p_line not in ("RTS", "DTR"):
                     errors.append("PTT line must be RTS or DTR.")
+            elif method == "cm108":
+                hid = _clean_text(ptt.get("hid_device", ""))
+                if not hid or not _valid_hid(hid, detected):
+                    errors.append("Invalid CM108 PTT device.")
+                gpio = _clean_text(ptt.get("gpio", "3"))
+                if not gpio.isdigit() or not (1 <= int(gpio) <= 8):
+                    errors.append("CM108 PTT GPIO must be 1-8.")
 
     # MeshCom
     mesh = wanted.get("meshcom")
@@ -848,6 +1022,7 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
             }
     ini_edits: list[tuple[str, str, str]] = []
     dw_edits: dict[str, str] = {}
+    dw_ptt_comment = ""
     mc_edits: dict[tuple[str, str], str] = {}
     changes: list[dict[str, str]] = []
     hints: list[str] = []
@@ -1072,6 +1247,46 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
     ptt_hf_req = wanted.get("ptt_hf") if isinstance(wanted.get("ptt_hf"), dict) else None
 
     if new_install == "radio":
+        # Digirig Lite: KEIN CAT; CM108-PTT und die zum HID passende
+        # Soundkarte werden automatisch ergaenzt, wenn sie fehlen.
+        cm108_list = det.get("cm108_interfaces") or []
+        first_cm108 = cm108_list[0] if cm108_list else None
+        digirig = (cat_req is not None
+                   and _clean_text(cat_req.get("model", "")) == "digirig-lite")
+
+        if digirig:
+            def _digirig_hid() -> str:
+                hid = _clean_text((ptt_req or {}).get("hid_device", ""))
+                return hid or (first_cm108["hid"] if first_cm108 else "")
+
+            def _digirig_card(hid: str) -> str:
+                for it in cm108_list:
+                    if it["hid"] == hid:
+                        return it["card"]
+                return first_cm108["card"] if first_cm108 else ""
+
+            hid_use = _digirig_hid()
+            card_use = _sound_card_for_hid(_digirig_card(hid_use),
+                                           det.get("sound_cards"))
+            if ptt_req is None:
+                ptt_req = {}
+            if not _clean_text(ptt_req.get("method", "")):
+                ptt_req = {**ptt_req, "method": "cm108"}
+            if _clean_text(ptt_req.get("method", "")) == "cm108":
+                if not _clean_text(ptt_req.get("hid_device", "")) and hid_use:
+                    ptt_req = {**ptt_req, "hid_device": hid_use}
+                if not _clean_text(ptt_req.get("gpio", "")):
+                    ptt_req = {**ptt_req, "gpio": "3"}
+            if audio_req is None:
+                audio_req = {}
+            if card_use:
+                if (new_rmode in ("vhf", "both", "auto")
+                        and not _clean_text(audio_req.get("vhf_device", ""))):
+                    audio_req = {**audio_req, "vhf_device": card_use}
+                if (new_rmode in ("hf", "both", "auto")
+                        and not _clean_text(audio_req.get("hf_device", ""))):
+                    audio_req = {**audio_req, "hf_device": card_use}
+
         # CAT
         if cat_req is not None:
             new_model = _clean_text(cat_req.get("model", cur["cat"]["model"]))
@@ -1087,7 +1302,7 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
                 or new_rig != cur["cat"]["rig_addr"]
                 or new_civ != cur["cat"]["civ"]
             )
-            if cat_changed:
+            if cat_changed and not digirig:
                 restart_required = True
                 if os.name == "nt":
                     # Windows: civ-String fuer VHF/auto oder direkt uebergeben
@@ -1120,7 +1335,8 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
                                 f"Restart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\nEOF\n"
                                 "sudo systemctl daemon-reload && sudo systemctl enable --now rigctld-gnos.service"
                             )
-                    if new_rmode in ("vhf", "both", "auto"):
+                    # Ohne CAT (z. B. CM108-PTT) kein rig-Eintrag erzwingen
+                    if new_rmode in ("vhf", "both", "auto") and (new_model or new_ser or new_rig):
                         target_port = "trx" if new_rmode == "auto" else "vhf"
                         add_ini(f"port:{target_port}", "rig", effective_rig)
 
@@ -1155,12 +1371,39 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
                 })
 
         # PTT
-        def _set_direwolf_ptt(new_pm: str, new_ps: str, new_pl: str, old_method: str) -> None:
-            if new_pm == "cat":
+        def _ptt_req_fields(req: Optional[dict], base: dict) -> dict:
+            """Methode/Port/Leitung/hid/gpio aus einem PTT-Request (mit Vorgaben)."""
+            return {
+                "method": _clean_text((req or {}).get("method", base.get("method", ""))),
+                "serial_port": _clean_text((req or {}).get("serial_port", base.get("serial_port", ""))),
+                "serial_line": _clean_text((req or {}).get("serial_line", base.get("serial_line", "RTS"))).upper() or "RTS",
+                "hid_device": _clean_text((req or {}).get("hid_device", base.get("hid_device", ""))),
+                "gpio": _clean_text((req or {}).get("gpio", base.get("gpio", "3"))) or "3",
+            }
+
+        def _ptt_changed(new: dict, old: dict) -> bool:
+            return (
+                new["method"] != old.get("method", "")
+                or new["serial_port"] != old.get("serial_port", "")
+                or new["serial_line"] != old.get("serial_line", "RTS")
+                or new["hid_device"] != old.get("hid_device", "")
+                or new["gpio"] != old.get("gpio", "3")
+            )
+
+        def _set_direwolf_ptt(new: dict, old_method: str) -> None:
+            nonlocal dw_ptt_comment
+            dw_ptt_comment = ""
+            if new["method"] == "cat":
                 rig_use = _clean_text((cat_req or {}).get("rig_addr", cur["cat"]["rig_addr"])) or "127.0.0.1:4532"
                 ptt_val = f"RIG 2 {rig_use}"
-            elif new_pm == "serial":
-                ptt_val = f"{new_ps} {new_pl}"
+            elif new["method"] == "serial":
+                ptt_val = f"{new['serial_port']} {new['serial_line']}"
+            elif new["method"] == "cm108":
+                ptt_val = f"CM108 {new['gpio']} {new['hid_device']}"
+                if os.name != "nt":
+                    usb_path = _hid_usb_path(new["hid_device"], det)
+                    if usb_path:
+                        dw_ptt_comment = f"# GNOS-CM108 usb={usb_path}"
             else:
                 ptt_val = ""
             dw_edits["PTT"] = ptt_val
@@ -1173,24 +1416,37 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
                 "label": "Direwolf PTT",
             })
 
-        def _set_mercury_ptt(new_pm: str, new_ps: str, new_pl: str, old_method: str) -> None:
-            if new_pm == "cat":
+        def _set_mercury_ptt(new: dict, old_method: str) -> None:
+            mc_edits[("ptt", "cm108_gpio")] = None
+            mc_edits[("ptt", "line")] = None
+            mc_edits[("ptt", "hamlib_model")] = None
+            mc_edits[("ptt", "hamlib_serial_speed")] = None
+            if new["method"] == "cat":
                 rig_use = _clean_text((cat_req or {}).get("rig_addr", cur["cat"]["rig_addr"])) or "127.0.0.1:4532"
                 mc_edits[("ptt", "method")] = "hamlib"
                 mc_edits[("ptt", "hamlib_model")] = "2"
                 mc_edits[("ptt", "device")] = rig_use
-            elif new_pm == "serial":
+            elif new["method"] == "serial":
                 mc_edits[("ptt", "method")] = "serial"
-                mc_edits[("ptt", "device")] = new_ps
-                mc_edits[("ptt", "line")] = new_pl
+                mc_edits[("ptt", "device")] = new["serial_port"]
+                mc_edits[("ptt", "line")] = new["serial_line"]
+            elif new["method"] == "cm108":
+                mc_edits[("ptt", "method")] = "cm108"
+                mc_edits[("ptt", "cm108_gpio")] = new["gpio"]
+                if os.name == "nt":
+                    # Mercury findet den HID-Knoten unter Windows selbst.
+                    mc_edits[("ptt", "device")] = None
+                else:
+                    mc_edits[("ptt", "device")] = new["hid_device"]
             else:
                 mc_edits[("ptt", "method")] = "none"
+                mc_edits[("ptt", "device")] = None
             changes.append({
                 "file": "mercury-gnos.ini",
                 "section": "ptt",
                 "key": "method",
                 "old": old_method,
-                "new": new_pm,
+                "new": new["method"],
                 "label": "Mercury PTT",
             })
 
@@ -1199,45 +1455,26 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
             # tatsaechlichen Inhalt verglichen (nicht gegen Mercury-Rueckfall).
             if ptt_req is not None:
                 dw_actual, _ = _ptt_from_direwolf(_parse_direwolf_conf(dw_path)["ptt"])
-                new_pm = _clean_text(ptt_req.get("method", dw_actual["method"]))
-                new_ps = _clean_text(ptt_req.get("serial_port", dw_actual["serial_port"]))
-                new_pl = _clean_text(ptt_req.get("serial_line", dw_actual["serial_line"])).upper() or "RTS"
-                if (
-                    new_pm != dw_actual["method"]
-                    or new_ps != dw_actual["serial_port"]
-                    or new_pl != dw_actual["serial_line"]
-                ):
+                new = _ptt_req_fields(ptt_req, dw_actual)
+                if _ptt_changed(new, dw_actual):
                     restart_required = True
-                    _set_direwolf_ptt(new_pm, new_ps, new_pl, dw_actual["method"])
+                    _set_direwolf_ptt(new, dw_actual["method"])
             # 'ptt_hf' steuert bei 'both' ausschliesslich mercury-gnos.ini;
             # fehlt es im Request, bleibt die Mercury-PTT unveraendert.
             if ptt_hf_req is not None:
                 cur_hf = cur["ptt_hf"]
-                new_pm_hf = _clean_text(ptt_hf_req.get("method", cur_hf["method"]))
-                new_ps_hf = _clean_text(ptt_hf_req.get("serial_port", cur_hf["serial_port"]))
-                new_pl_hf = _clean_text(ptt_hf_req.get("serial_line", cur_hf["serial_line"])).upper() or "RTS"
-                if (
-                    new_pm_hf != cur_hf["method"]
-                    or new_ps_hf != cur_hf["serial_port"]
-                    or new_pl_hf != cur_hf["serial_line"]
-                ):
+                new_hf = _ptt_req_fields(ptt_hf_req, cur_hf)
+                if _ptt_changed(new_hf, cur_hf):
                     restart_required = True
-                    _set_mercury_ptt(new_pm_hf, new_ps_hf, new_pl_hf, cur_hf["method"])
+                    _set_mercury_ptt(new_hf, cur_hf["method"])
         elif ptt_req is not None:
-            new_pm = _clean_text(ptt_req.get("method", cur["ptt"]["method"]))
-            new_ps = _clean_text(ptt_req.get("serial_port", cur["ptt"]["serial_port"]))
-            new_pl = _clean_text(ptt_req.get("serial_line", cur["ptt"]["serial_line"])).upper() or "RTS"
-            ptt_changed = (
-                new_pm != cur["ptt"]["method"]
-                or new_ps != cur["ptt"]["serial_port"]
-                or new_pl != cur["ptt"]["serial_line"]
-            )
-            if ptt_changed:
+            new = _ptt_req_fields(ptt_req, cur["ptt"])
+            if _ptt_changed(new, cur["ptt"]):
                 restart_required = True
                 if new_rmode in ("vhf", "auto"):
-                    _set_direwolf_ptt(new_pm, new_ps, new_pl, cur["ptt"]["method"])
+                    _set_direwolf_ptt(new, cur["ptt"]["method"])
                 if new_rmode in ("hf", "auto"):
-                    _set_mercury_ptt(new_pm, new_ps, new_pl, cur["ptt"]["method"])
+                    _set_mercury_ptt(new, cur["ptt"]["method"])
 
         # neuer VHF-/Both-/Auto-Port ohne CAT-Eintrag: bekannte Angaben uebernehmen
         if (install_changed or rmode_changed) and new_rmode in ("vhf", "both", "auto"):
@@ -1262,6 +1499,14 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
             elif method == "serial" and (ptt_req or {}).get("serial_port"):
                 dw_edits.setdefault("PTT", f"{_clean_text(ptt_req['serial_port'])} "
                                     f"{_clean_text(ptt_req.get('serial_line', 'RTS')).upper()}")
+            elif method == "cm108" and (ptt_req or {}).get("hid_device"):
+                gpio = _clean_text((ptt_req or {}).get("gpio", "3")) or "3"
+                hid = _clean_text((ptt_req or {}).get("hid_device", ""))
+                dw_edits.setdefault("PTT", f"CM108 {gpio} {hid}")
+                if os.name != "nt":
+                    usb_path = _hid_usb_path(hid, det)
+                    if usb_path:
+                        dw_ptt_comment = f"# GNOS-CM108 usb={usb_path}"
 
     # 5. MeshCom
     mesh_req = wanted.get("meshcom")
@@ -1333,6 +1578,7 @@ def plan(cfg: Config, wanted: dict[str, Any], detected: Optional[dict[str, Any]]
         "restart_required": restart_required and bool(changes),
         "ini_edits": ini_edits,
         "direwolf_edits": dw_edits,
+        "direwolf_ptt_comment": dw_ptt_comment,
         "mercury_edits": mc_edits,
         "paths": cur["paths"],
         "state_ctx": {
@@ -1374,14 +1620,24 @@ def _atomic_write(path: Path, text: str) -> None:
             pass
 
 
-def _write_direwolf_targeted(path: Path, edits: dict[str, str], ctx: dict[str, str]) -> None:
+def _is_cm108_comment(stripped: str) -> bool:
+    return bool(re.match(r"^#\s*GNOS-CM108\b", stripped))
+
+
+def _write_direwolf_targeted(path: Path, edits: dict[str, str], ctx: dict[str, str],
+                             ptt_comment: str = "") -> None:
     """Ersetzt gezielt ADEVICE/MYCALL/MODEM/PTT oder legt Datei aus Vorlage an."""
+    ptt_in_edits = "PTT" in edits
     if path.is_file():
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         remaining = dict(edits)
         out_lines: list[str] = []
         for line in lines:
             stripped = line.strip()
+            # Veraltete GNOS-CM108-Kommentarzeile entfernen, wenn die PTT-Zeile
+            # neu geschrieben wird (sonst bleibt sie erhalten).
+            if ptt_in_edits and _is_cm108_comment(stripped):
+                continue
             matched_key = None
             for key in list(remaining.keys()):
                 if re.match(rf"^{re.escape(key)}\b", stripped, re.IGNORECASE):
@@ -1389,6 +1645,8 @@ def _write_direwolf_targeted(path: Path, edits: dict[str, str], ctx: dict[str, s
                     break
             if matched_key is not None:
                 val = remaining.pop(matched_key)
+                if matched_key == "PTT" and ptt_comment:
+                    out_lines.append(ptt_comment)
                 if matched_key == "PTT" and not val:
                     out_lines.append("# VOX: no PTT line")
                 else:
@@ -1396,6 +1654,8 @@ def _write_direwolf_targeted(path: Path, edits: dict[str, str], ctx: dict[str, s
             else:
                 out_lines.append(line)
         for key, val in remaining.items():
+            if key == "PTT" and ptt_comment:
+                out_lines.append(ptt_comment)
             if key == "PTT" and not val:
                 out_lines.append("# VOX: no PTT line")
             else:
@@ -1408,7 +1668,12 @@ def _write_direwolf_targeted(path: Path, edits: dict[str, str], ctx: dict[str, s
     mycall = edits.get("MYCALL", ctx.get("full_call", "DL1ABC"))
     modem = edits.get("MODEM", ctx.get("ax25_baud", "2400"))
     ptt_val = edits.get("PTT", "")
-    ptt_line = f"PTT {ptt_val}" if ptt_val else "# VOX: no PTT line"
+    if ptt_val:
+        head = [ptt_comment] if ptt_comment else []
+        head.append(f"PTT {ptt_val}")
+        ptt_line = "\n".join(head)
+    else:
+        ptt_line = "# VOX: no PTT line"
     txtail = "50" if (os.name != "nt" and _is_vm_linux()) else "10"
     template = "\n".join([
         "# created by gnos-ng web setup",
@@ -1432,13 +1697,17 @@ def _write_direwolf_targeted(path: Path, edits: dict[str, str], ctx: dict[str, s
 
 
 def _write_mercury_targeted(path: Path, edits: dict[tuple[str, str], str]) -> None:
-    # Mercury akzeptiert die Sende-Leitung nur klein (rts/dtr/both)
-    edits = {k: (str(v).lower() if k == ("ptt", "line") else v)
+    # Mercury akzeptiert die Sende-Leitung nur klein (rts/dtr/both);
+    # ``None`` entfernt einen Schluessel vollstaendig.
+    edits = {k: (str(v).lower() if k == ("ptt", "line") and v is not None else v)
              for k, v in edits.items()}
     if path.is_file():
         mcfg = Config(path)
         for (sec, key), val in edits.items():
-            mcfg.set(sec, key, val)
+            if val is None:
+                mcfg.remove_option(sec, key)
+            else:
+                mcfg.set(sec, key, val)
         mcfg.save()
         if os.name != "nt":
             try:
@@ -1458,6 +1727,10 @@ def _write_mercury_targeted(path: Path, edits: dict[tuple[str, str], str]) -> No
     elif ptt_method == "serial":
         ptt_lines.append(f"device = {edits.get(('ptt', 'device'), 'COM1')}")
         ptt_lines.append(f"line = {str(edits.get(('ptt', 'line'), 'RTS')).lower()}")
+    elif ptt_method == "cm108":
+        if os.name != "nt":
+            ptt_lines.append(f"device = {edits.get(('ptt', 'device'), '')}")
+        ptt_lines.append(f"cm108_gpio = {edits.get(('ptt', 'cm108_gpio'), '3')}")
 
     template = "\n".join([
         "; created by gnos-ng web setup",
@@ -1513,7 +1786,8 @@ def apply(cfg: Config, plan_result: dict[str, Any]) -> dict[str, Any]:
         bak = _backup_file(dw_path)
         if bak:
             backups.append(str(bak))
-        _write_direwolf_targeted(dw_path, dw_edits, plan_result.get("state_ctx") or {})
+        _write_direwolf_targeted(dw_path, dw_edits, plan_result.get("state_ctx") or {},
+                                 ptt_comment=plan_result.get("direwolf_ptt_comment", ""))
 
     if mc_edits:
         mc_path = Path(paths.get("mercury_ini") or resolve_mercury_path(cfg))

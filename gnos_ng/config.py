@@ -92,8 +92,9 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "beacon_text": "",
         "accept_incoming": "yes",
         # Gehoerte Broadcasts auf UKW (AX.25) einmal wiederholen
-        # (``:digipeat on|off``).  Nur eine Station im Gebiet einschalten.
-        "digipeat": "no",
+        # (``:digipeat on|off``).  Seit 0.47.29 standardmaessig an
+        # (Betreiberentscheidung 19.12.2026); Doppelte erkennt der Filter.
+        "digipeat": "yes",
         # Mehrere gleichzeitige AX.25-Verbindungen je Port (1-8).  Mercury
         # kann nur eine Sitzung und ignoriert den Wert.
         "max_links": "3",
@@ -721,6 +722,7 @@ class Config:
         self.path = Path(path).expanduser() if path else default_config_path()
         self.cp = configparser.ConfigParser(interpolation=None)
         self._dirty: set[tuple[str, str]] = set()
+        self._removed: set[tuple[str, str]] = set()
         self._load_defaults()
         self.loaded_file = False
         if self.path.is_file():
@@ -770,15 +772,24 @@ class Config:
             self.cp.set(section, key, value)
             self._dirty.add((section, key))
 
+    def remove_option(self, section: str, key: str) -> None:
+        """Einen Schluessel aus der INI entfernen (beim naechsten ``save``)."""
+        with self._lock:
+            if self.cp.has_section(section):
+                self.cp.remove_option(section, key)
+            self._removed.add((section, key))
+            self._dirty.discard((section, key))
+
     @contextmanager
     def transaction(self):
         """Mehrere Aenderungen samt Speicherung sperren und bei Fehler zuruecknehmen."""
         with self._lock:
-            before, dirty = copy.deepcopy(self.cp), self._dirty.copy()
+            before, dirty, removed = (copy.deepcopy(self.cp), self._dirty.copy(),
+                                      self._removed.copy())
             try:
                 yield self
             except Exception:
-                self.cp, self._dirty = before, dirty
+                self.cp, self._dirty, self._removed = before, dirty, removed
                 raise
 
     def resolve_key(self, name: str) -> tuple[str, str]:
@@ -845,6 +856,26 @@ class Config:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             if self.path.is_file():
                 lines = self.path.read_text(encoding="utf-8-sig").splitlines()
+                for section, key in sorted(self._removed):
+                    header = f"[{section}]"
+                    start = None
+                    end = len(lines)
+                    for i, line in enumerate(lines):
+                        if line.strip().lower() == header.lower():
+                            start = i
+                            break
+                    if start is None:
+                        continue
+                    for i in range(start + 1, len(lines)):
+                        if lines[i].lstrip().startswith("["):
+                            end = i
+                            break
+                    for i in range(start + 1, end):
+                        m = re.match(r"^(\s*)" + re.escape(key) + r"\s*[:=](.*)$",
+                                     lines[i], re.IGNORECASE)
+                        if m:
+                            lines.pop(i)
+                            break
                 for section, key in sorted(self._dirty):
                     value = self.cp.get(section, key)
                     header = f"[{section}]"
@@ -896,6 +927,7 @@ class Config:
                     pass
                 os.replace(tmp, self.path)
                 self._dirty.clear()
+                self._removed.clear()
             finally:
                 tmp.unlink(missing_ok=True)
 
