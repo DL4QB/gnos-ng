@@ -599,24 +599,114 @@ def _lock_candidates(cfg) -> list[Path]:
     return [lock_path(cfg)]
 
 
-def _pid_reused_by_other_program(pid: int, proc_root: str = "/proc") -> bool:
-    """Linux: gehoert ``pid`` sicher KEINEM Python-/gnos-Prozess?
+def _program_name_is_gnos(name: str) -> bool:
+    """Deutet ein Programmname auf Python oder gnos?  Gross-/Klein-
+    schreibung und ein ``.exe``-Suffix sind egal; leer heisst nein."""
+    prog = (name or "").strip().lower()
+    if prog.endswith(".exe"):
+        prog = prog[:-4]
+    return prog.startswith("python") or prog in ("gnos-ng", "gnos_ng")
 
-    Nur bei lesbarer Befehlszeile und eindeutig fremdem Programm True; im
-    Zweifel (kein /proc, Python-Prozess, Windows) False - dann bleibt die
-    Sperre wirksam.
+
+def _windows_pid_program_name(pid: int) -> Optional[str]:
+    """Windows: Programmname (``szExeFile``) zu ``pid``, sonst None.
+
+    Nutzt die Toolhelp-Snapshot-API statt ``OpenProcess``: der normale
+    Benutzer darf SYSTEM-Dienste wie ``SearchIndexer.exe`` nicht oeffnen,
+    ihren Eintrag in der Prozessliste aber lesen.  argtypes/restype sind
+    gesetzt (64 Bit), das Snapshot-Handle wird immer geschlossen.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    TH32CS_SNAPPROCESS = 0x00000002
+    INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_void_p),   # ULONG_PTR
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),      # MAX_PATH
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD,
+                                                  wintypes.DWORD]
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE,
+                                         ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE,
+                                        ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    snapshot = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snapshot == INVALID_HANDLE_VALUE:
+        return None
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        if not kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
+            return None
+        while True:
+            if entry.th32ProcessID == pid:
+                return entry.szExeFile
+            if not kernel32.Process32NextW(snapshot, ctypes.byref(entry)):
+                return None
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+def _windows_pid_reused_by_other_program(
+        pid: int,
+        name_of: Optional[Callable[[int], Optional[str]]] = None,
+) -> bool:
+    """Windows: gehoert ``pid`` sicher KEINEM Python-/gnos-Prozess?
+
+    ``name_of`` liefert den Programmnamen und ist fuer Tests injizierbar.
+    Name nicht ermittelbar, leer oder Ausnahme -> False (Sperre bleibt
+    wirksam).
+    """
+    name_of = name_of or _windows_pid_program_name
+    try:
+        name = name_of(pid)
+    except Exception:
+        return False
+    if name is None:
+        return False
+    name = str(name).strip()
+    if not name:
+        return False
+    return not _program_name_is_gnos(name)
+
+
+def _pid_reused_by_other_program(
+        pid: int,
+        proc_root: str = "/proc",
+        name_of: Optional[Callable[[int], Optional[str]]] = None,
+) -> bool:
+    """Gehoert ``pid`` sicher KEINEM Python-/gnos-Prozess?
+
+    Linux prueft die Befehlszeile ueber ``/proc``, Windows den Programmnamen
+    ueber die Toolhelp-Snapshot-API.  Nur bei eindeutig fremdem Programm
+    True; im Zweifel (kein /proc, Python-Prozess, Name unbekannt) False -
+    dann bleibt die Sperre wirksam.
     """
     if os.name == "nt":
-        return False
+        return _windows_pid_reused_by_other_program(pid, name_of=name_of)
     args = _read_args(proc_root, str(pid))
     if not args:
         return False
-    prog = os.path.basename(args[0]).lower()
-    if prog.endswith(".exe"):
-        prog = prog[:-4]
-    if prog.startswith("python") or prog in ("gnos-ng", "gnos_ng"):
-        return False
-    return True
+    return not _program_name_is_gnos(os.path.basename(args[0]))
 
 
 def _check_lock_file(cfg, alive: Optional[Callable[[int], bool]] = None) -> None:

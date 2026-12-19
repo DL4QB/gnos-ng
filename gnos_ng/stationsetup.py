@@ -306,7 +306,8 @@ def _detect_windows_hid() -> list[dict[str, Any]]:
     return out
 
 
-def _detect_windows_sound() -> list[dict[str, str]]:
+def _windows_wave_names() -> tuple[list[str], list[str]]:
+    """Liest die Windows-waveIn- und waveOut-Geraetenamen getrennt aus."""
     try:
         import ctypes
         from ctypes import wintypes
@@ -337,11 +338,17 @@ def _detect_windows_sound() -> list[dict[str, str]]:
                 found.append((str(caps.szPname).strip() if ok else "") or f"Audio {i}")
             return found
 
-        return pair_windows_sound(
+        return (
             names(winmm.waveInGetNumDevs, winmm.waveInGetDevCapsW, WAVEINCAPSW),
-            names(winmm.waveOutGetNumDevs, winmm.waveOutGetDevCapsW, WAVEOUTCAPSW))
+            names(winmm.waveOutGetNumDevs, winmm.waveOutGetDevCapsW, WAVEOUTCAPSW),
+        )
     except Exception:
-        return []
+        return [], []
+
+
+def _detect_windows_sound() -> list[dict[str, str]]:
+    inputs, outputs = _windows_wave_names()
+    return pair_windows_sound(inputs, outputs) if inputs else []
 
 
 def find_program(name: str) -> str:

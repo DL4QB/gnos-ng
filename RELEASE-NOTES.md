@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.33 – 19.12.2026
+
+- Windows: nach einem Rechner-Neustart startet GNOS wieder (vorher konnte eine liegengebliebene Sperrdatei den Start verhindern)
+- Windows mit Digirig: ist er nicht angesteckt, startet das Modem nicht auf einer anderen Soundkarte, sondern wartet auf ihn
+- Windows mit Digirig Lite: hat Windows die Soundkarten neu nummeriert, stellt GNOS die Auswahl beim Start richtig
+
 ## 0.47.32 – 19.12.2026
 
 - Das Installationspaket enthaelt keine Entwicklerunterlagen und Tests mehr; am Programm aendert sich nichts

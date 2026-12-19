@@ -1523,6 +1523,13 @@ class RadioPort:
             return
         if self.app._port_open(host, port):
             return
+        if sys.platform.startswith("win") and label == "Direwolf":
+            from .winsound_guard import check_direwolf_sound
+            start, message = check_direwolf_sound(command)
+            if message:
+                self.app.system(f"{p.name}: {message}", "warn")
+            if not start:
+                return
         logfile = self.app.cfg.log_path.parent / f"{p.name}-modem-autostart.log"
         try:
             logfile.parent.mkdir(parents=True, exist_ok=True)
