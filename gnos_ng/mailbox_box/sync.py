@@ -47,8 +47,11 @@ DEFAULT_SYNC_INI = """\
 # Abonnierte Mailbox-Rubriken fuer den automatischen Abgleich (bbs_sync.ini).
 # Nur Rubriken, die auf dem Server (z. B. DL4QB-10) existieren, werden in
 # beide Richtungen synchronisiert.  Komma- oder zeilenweise angeben.
+# Anfangs ist nichts abonniert: der erste Abgleich holt nur die Liste der
+# Server-Rubriken; was hier (oder in der Weboberflaeche) abonniert wird,
+# gleicht GNOS danach ab.
 [bbs_sync]
-rubrics = Technik
+rubrics =
 """
 
 

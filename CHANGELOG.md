@@ -5,6 +5,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.30 – 19.12.2026 (BBS-Abgleich ohne vorabonnierte Rubrik)
+
+- Neue Stationen abonnieren beim ersten BBS-Abgleich keine Rubrik mehr (`bbs_sync.ini`: `rubrics =` leer, vorher `Technik`); der erste Abgleich holt nur die Liste der Server-Rubriken, abonnierte Rubriken werden danach abgeglichen. Bestehende `bbs_sync.ini` bleiben unveraendert.
+
 ## 0.47.29 – 19.12.2026 (Sendepegel-Test, Digirig im Setup, Mail erst Funk, MeshCom max. 6 Zeilen; enthaelt die nie veroeffentlichten 0.47.27 und 0.47.28)
 
 - Sendepegel-Test bei "Audio-Pegel": Knopf "Test-Ton senden" tastet die PTT und sendet bis zu 15 s einen 1-kHz-Ton ueber die gewaehlte Soundkarte (Stopp-Knopf, harte 15-s-Grenze, PTT wird immer freigegeben; Routen `/api/audio/txtest*`, Modul `txtest.py`); Empfangspegel-Anzeige wertet nur die letzten 10 Pegel und nach einem Reglerwechsel nur neue Zeilen aus (alte Uebersteuerung blieb sonst als "clip" stehen).
@@ -20,10 +24,3 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 - Fehler behoben (Windows): PowerShell-Ausgabe wird als UTF-8 gelesen; auf deutschem Windows fand die Weboberflaeche das CM108-Geraet nicht.
 - Neue Routen `/api/audio`, `/api/audio/volume`, `/api/audio/agc`; Module `audiolevel.py`, `audiomixer_win.py`, `web/audio.py`.
 
-## 0.47.26 – 18.12.2026 (Mesh-Routing: seltenere HELLO, schnelleres Umschwenken; enthaelt die nie veroeffentlichte 0.47.25)
-
-- Adaptiver HELLO-Takt: bei Ruhe waechst der Abstand von 200 s bis 900 s (UKW) bzw. 3600 s (HAMNET), bei vielen UKW-Nachbarn waechst der Mindestabstand mit; jedes HELLO kuendigt seinen Takt an (Flags `v`/`w`). Mit einem aelteren Nachbarn bleibt es bei 200 s. Neue Schluessel `hello_adaptive`, `hello_max_ukw`, `hello_max_hamnet`, `hello_density`, `fast_hello`.
-- Neuer Nachbar: Schnell-HELLO nach 5-30 s; Fenster-HELLO bei langen Nachbarlisten laesst die Gegenseite nicht mehr flackern.
-- Schnelleres Umschwenken (`fast_failover`): Faellt der erste Hop aus und gibt es einen gehoerten zweiten Weg, endet die Funkrunde nach dem ersten Fehlversuch; ohne Restroute startet sofort eine Ersatzsuche (ohne Backoff, ohne Ringstufe 1).
-- MeshCom-Mail-Auftraege `m:` an fremde Rufzeichen und `mi:` nimmt nur noch die Zentrale an; normale Stationen antworten "mail service not available here".
-- Fehler behoben: kaputte Zeilen in `[mesh_route]` in `setup.sh`, Windows-Setup und Beispiel-INIs (seit 0.47.8; neue `gnos.ini` ließ sich nicht laden); `reply_pattern` und `mailgw.ini.example` nennen nur noch `example.org`.

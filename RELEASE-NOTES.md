@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.30 – 19.12.2026
+
+- Der erste BBS-Abgleich einer neuen Station holt keine Gruppe mehr mit (vorher Technik); erst kommt nur die Liste der Gruppen, danach die abonnierten
+
 ## 0.47.29 – 19.12.2026
 
 - Neu bei "Meine Funkgeraete": Mit "Test-Ton senden" laesst sich der Sendepegel pruefen (bis 15 Sekunden 1-kHz-Ton, danach wird die PTT immer freigegeben)
