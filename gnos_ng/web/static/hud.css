@@ -1,0 +1,342 @@
+/* gnos-ng Weboberflaeche, Variante "Lagezentrum (HUD)".
+   Wirkt nur mit data-ui="hud" (Wahl je Browser, theme.js); die klassische
+   Oberflaeche bleibt unveraendert.  Schriften liegen bei (SIL OFL 1.1,
+   Lizenzen in fonts/OFL-*.txt), keine externen Quellen. */
+
+@font-face { font-family: "Orbitron"; font-weight: 500; font-display: swap; src: url("fonts/orbitron-latin-500.woff2") format("woff2"); }
+@font-face { font-family: "Orbitron"; font-weight: 700; font-display: swap; src: url("fonts/orbitron-latin-700.woff2") format("woff2"); }
+@font-face { font-family: "Orbitron"; font-weight: 900; font-display: swap; src: url("fonts/orbitron-latin-900.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 400; font-display: swap; src: url("fonts/rajdhani-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 500; font-display: swap; src: url("fonts/rajdhani-latin-500.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 600; font-display: swap; src: url("fonts/rajdhani-latin-600.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: url("fonts/rajdhani-latin-700.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("fonts/jetbrains-mono-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("fonts/jetbrains-mono-latin-700.woff2") format("woff2"); }
+
+[data-ui="hud"] {
+  --nav-bg: #050B12;
+  --nav-active: #0C2233;
+  --nav-text: #B8E6F5;
+  --nav-head: #5E8CA3;
+  --bg: #03080D;
+  --card: #07121B;
+  --border: #12405A;
+  --text: #DDF4FF;
+  --muted: #86AFC4;
+  --accent: #2BE3FF;
+  --accent-text: #021015;
+  --accent-soft: #0A2635;
+  --ok: #3DFFA0;      --ok-bg: #062419;
+  --warn: #FFC94A;    --warn-bg: #261C05;
+  --err: #FF5C7A;     --err-bg: #2A0812;
+  --neutral: #A9C4D3; --neutral-bg: #0D1C27;
+  --input-bg: #040C13;
+  --focus: #2BE3FF;
+  --shadow: 0 0 0 1px rgba(43, 227, 255, 0.08), 0 0 18px rgba(43, 227, 255, 0.06);
+  --radius-card: 4px;
+  --radius: 3px;
+  --font: "Rajdhani", system-ui, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --display: "Orbitron", "Rajdhani", system-ui, sans-serif;
+  /* Wege: gleiche Farbe in Ringen, Balken, Legende */
+  --way-hf: #FFB547;
+  --way-vhf: #2BE3FF;
+  --way-mesh: #D27CFF;
+  --way-mail: #3DFFA0;
+  --glow: 0 0 6px currentColor;
+  --mon-bg: #02070B;
+  color-scheme: dark;
+}
+
+[data-ui="hud"] body {
+  font-size: 16px;
+  letter-spacing: 0.01em;
+  background:
+    linear-gradient(rgba(43, 227, 255, 0.035) 1px, transparent 1px) 0 0 / 100% 28px,
+    linear-gradient(90deg, rgba(43, 227, 255, 0.035) 1px, transparent 1px) 0 0 / 28px 100%,
+    radial-gradient(ellipse at top, #071A26 0%, var(--bg) 60%);
+  background-attachment: fixed;
+}
+[data-ui="hud"] h1, [data-ui="hud"] h2, [data-ui="hud"] .brand {
+  font-family: var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+[data-ui="hud"] h1 { font-size: 19px; color: var(--accent); text-shadow: 0 0 10px rgba(43, 227, 255, 0.45); }
+[data-ui="hud"] h2 { font-size: 13px; color: var(--accent); }
+[data-ui="hud"] #page-sub {
+  color: #FFFFFF;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-shadow: 0 0 6px rgba(43, 227, 255, 0.35);
+}
+[data-ui="hud"] .brand-by {
+  text-transform: none;
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  opacity: 0.8;
+  text-shadow: 0 0 6px rgba(43, 227, 255, 0.5);
+}
+[data-ui="hud"] .card {
+  position: relative;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(43, 227, 255, 0.05), transparent 40%), var(--card);
+  box-shadow: var(--shadow);
+}
+/* Eckwinkel wie auf einem Anzeigegeraet */
+[data-ui="hud"] .card::before, [data-ui="hud"] .card::after {
+  content: ""; position: absolute; width: 12px; height: 12px; pointer-events: none;
+  border-color: var(--accent); border-style: solid; opacity: 0.8;
+}
+[data-ui="hud"] .card::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+[data-ui="hud"] .card::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+[data-ui="hud"] .btn-primary { box-shadow: 0 0 12px rgba(43, 227, 255, 0.35); }
+[data-ui="hud"] .stat-value { font-family: var(--display); color: var(--accent); }
+[data-ui="hud"] .theme-switch { display: none; }   /* HUD ist immer dunkel */
+[data-ui="hud"] .nav { border-right: 1px solid var(--border); }
+
+/* -- Wahl der Oberflaeche ------------------------------------------------ */
+.ui-dialog { max-width: 720px; }
+.ui-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+.ui-choice {
+  display: flex; flex-direction: column; gap: 8px; text-align: left; cursor: pointer;
+  padding: 16px; border: 2px solid var(--border); border-radius: var(--radius-card);
+  background: var(--card); color: var(--text); font: inherit;
+}
+.ui-choice:hover, .ui-choice[aria-pressed="true"] { border-color: var(--accent); }
+.ui-choice strong { font-size: 17px; }
+.ui-preview { height: 90px; border-radius: 6px; border: 1px solid var(--border); }
+.ui-preview-classic { background: linear-gradient(90deg, #0F1B2A 0 22%, #F4F6F8 22%); }
+.ui-preview-hud {
+  background:
+    radial-gradient(circle at 40% 50%, transparent 18px, #2BE3FF 19px 22px, transparent 23px),
+    radial-gradient(circle at 70% 50%, transparent 18px, #D27CFF 19px 22px, transparent 23px),
+    linear-gradient(90deg, #050B12 0 22%, #03080D 22%);
+}
+.ui-toggle { margin-bottom: 0; }
+@media (max-width: 640px) { .ui-choices { grid-template-columns: 1fr; } }
+
+/* -- Lagezentrum ------------------------------------------------------- */
+.hud { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.hud > *, .hud-top > *, .hud-kpis > * { min-width: 0; }
+.hud-top { display: grid; grid-template-columns: minmax(230px, 1fr) 2.2fr; gap: 12px; }
+.hud-alarm { display: flex; gap: 12px; align-items: flex-start; }
+.hud-lamp {
+  flex: none; width: 48px; height: 48px; border-radius: 50%;
+  border: 3px solid currentColor; box-shadow: 0 0 18px currentColor, inset 0 0 14px currentColor;
+  display: grid; place-items: center; font-family: var(--display, var(--font)); font-weight: 900; font-size: 12px;
+}
+.hud-lamp-green { color: var(--ok); }
+.hud-lamp-yellow { color: var(--warn); }
+.hud-lamp-red { color: var(--err); animation: hud-pulse 1.4s ease-in-out infinite; }
+@keyframes hud-pulse { 50% { box-shadow: 0 0 6px currentColor, inset 0 0 4px currentColor; } }
+@media (prefers-reduced-motion: reduce) { .hud-lamp-red { animation: none; } }
+.hud-alarm-title { font-family: var(--display, var(--font)); font-weight: 700; font-size: 16px; margin: 0 0 4px; }
+.hud-reasons { margin: 0; padding-left: 18px; }
+.hud-reasons li { margin: 1px 0; }
+.hud-reason-red { color: var(--err); }
+.hud-reason-yellow { color: var(--warn); }
+.hud-rings { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-around; }
+.hud-ring { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 88px; }
+.hud-ring svg { width: 84px; height: 84px; }
+.hud-ring .ring-track { stroke: var(--border); }
+.hud-ring .ring-value { filter: drop-shadow(0 0 4px currentColor); transition: stroke-dasharray 0.6s; }
+.hud-ring .ring-text { fill: var(--text); font-family: var(--display, var(--font)); font-size: 20px; font-weight: 700; }
+.hud-ring .ring-label { font-family: var(--display, var(--font)); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.hud-ring-sub { color: var(--muted); font-size: 12px; text-align: center; }
+.way-hf { color: var(--way-hf, #B06A00); }
+.way-vhf { color: var(--way-vhf, #00708A); }
+.way-mesh { color: var(--way-mesh, #9C2AA0); }
+.way-mail { color: var(--way-mail, #17703F); }
+.hud-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.hud-kpi .stat-value { font-size: 22px; margin: 2px 0; }
+.hud-bars > svg { width: 100%; height: 116px; display: block; }
+.hud-bars .bar-axis { fill: var(--muted); font-size: 11px; font-family: var(--mono); }
+/* S&F-Kachel: feste Hoehe, sonst skaliert das SVG mit der Kartenbreite (Riesenschrift) */
+.hud-sf > svg { width: 100%; height: 72px; display: block; }
+.hud-sf-axis { display: flex; justify-content: space-around; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.hud-bars .bar-grid { stroke: var(--border); stroke-width: 1; }
+.hud-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.hud-legend li::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+                         vertical-align: -1px; background: currentColor; border-radius: 2px; }
+.hud-legend span { color: var(--text); }
+.hud-channels { display: flex; flex-direction: column; gap: 6px; }
+.hud-channel { display: grid; grid-template-columns: 110px 1fr 90px; gap: 10px; align-items: center; }
+.hud-strip { display: grid; grid-template-columns: repeat(30, 1fr); gap: 2px; height: 16px; }
+.hud-cell { border-radius: 2px; background: var(--neutral-bg); }
+.hud-cell-free { background: var(--ok); opacity: 0.75; }
+.hud-cell-busy { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+.hud-cell-unknown { background: var(--muted); opacity: 0.35; }
+.hud-snr { font-family: var(--mono); text-align: right; color: var(--muted); }
+.hud-foot { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+@media (max-width: 900px) {
+  .hud-top { grid-template-columns: minmax(0, 1fr); }
+  .hud-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .hud-ring { min-width: 82px; }
+  .hud-ring svg { width: 78px; height: 78px; }
+  .hud-ring-sub, .hud-legend, .hud-foot { font-size: 14px; }
+  .hud-channel { grid-template-columns: 76px minmax(0, 1fr) auto; gap: 8px; }
+}
+@media (max-width: 520px) {
+  .hud-strip { gap: 1px; }
+}
+
+/* -- Bild-Pinnwand im Lagezentrum ---------------------------------------- */
+[data-ui="hud"] .img-card { border-radius: var(--radius); background: var(--card); }
+[data-ui="hud"] .img-card-urgent {
+  border-color: var(--err);
+  box-shadow: 0 0 12px rgba(255, 92, 122, 0.45), inset 0 0 0 1px var(--err);
+}
+[data-ui="hud"] .img-badge { text-shadow: 0 0 6px currentColor; }
+[data-ui="hud"] .img-fetch { box-shadow: 0 0 10px rgba(43, 227, 255, 0.35); }
+[data-ui="hud"] .img-placeholder > .icon { color: var(--accent); text-shadow: 0 0 8px rgba(43, 227, 255, 0.4); }
+[data-ui="hud"] .img-progress { border-color: var(--border); box-shadow: var(--shadow); }
+[data-ui="hud"] .img-progress-fill { box-shadow: 0 0 8px rgba(43, 227, 255, 0.5); }
+[data-ui="hud"] .img-request { box-shadow: 0 0 10px rgba(43, 227, 255, 0.35); }
+
+/* -- Selbst-Update im Lagezentrum ---------------------------------------- */
+@keyframes hud-update-pulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(43, 227, 255, 0.35), inset 0 0 0 1px rgba(43, 227, 255, 0.4); }
+  50% { box-shadow: 0 0 16px rgba(43, 227, 255, 0.75), inset 0 0 0 1px rgba(43, 227, 255, 0.9); }
+}
+@keyframes hud-update-pulse-err {
+  0%, 100% { box-shadow: 0 0 8px rgba(255, 92, 122, 0.35), inset 0 0 0 1px rgba(255, 92, 122, 0.45); }
+  50% { box-shadow: 0 0 16px rgba(255, 92, 122, 0.8), inset 0 0 0 1px rgba(255, 92, 122, 0.95); }
+}
+[data-ui="hud"] .nav-update-new,
+[data-ui="hud"] .nav-update-new:hover,
+[data-ui="hud"] .nav-update-new[aria-current="page"] {
+  background: #0A2635; color: #DDF4FF; border: 1px solid var(--accent);
+  animation: hud-update-pulse 2.4s ease-in-out infinite;
+}
+[data-ui="hud"] .nav-update-err,
+[data-ui="hud"] .nav-update-err:hover,
+[data-ui="hud"] .nav-update-err[aria-current="page"] {
+  background: #2A0812; color: #FFDDE4; border: 1px solid var(--err);
+  animation: hud-update-pulse-err 2.4s ease-in-out infinite;
+}
+[data-ui="hud"] .nav-upd-badge { background: var(--accent); color: var(--accent-text); }
+[data-ui="hud"] .nav-upd-badge-err { background: var(--err); color: #190308; }
+[data-ui="hud"] .upd-prepared { box-shadow: 0 0 18px rgba(255, 201, 74, 0.35); }
+[data-ui="hud"] .upd-kbd { border-color: var(--accent); color: var(--accent); box-shadow: 0 2px 0 var(--accent); }
+[data-ui="hud"] .upd-result-ok { box-shadow: 0 0 16px rgba(61, 255, 160, 0.3); }
+[data-ui="hud"] .upd-result-err { box-shadow: 0 0 16px rgba(255, 92, 122, 0.35); }
+[data-ui="hud"] .upd-result-err .card-head h2 { color: var(--err); }
+[data-ui="hud"] .upd-notice-overlay,
+[data-ui="hud"] .upd-restart-overlay { background: rgba(2, 6, 12, 0.9); }
+[data-ui="hud"] .upd-notice-title { font-family: var(--display); letter-spacing: 0.03em; }
+[data-ui="hud"] .upd-notice-ok .upd-notice-card { box-shadow: 0 0 24px rgba(61, 255, 160, 0.3); }
+[data-ui="hud"] .upd-notice-fail .upd-notice-card { box-shadow: 0 0 24px rgba(255, 92, 122, 0.35); }
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="hud"] .nav-update-new,
+  [data-ui="hud"] .nav-update-err { animation: none; }
+}
+
+/* -- Rundruf-Filter im Lagezentrum --------------------------------------- */
+[data-ui="hud"] .bc-filter {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: rgba(4, 12, 19, 0.72);
+}
+[data-ui="hud"] .bc-filter-q,
+[data-ui="hud"] .bc-filter-call,
+[data-ui="hud"] .bc-filter-date input[type="date"] {
+  border-color: var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+}
+[data-ui="hud"] .bc-filter-q:focus,
+[data-ui="hud"] .bc-filter-call:focus,
+[data-ui="hud"] .bc-filter-date input[type="date"]:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 8px rgba(43, 227, 255, 0.35);
+}
+[data-ui="hud"] .bc-filter-and {
+  color: var(--muted);
+}
+[data-ui="hud"] mark.bc-hit {
+  background: rgba(43, 227, 255, 0.18);
+  color: var(--accent);
+  text-shadow: 0 0 6px rgba(43, 227, 255, 0.35);
+}
+[data-ui="hud"] .bc-filter-date span {
+  font-family: var(--display);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+[data-ui="hud"] .bc-filter-presets .btn[aria-pressed="true"] {
+  box-shadow: 0 0 10px rgba(43, 227, 255, 0.3);
+}
+[data-ui="hud"] .bc-filter [aria-invalid="true"] {
+  border-color: var(--err);
+  box-shadow: 0 0 10px rgba(255, 92, 122, 0.55), inset 0 0 0 1px var(--err);
+}
+[data-ui="hud"] .bc-filter-count {
+  font-family: var(--mono);
+  color: var(--accent);
+  text-shadow: 0 0 6px rgba(43, 227, 255, 0.3);
+}
+
+/* -- S&F-Admin: Eingegangene Nachrichten im HUD ------------------------ */
+[data-ui="hud"] .sf-rx-wrap {
+  background: rgba(4, 12, 19, 0.72);
+  border-color: var(--border);
+}
+[data-ui="hud"] .sf-rx-table thead th {
+  background: var(--card, #07131e);
+}
+[data-ui="hud"] .sf-rx-priv td {
+  background: rgba(232, 108, 255, 0.12);
+}
+[data-ui="hud"] .sf-rx-priv td:first-child {
+  border-left: 3px solid #e86cff;
+  box-shadow: inset 3px 0 10px rgba(232, 108, 255, 0.35);
+}
+[data-ui="hud"] .sf-rx-badge-priv,
+[data-ui="hud"] .sf-rx-badge-transit {
+  color: #f09cff;
+  border-color: #e86cff;
+  background: rgba(232, 108, 255, 0.16);
+  text-shadow: 0 0 8px rgba(232, 108, 255, 0.55);
+  box-shadow: 0 0 8px rgba(232, 108, 255, 0.25);
+}
+[data-ui="hud"] .sf-rx-swatch-priv,
+[data-ui="hud"] .sf-rx-swatch-transit {
+  border-color: #e86cff;
+  background: rgba(232, 108, 255, 0.26);
+  box-shadow: 0 0 6px rgba(232, 108, 255, 0.45);
+}
+/* -- Tagesbilanz (Karte Heute) im Lagezentrum ------------------------------ */
+[data-ui="hud"] .daily-card { margin-bottom: 0; }
+[data-ui="hud"] .daily-num {
+  font-family: var(--display);
+  font-size: 22px;
+  color: var(--accent);
+  text-shadow: 0 0 8px rgba(43, 227, 255, 0.35);
+}
+[data-ui="hud"] .daily-bar.has-val { opacity: 0.45; }
+[data-ui="hud"] .daily-bar.is-today {
+  opacity: 1;
+  box-shadow: 0 0 6px rgba(43, 227, 255, 0.55);
+}
+[data-ui="hud"] .img-synclog-complete {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+}
+[data-ui="hud"] .img-synclog-header {
+  color: var(--accent);
+  background: rgba(43, 227, 255, 0.14);
+  border: 1px solid rgba(43, 227, 255, 0.4);
+}
+[data-ui="hud"] .img-synclog-aborted {
+  color: #ff6b7a;
+  background: rgba(255, 107, 122, 0.16);
+  border: 1px solid rgba(255, 107, 122, 0.45);
+}

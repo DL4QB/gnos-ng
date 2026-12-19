@@ -1,0 +1,116 @@
+gnos-ng fuer Windows - portables Komplettpaket
+===============================================
+
+In diesem Paket ist alles enthalten:
+  - gnos-ng selbst
+  - Python 3.12 (mitgeliefert, keine Installation noetig)
+  - Textual-Oberflaeche (mitgeliefert)
+  - Mercury fuer Windows (mitgeliefert, Kurzwelle)
+  - Direwolf 1.8.1 (mitgeliefert, Ordner direwolf\, UKW AX.25; GPL-2.0,
+    Quellen: https://github.com/wb2osz/direwolf)
+  - Konfiguration und Daten bleiben im selben Ordner
+
+Es wird nichts in AppData oder in die Registry installiert.
+Zum Entfernen genuegt es, den Programmordner zu loeschen.
+
+
+Ausfuehrliche Anleitung mit Bildern: Ordner handbuch\ (PDF
+"gnos-handbuch-setup-windows-<Version>.pdf").
+
+1. Paket entpacken
+------------------
+Die ZIP-Datei vollstaendig entpacken, z. B. nach C:\gnos\gnos-ng.
+Nicht direkt aus der ZIP heraus starten.
+
+Wichtig, falls Windows die Dateien blockiert:
+  Rechtsklick auf die ZIP-Datei -> Eigenschaften -> "Zugelassen"
+  (bzw. "Unblock") anhaken -> Uebernehmen.
+  Erst danach entpacken.
+
+Wurde bereits entpackt und Windows blockiert:
+  Rechtsklick auf Setup.exe -> Eigenschaften -> "Zugelassen" anhaken.
+  Oder in einer normalen PowerShell:
+    Get-ChildItem -Path C:\gnos -Recurse | Unblock-File
+
+
+2. Setup starten
+----------------
+Setup.exe doppelklicken. Kein Administrator noetig.
+
+Falls SmartScreen erscheint ("Windows hat den PC geschuetzt"):
+  "Weitere Informationen" -> "Trotzdem ausfuehren".
+
+Es oeffnet sich ein Einrichtungs-Assistent (kein Konsolenfenster).
+Er prueft das System und fragt dann nach:
+  - Rufzeichen (z. B. DL4QB-1)
+  - Funkgeraet (IC-7100, IC-7300, IC-7610, IC-705 oder Hamlib-Nummer)
+  - MeshCom-Knoten und Mailserver (vorbelegt)
+  - Funk-Ports: UKW (Direwolf) ist vorbelegt
+  - Soundkarte und COM-Port
+  - PTT-Methode und PTT-Test (eine Sekunde Aussendung)
+
+Am Ende setzt er die Desktop-Verknuepfung und die Firewall-Regeln
+(Windows fragt dafuer einmal nach Administratorrechten).
+
+Update von einer aelteren Version: die neue ZIP in einen NEUEN Ordner
+entpacken, Setup.exe starten und "Einstellungen einer vorhandenen
+Installation uebernehmen (Update)" waehlen. Konfiguration, Mailbox und
+MHeard werden uebernommen, Verknuepfung und Firewall auf den neuen
+Ordner gesetzt.
+
+Fehlersuche: var\setup.log. "Setup.exe --console" startet die
+Textfassung des Setups.
+
+Am Ende werden erzeugt:
+  etc\gnos.ini        gnos-ng-Konfiguration
+  etc\mercury.ini     Mercury-Konfiguration (Kurzwelle)
+  etc\direwolf.conf   Direwolf-Konfiguration (UKW)
+  etc\windows.json    Pfade fuer den Start
+  var\                Logs, Mailbox, MHeard
+
+
+3. Starten
+----------
+gnos-ng.exe doppelklicken (oder die angelegte Desktop-Verknuepfung).
+
+Der Starter:
+  - startet Mercury, falls Port 8300 noch nicht offen ist,
+  - startet gnos-ng unsichtbar im Hintergrund (kein Terminalfenster),
+  - oeffnet die Weboberflaeche im Browser,
+  - beendet Mercury beim Verlassen wieder.
+
+Schliessen des Browserfensters beendet gnos-ng NICHT. Ein erneuter Klick
+auf das Symbol oeffnet den Browser wieder.
+
+Beim ersten Start ohne etc\gnos.ini startet gnos-ng.exe automatisch Setup.exe.
+
+
+4. Bedienung
+------------
+Die Bedienung erfolgt in der Weboberflaeche im Browser.
+Beenden: Knopf "gnos beenden" ("Quit gnos") in der Weboberflaeche.
+
+Fuer Fehlersuche / Terminal-Ansicht:
+  gnos-ng.exe --terminal
+  (oder windows\start.cmd)
+
+Weitere Hinweise: siehe README.md und die Quickstart-PDF.
+
+
+5. Entfernen
+------------
+  - Programm beenden.
+  - Den kompletten Ordner loeschen.
+  - Optional: remove.cmd ausfuehren; es entfernt die Programmdateien,
+    aber nicht das mitgelieferte Python (das gehoert zum Ordner).
+
+
+6. Hinweise
+-----------
+  - Dies ist ein Testpaket. Die EXE-Dateien sind nicht signiert.
+    Deshalb kann SmartScreen einmalig warnen.
+  - Eine Funkstation pro Rechner; Mercury darf nur einmal laufen.
+  - Die mitgelieferte Python-Version ist 3.12.10 (64 Bit).
+  - Mercury ist Version 1.9.24 (Windows x64).
+
+Viel Spass und 73

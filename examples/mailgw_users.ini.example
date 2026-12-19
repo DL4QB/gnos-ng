@@ -1,0 +1,15 @@
+; gnos Internet-Mail-Gateway: berechtigte Rufzeichen (ohne SSID)
+; Je Rufzeichen ein Abschnitt:
+;   send            = true/false  darf Internet-Mail senden (bei access = list)
+;   daily_limit     = Mails pro Tag (leer = daily_limit_per_call aus mailgw.ini)
+;   allowed_senders = freigeschaltete Absender fuer Antworten, mit Komma getrennt
+; gnos schreibt diese Datei selbst (mi allow/deny); Kommentare nur hier im Kopf.
+
+[DL4QB]
+send = true
+daily_limit = 50
+allowed_senders =
+
+[DL4YEL]
+send = true
+allowed_senders =
