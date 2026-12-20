@@ -1936,7 +1936,7 @@ forward_timeout = 900
 ; separated (a base address is completed to .../nodes.html). Default
 ; 3600 s = beacon interval of the nodes (30 min) + fetch interval.
 presence = yes
-presence_urls = https://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html
+presence_urls = https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html
 presence_interval = 1800
 presence_max_age = 3600
 ; seconds for one server-list request
@@ -3060,7 +3060,7 @@ function Add-MissingMeshKeys([string]$Text) {
             "page_lines" = "3"
             "forward_timeout" = "900"
             "presence" = "yes"
-            "presence_urls" = "https://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html"
+            "presence_urls" = "https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html"
             "presence_interval" = "1800"
             "presence_max_age" = "3600"
             "presence_timeout" = "20"

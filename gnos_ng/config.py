@@ -383,9 +383,10 @@ DEFAULTS: dict[str, dict[str, str]] = {
         # MeshCom-Serverlisten (nodes.html, Spalte LASTTIME): dritte Quelle
         # fuer Mail per MeshCom-DM an entfernte Stationen (nach HF-MHeard
         # und UDP-Strom).  Listen kommagetrennt, Alternativen einer Liste mit
-        # "|" (die erste erreichbare gilt); eine
+        # "|" (die erste erreichbare gilt, z. B. https vor http); eine
         # Basisadresse wie https://host/ wird zu https://host/nodes.html
-        # ergaenzt, ohne Schema gilt HTTPS. Nur geprueftes TLS.
+        # ergaenzt, ohne Schema wird erst https, dann http versucht.
+        # HTTPS nutzt geprueftes TLS.
         # Mail per Mesh: erst genau die adressierte SSID, sonst beliebige
         # SSID desselben Rufzeichens (die SSID ist im Mesh egal).
         "mail_any_ssid": "yes",
@@ -446,7 +447,7 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "page_lines": "3",
         "forward_timeout": "900",
         "presence": "yes",
-        "presence_urls": "https://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html",
+        "presence_urls": "https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html",
         "presence_interval": "1800",
         "presence_max_age": "3600",
         "presence_timeout": "20",

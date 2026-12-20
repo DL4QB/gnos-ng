@@ -319,6 +319,41 @@ def _step_digipeat_on(ctx):
     return "ax25 digipeat no->yes"
 
 
+def _step_presence_http_fallback(ctx):
+    """[meshcom] presence_urls: defekte 0.47.34-0.47.36-Vorgabe ohne HTTP-
+    Rueckfall wieder mit HTTP-Alternative fuer 192.68.17.26 versehen.
+    Eigene Benutzerwerte bleiben unveraendert."""
+    path = Path(ctx["config"])
+    if not path.is_file():
+        return "no config"
+    old_val = "https://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html"
+    new_val = ("https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, "
+               "https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html")
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    sec = _sections(lines).get("meshcom")
+    if not sec:
+        return "no [meshcom] section"
+    start, end, _keys = sec
+    changed = False
+    for i in range(start + 1, end):
+        m = re.match(r"^(\s*presence_urls\s*=\s*)([^;#\r\n]*)(.*)$", lines[i], re.IGNORECASE)
+        if m and m.group(2).strip() == old_val:
+            lines[i] = m.group(1) + new_val + m.group(3)
+            changed = True
+            break
+    if not changed:
+        return "nothing to change"
+    mode = path.stat().st_mode & 0o777
+    trailing = nl if raw.endswith(("\n", "\r")) else ""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes((nl.join(lines) + trailing).encode("utf-8"))
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+    return "presence_urls updated"
+
+
 STEPS = [
     ("0.42.0", "self-update support", _step_noop),
     ("0.42.6", "AX.25 air defaults", _step_ax25_air),
@@ -331,6 +366,7 @@ STEPS = [
     ("0.43.56", "Ensure internal backup stays disabled", _step_disable_internal_backup),
     ("0.47.9", "Mesh routing timing defaults", _step_mesh_timing),
     ("0.47.29", "Digipeat on by default", _step_digipeat_on),
+    ("0.47.37", "MeshCom presence HTTP fallback", _step_presence_http_fallback),
 ]
 
 

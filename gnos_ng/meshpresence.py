@@ -35,9 +35,12 @@ _STAMP_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}:\d{2})")
 _REF_RE = re.compile(r"REGISTERED[^<]*?(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}:\d{2})", re.I)
 _CALL_RE = re.compile(r"^[A-Z0-9]{1,6}(-\d{1,2})?$")
 
-# Je Liste gilt die erste erreichbare HTTPS-Alternative.
-DEFAULT_URLS = ("https://meshcom.oevsv.at/nodes.html, "
-                "https://192.68.17.26/nodes.html")
+# Je Liste Alternativen mit "|": die erste erreichbare gilt (https vor http,
+# falls ein Server wie 192.68.17.26 nur HTTP anbietet).
+DEFAULT_URLS = (
+    "https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, "
+    "https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html"
+)
 
 
 def _cells(row: str) -> list[str]:
@@ -105,18 +108,21 @@ def normalize_url(url: str) -> str:
 
 
 def expand_url(url: str) -> list[str]:
-    """Adresse ohne Schema -> https."""
+    """Adresse ohne Schema -> erst https, dann http; sonst unveraendert."""
     url = url.strip()
     if not url:
         return []
-    return [normalize_url(url)]
+    if "://" in url:
+        return [normalize_url(url)]
+    secure = normalize_url("https://" + url)
+    return [secure, "http://" + secure[len("https://"):]]
 
 
 def parse_urls(value: str) -> list[list[str]]:
     """``presence_urls`` -> Listen, je Liste die Alternativen in Reihenfolge.
 
     Listen trennt ein Komma (oder Leerraum), Alternativen derselben Liste
-    ein ``|``: ``https://a/nodes.html | https://b/nodes.html, b.example``.
+    ein ``|``: ``https://a/nodes.html | http://a/nodes.html, b.example``.
     """
     groups: list[list[str]] = []
     for chunk in re.split(r"[,;\n]+", value or ""):
@@ -137,14 +143,22 @@ def parse_urls(value: str) -> list[list[str]]:
 
 
 def _http_get(url: str, timeout: float, user_agent: str) -> str:
-    if urllib.parse.urlsplit(url).scheme != "https":
-        raise ValueError("presence lookup requires HTTPS")
+    scheme = urllib.parse.urlsplit(url).scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("presence lookup requires HTTP or HTTPS")
     req = urllib.request.Request(url, headers={"User-Agent": user_agent})
-    with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
-        if urllib.parse.urlsplit(resp.geturl()).scheme != "https":
-            raise ValueError("unverified presence redirect")
-        data = resp.read(8 * 1024 * 1024)
-        charset = resp.headers.get_content_charset() or "utf-8"
+    if scheme == "https":
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
+            if urllib.parse.urlsplit(resp.geturl()).scheme.lower() != "https":
+                raise ValueError("unverified presence redirect")
+            data = resp.read(8 * 1024 * 1024)
+            charset = resp.headers.get_content_charset() or "utf-8"
+    else:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if urllib.parse.urlsplit(resp.geturl()).scheme.lower() not in ("http", "https"):
+                raise ValueError("unverified presence redirect")
+            data = resp.read(8 * 1024 * 1024)
+            charset = resp.headers.get_content_charset() or "utf-8"
     return data.decode(charset, "replace")
 
 

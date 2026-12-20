@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.37 – 20.12.2026
+
+- Korrektur bei MeshCom-Serverlisten: Der Abruf über HTTP-Rückfall (z. B. für 192.68.17.26) funktioniert wieder; HTTPS nutzt weiterhin geprüfte Zertifikate
+- Standardwerte und das Selbst-Update ziehen die HTTP-Rückfalladresse automatisch nach
+
 ## 0.47.36 – 20.12.2026
 
 - Der Knopf unten links im Menü wechselt jetzt direkt zwischen Normaler Ansicht und Kompakt-Ansicht (die aktuelle Seite bleibt erhalten)
