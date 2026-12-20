@@ -2300,9 +2300,15 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         ports = [port for port in self.ports.values()
                  if getattr(port, "running", False) or port.link]
         if not immediate:
+            stopped = True
             for port in ports:
-                port.stop()
-            return True
+                try:
+                    if port.stop() is False:
+                        stopped = False
+                except Exception:
+                    self.log.exception("could not stop port %s", port.name)
+                    stopped = False
+            return stopped
 
         results = queue.Queue()
 
@@ -2369,8 +2375,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self.telnet.stop()
                 self.telnet = None
             if self.meshcom:
-                self._undo_unsent_notices()
                 self.meshcom.stop()
+                self._undo_unsent_notices()
                 self.meshcom = None
             if self.mesh_presence:
                 self.mesh_presence.stop()
@@ -2380,7 +2386,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                     with self.port_context(port, index):
                         self._abort_files("ended")
             if not immediate:
-                self._stop_radio_ports()
+                radio_done = self._stop_radio_ports()
             self._mercury_proc = None
             self._stop_managed_mercury()
         finally:
@@ -12984,7 +12990,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         # 18:52: Hinweis beim Neustart verloren -> lange Funkstille).
         tag = {"notice": {m.id: m.mesh_last for m in mails}, "want": want, "call": call,
                "presence": path.startswith("server list")}
-        self.meshcom.send_lines(call, lines, tag=tag, track=True)
+        if self.meshcom.send_lines(call, lines, tag=tag, track=True) == []:
+            return False
         self.store.note_mesh_notice([m.id for m in mails], now)
         self._notice_last_tx = now
         nr = count + 1 if not new else 1

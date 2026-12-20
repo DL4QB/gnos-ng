@@ -5,17 +5,23 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
-## 0.47.33 – 19.12.2026 (Windows: Start nach Neustart, Digirig)
+## 0.47.36 – 20.12.2026
 
-- Verwaiste `var/gnos.lock` nach Windows-Neustart blockiert den Start nicht mehr, wenn die PID inzwischen einem fremden Programm gehoert (live: `SearchIndexer.exe`).
-- Fehlt das in `direwolf.conf` eingetragene CM108-Geraet (Digirig), startet Direwolf nicht mehr auf der Ersatz-Soundkarte; der Watchdog versucht es weiter.
-- Digirig Lite: verschobene Windows-Soundkartennummern in `ADEVICE` werden beim Start nachgezogen (neues Modul `winsound_guard.py`).
+- Menü-Schalter unten links (`#ui-toggle`) wechselt direkt zwischen Normal (`/`) und Kompakt (`/compact`) unter Erhalt der aktuellen Unterseite.
+- Umschaltknopf „Zur klassischen Ansicht“ aus dem Menü entfernt (klassische Ansicht bleibt vollständig im Code und in den Einstellungen erhalten).
+- Separaten Link aus den Einstellungen und doppelten Rückkehr-Link aus `compact.html` entfernt.
 
-## 0.47.32 – 19.12.2026 (Pakete ohne Entwicklerunterlagen)
+## 0.47.35 – 20.12.2026
 
-- Pakete ohne `docs/`, `TESTANLEITUNG.md`, `ARCHITEKTUR.md`, `PLATTFORMEN.md`, `ukw.md`, `tests/` und `tools/github_*`; am Programm aendert sich nichts.
+- Alternative kompakte Weboberfläche unter `/compact` für kleine Auflösungen (ab 1280×720) und Browser-Zoom (110–175 %).
+- Gleiches HUD-/Classic-Design mit schmaler/einklappbarer Seitenleiste (Icon-Rail, bei <= 760 px Drawer mit Backdrop).
+- Monitor-Dock unten standardmäßig ausgeblendet und per Kopfzeilen-Knopf jederzeit ein-/ausblendbar (eigener Browserspeicher).
+- Bestehende Standard-Oberfläche (`/`) bleibt unverändert; Link zum Öffnen unter Einstellungen → Darstellung.
 
-## 0.47.31 – 19.12.2026 (Digipeat nur fuer Via-Verbindungen)
+## 0.47.34 – 20.12.2026
 
-- Korrektur zu 0.47.29: `[ax25] digipeat = yes` reicht auf normalen Stationen nur noch 1:1-Verbindungen mit Via-Pfad weiter (`c DL1ABC via DL1UDO`); Rundrufe (auch mit Via-Pfad) wiederholt nur die Zentrale. INI und Migration unveraendert, keine Handarbeit.
-- Web-Knopf und `:digipeat`-Meldung benennen die Via-Verbindungen; Kommentare in Setup und Vorlagen angepasst.
+- Sicherungen und Updates prüfen Sperren und bewahren bei Fehlern den Rückweg.
+- Vor der ersten Passwortänderung ist die Wiederherstellung nur lokal möglich.
+- Windows wartet bei unklarer Digirig-Audiozuordnung. Modemfehler blockieren den Neustart.
+- Mailbox und Internet-Mail behandeln Anhänge, Abbrüche und Bestätigungen zuverlässiger.
+- MeshCom prüft HTTPS, sortiert Zeilen am Nummernumlauf und sichert offene Abholhinweise.

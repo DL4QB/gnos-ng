@@ -982,7 +982,8 @@ class UpdateManager:
             return                    # Waechter springt zurueck
         if self._stop.is_set() or not getattr(self.app, "running", False):
             return
-        if not wd._acquire_lock(state_file):
+        lock = wd._acquire_lock(state_file)
+        if lock is None:
             return
         try:
             cur = wd.read_state(state_file)
@@ -990,7 +991,7 @@ class UpdateManager:
                 return
             wd.update_state(state_file, phase="confirmed", confirmed_time=time.time())
         finally:
-            wd._release_lock(state_file)
+            lock.close()
         previous = st.get("win", {}).get("swap", {}).get("old_keep") or st.get("old_dir")
         if previous:
             prior_root = Path(previous)

@@ -8,6 +8,7 @@ im Ergebnistext.
 
 from __future__ import annotations
 
+import logging
 import mimetypes
 import smtplib
 import socket
@@ -79,7 +80,7 @@ def send_message(cfg: GatewayConfig, msg: EmailMessage, recipient: str,
         else:
             client = smtplib.SMTP(smtp_cfg.host, smtp_cfg.port,
                                   timeout=smtp_cfg.timeout_s)
-        with client:
+        try:
             client.ehlo()
             if smtp_cfg.security == "starttls":
                 client.starttls(context=ctx)
@@ -87,6 +88,16 @@ def send_message(cfg: GatewayConfig, msg: EmailMessage, recipient: str,
             if smtp_cfg.user and smtp_cfg.password:
                 client.login(smtp_cfg.user, smtp_cfg.password)
             client.send_message(msg, from_addr=smtp_cfg.user, to_addrs=[recipient])
+        finally:
+            # Fehler beim QUIT duerfen eine bestaetigte Zustellung nicht umkehren.
+            try:
+                client.quit()
+            except (OSError, smtplib.SMTPException):
+                logging.getLogger(__name__).warning("SMTP QUIT failed")
+                try:
+                    client.close()
+                except OSError:
+                    pass
         return SendResult("ok", "", str(msg["Message-ID"] or ""))
     except smtplib.SMTPRecipientsRefused as exc:
         code, resp = next(iter(exc.recipients.values()), (0, b""))

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gnos-ng"
-version = "0.47.33"
+version = "0.47.36"
 description = "Native Linux-Neuimplementierung von gnos (KA9Q NOS) ueber Mercury"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -25,7 +25,7 @@ tui = ["textual>=0.60"]
 gnos-ng = "gnos_ng.__main__:main"
 
 [tool.setuptools]
-packages = ["gnos_ng", "gnos_ng.mailbox_box", "gnos_ng.mailgw", "gnos_ng.updater", "gnos_ng.web"]
+packages = ["gnos_ng", "gnos_ng.mailbox_box", "gnos_ng.mailgw", "gnos_ng.rmesh", "gnos_ng.updater", "gnos_ng.web"]
 
 [tool.setuptools.package-data]
 "gnos_ng.web" = ["static/*", "static/**/*"]

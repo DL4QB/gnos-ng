@@ -384,6 +384,9 @@ class BoxStore:
                     source: str = "") -> BoxMessage:
         """``attachment`` = (Datei, Dateiname); die Datei wird uebernommen."""
         mid = (msgid or "").strip() or uuid.uuid4().hex
+        src_path: Optional[Path] = None
+        dst_path: Optional[Path] = None
+        dst_created = False
         with self._lock:
             row = self._conn.execute(
                 "SELECT next_no FROM bulletins WHERE id=?", (bulletin_id,)).fetchone()
@@ -392,22 +395,44 @@ class BoxStore:
             no = row["next_no"]
             att_name, att_size, att_sha, att_file = "", 0, "", ""
             if attachment:
-                source, att_name = Path(attachment[0]), attachment[1]
-                data = source.read_bytes()
+                src_path, att_name = Path(attachment[0]), attachment[1]
+                data = src_path.read_bytes()
                 att_size, att_sha = len(data), hashlib.sha256(data).hexdigest()
-                att_file = f"{bulletin_id}-{no}-{att_sha[:16]}.bin"
-                shutil.move(str(source), str(self.files / att_file))
-            cur = self._conn.execute(
-                """INSERT INTO messages (bulletin, no, creator, title, body, created,
-                       att_name, att_size, att_sha256, att_file, msgid, dist)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (bulletin_id, no, base_call(creator), title, body,
-                 time.time() if created is None else created,
-                 att_name, att_size, att_sha, att_file, mid,
-                 (dist or "").strip().upper().lstrip("@")))
-            self._conn.execute(
-                "UPDATE bulletins SET next_no=? WHERE id=?", (no + 1, bulletin_id))
-            self._conn.commit()
+                att_file = f"{bulletin_id}-{no}-{att_sha[:16]}-{uuid.uuid4().hex}.bin"
+                dst_path = self.files / att_file
+            try:
+                if dst_path is not None:
+                    with dst_path.open("xb") as stream:
+                        dst_created = True
+                        stream.write(data)
+                cur = self._conn.execute(
+                    """INSERT INTO messages (bulletin, no, creator, title, body, created,
+                           att_name, att_size, att_sha256, att_file, msgid, dist)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (bulletin_id, no, base_call(creator), title, body,
+                     time.time() if created is None else created,
+                     att_name, att_size, att_sha, att_file, mid,
+                     (dist or "").strip().upper().lstrip("@")))
+                self._conn.execute(
+                    "UPDATE bulletins SET next_no=? WHERE id=?", (no + 1, bulletin_id))
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                # Neue Zieldatei nur entfernen, wenn sie hier angelegt wurde
+                if dst_path is not None and dst_created:
+                    try:
+                        if src_path is None or dst_path.resolve() != src_path.resolve():
+                            dst_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                raise
+            # Quelldatei erst nach erfolgreichem DB-Commit entfernen
+            if src_path is not None and dst_path is not None:
+                try:
+                    if src_path.resolve() != dst_path.resolve():
+                        src_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             self.local_revision += 1
             row = self._conn.execute(
                 self._SELECT + "WHERE m.id=?", (cur.lastrowid,)).fetchone()
@@ -902,16 +927,31 @@ class BoxStore:
         att_b64 = str(record.get("att_b64") or "").strip()
         tmp_path: Optional[Path] = None
         if att_name and att_b64:
+            safe_name = safe_filename(att_name)[:120]
             try:
-                raw = base64.b64decode(att_b64.encode("ascii"))
+                raw: Optional[bytes] = base64.b64decode(
+                    "".join(att_b64.split()).encode("ascii"), validate=True
+                )
             except Exception:
-                raw = b""
-            if 0 <= len(raw) <= max_attach_bytes:
+                raw = None
+            if raw is None:
+                if not skipped:
+                    body = (
+                        f"{body}\n[Anhang {safe_name} defekt, beim Abgleich ausgelassen]"
+                    ).lstrip("\n")
+            elif len(raw) > max_attach_bytes:
+                # Altclients ignorieren max_attach im Plan: uebergrossen Anhang sichtbar markieren
+                if not skipped:
+                    kb = (len(raw) + 1023) // 1024
+                    body = (
+                        f"{body}\n[Anhang {safe_name} ({kb} KB) zu gross fuer den Abgleich]"
+                    ).lstrip("\n")
+            else:
                 tmp_path = self.incoming / f"sync-{uuid.uuid4().hex}.bin"
                 tmp_path.write_bytes(raw)
                 # Nur der reine Dateiname: "../x" verliesse sonst beim
                 # Speichern den Empfangsordner.
-                att_tuple = (tmp_path, safe_filename(att_name)[:120])
+                att_tuple = (tmp_path, safe_name)
         try:
             self.add_message(
                 bulletin.id, creator, title, body,

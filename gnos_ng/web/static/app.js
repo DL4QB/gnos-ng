@@ -40,11 +40,23 @@ function setTheme(choice) {
   markThemeButtons();
 }
 
-// -- Oberflaeche: klassisch oder Lagezentrum (je Browser) ---------------------
+// -- Oberflaeche: klassisch/Lagezentrum (Code erhalten), Menue-Knopf wechselt Normal <-> Kompakt
+function isCompactPage() {
+  return document.documentElement.classList.contains("compact-page");
+}
+
+function toggleCompactView() {
+  const hash = location.hash || "";
+  location.assign(isCompactPage() ? `/${hash}` : `/compact${hash}`);
+}
+
 function markUiToggle() {
-  const hud = uiChoice() === "hud";
+  const compact = isCompactPage();
+  const label = t(compact ? "compact.switch.standard" : "compact.switch.compact");
   const text = document.getElementById("ui-toggle-text");
-  if (text) text.textContent = t(hud ? "ui.switch.classic" : "ui.switch.hud");
+  if (text) text.textContent = label;
+  const btn = document.getElementById("ui-toggle");
+  if (btn) btn.title = label;
 }
 
 function switchUi(value) {
@@ -55,8 +67,7 @@ function switchUi(value) {
 }
 
 function initTheme() {
-  document.getElementById("ui-toggle").addEventListener("click",
-    () => switchUi(uiChoice() === "hud" ? "classic" : "hud"));
+  document.getElementById("ui-toggle").addEventListener("click", toggleCompactView);
   markUiToggle();
   for (const b of document.querySelectorAll("button[data-theme-choice]")) {
     b.addEventListener("click", () => setTheme(b.dataset.themeChoice));
@@ -99,6 +110,8 @@ function showForcePassword(message) {
     try { forceBackupPanel.destroy(); } catch (_) { /* schon zu */ }
     forceBackupPanel = null;
   }
+  const toggle = document.getElementById("force-restore-toggle");
+  if (toggle) toggle.hidden = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const restoreCard = document.getElementById("force-restore-card");
   if (restoreCard) restoreCard.hidden = true;
   document.getElementById("login").hidden = false;

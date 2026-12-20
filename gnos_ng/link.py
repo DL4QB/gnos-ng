@@ -1181,12 +1181,12 @@ class Ax25Link:
                             self.local = self._default_local
                             self.retry = self._default_retry
                             self.peer = None
+                            self.last_error = ("timeout (no ack)" if self._unacked
+                                               else "timeout (keepalive)")
                             self._unacked.clear()
                             self._sendq.clear()
                             self._timer_recovery = False
                             self._reject_exception = False
-                            self.last_error = ("timeout (no ack)" if self._unacked
-                                               else "timeout (keepalive)")
                             notify = (LinkState.DISCONNECTED, {
                                 "peer": peer, "incoming": self.incoming,
                                 "reason": self.last_error,

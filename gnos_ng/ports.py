@@ -1937,9 +1937,8 @@ class RadioPort:
                     proc, prefer_sigint=self.effective_modem == "direwolf"
                     or self.cfg.modem == "direwolf", timeout=1.0 if immediate else 3.0)
                 ptt_released = self._release_hf_ptt(timeout=0.5 if immediate else 2.0)
-                self._release_cm108_ptt()
-                if immediate:
-                    done = done and ptt_released
+                cm108_released = self._release_cm108_ptt()
+                done = done and ptt_released and cm108_released
             self.modem_proc = None
             if self.job_handle is not None:
                 ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(self.job_handle))
@@ -2028,7 +2027,7 @@ class RadioPort:
         except Exception:
             return True
 
-    def _cm108_ptt_off(self, hid: str, gpio: str) -> None:
+    def _cm108_ptt_off(self, hid: str, gpio: str) -> bool:
         """CM108-PTT-GPIO best effort auf "aus" setzen (Fehler nur loggen)."""
         from . import hwdetect
         try:
@@ -2037,10 +2036,12 @@ class RadioPort:
             g = 3
         try:
             hwdetect.cm108_ptt_write(hid, g, 0)
+            return True
         except OSError as exc:
             if getattr(self.app, "log", None):
                 self.app.log.warning("%s: could not release CM108 PTT %s: %s",
                                      self.name, hid, exc)
+            return False
 
     def _rewrite_cm108_device(self, path: Path, old_device: str,
                               new_device: str) -> bool:
@@ -2095,19 +2096,19 @@ class RadioPort:
         if not self._owns_running_direwolf():
             self._cm108_ptt_off(info["hid_device"], info["gpio"])
 
-    def _release_cm108_ptt(self) -> None:
+    def _release_cm108_ptt(self) -> bool:
         """CM108-PTT nach dem Direwolf-Stopp sicher aus (best effort)."""
         if self.cfg.modem not in ("direwolf", "ax25", "auto"):
-            return
+            return True
         if self._owns_running_direwolf():
-            return
+            return False
         path = self._direwolf_conf_path()
         if not path or not path.is_file():
-            return
+            return True
         info = self._read_cm108_ptt(path)
         if not info["hid_device"]:
-            return
-        self._cm108_ptt_off(info["hid_device"], info["gpio"])
+            return True
+        return self._cm108_ptt_off(info["hid_device"], info["gpio"])
 
     TRANSPORT_FLUSH_TIMEOUT = 3.0
 

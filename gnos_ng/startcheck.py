@@ -495,6 +495,9 @@ def acquire_data_locks(cfg, stack, held=None) -> set[Path]:
             raise StartCheckError(f"cannot claim data path {data_path}: {exc}") from exc
         stack.callback(os.close, fd)
         held.add(data_path)
+    marker = cfg.path.resolve().with_name("." + cfg.path.name + ".restore-incomplete")
+    if marker.exists():
+        raise StartCheckError(f"restore incomplete: check {marker} and recover files before removing it")
     return held
 
 

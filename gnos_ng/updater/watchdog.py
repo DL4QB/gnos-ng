@@ -29,7 +29,7 @@ import zipfile
 from pathlib import Path
 
 POLL = 0.5
-LOCK_STALE = 600.0
+ROLLBACK_RETRY = 15.0
 RENAME_TIMEOUT = 30.0
 MOVE_FALLBACK = 10.0          # max. Wartezeit, bevor auf Einzelverschieben ausgewichen wird
 MARK_DIR = ".gnos-update-dir"
@@ -325,29 +325,25 @@ def kill_pid(pid, wait: float = 20.0, tree: bool = False) -> None:
             pass
 
 
-def _acquire_lock(state_file: Path) -> bool:
-    lock = Path(state_file).with_name("rollback.lock")
+def _acquire_lock(state_file: Path):
+    # Der Watchdog laeuft auch als eigenstaendiges Skript ohne Paketimporte.
     try:
-        if lock.exists() and _now() - lock.stat().st_mtime > LOCK_STALE:
-            lock.unlink()
-    except OSError:
-        pass
-    try:
-        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return False
-    except OSError:
-        return True
-    os.write(fd, str(os.getpid()).encode())
-    os.close(fd)
-    return True
-
-
-def _release_lock(state_file: Path) -> None:
-    try:
-        Path(state_file).with_name("rollback.lock").unlink()
-    except OSError:
-        pass
+        handle = Path(state_file).with_name("rollback.lock").open("a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BaseException:
+            handle.close()
+            raise
+        return handle
+    except OSError as exc:
+        log(state_file, f"rollback lock unavailable: {exc}")
+        return None
 
 
 # ------------------------------------------------------------------ Umschalten
@@ -654,8 +650,8 @@ def rollback(state_file: Path, reason: str, relaunch: bool = True, *,
     tut, z. B. der Start-Schutz per exec).
     """
     state_file = Path(state_file)
-    if not _acquire_lock(state_file):
-        log(state_file, "rollback already running elsewhere")
+    lock = _acquire_lock(state_file)
+    if lock is None:
         return False
     try:
         st = read_state(state_file)
@@ -740,7 +736,7 @@ def rollback(state_file: Path, reason: str, relaunch: bool = True, *,
             relaunch_old(state_file, st)
         return bool(recovered)
     finally:
-        _release_lock(state_file)
+        lock.close()
 
 
 # ------------------------------------------------------------------ Neustart
@@ -950,7 +946,7 @@ def watch(state_file: Path) -> int:
             if rollback(state_file, "new version did not confirm a healthy start in time",
                         stop_trial=True):
                 return 1
-            deadline = float("inf")
+            deadline = _now() + ROLLBACK_RETRY
 
 
 def main(argv=None) -> int:

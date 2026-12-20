@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="de" class="compact-page">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>gnos-ng</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<!-- setzt das Farbschema vor dem ersten Zeichnen (kein Aufblitzen) -->
+<script src="theme.js"></script>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="pages-extra.css">
+<link rel="stylesheet" href="compact.css">
+<script type="module" src="app.js"></script>
+<script type="module" src="compact.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" data-t="nav.skip">Zum Inhalt springen</a>
+
+<!-- Anmeldung -->
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card" autocomplete="on">
+    <div class="login-head">
+      <div class="brand brand-login">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#radio"></use></svg>
+        <span class="brand-text">
+          <span>gnos-ng</span>
+          <span class="brand-by">by DL4QB</span>
+        </span>
+      </div>
+      <div id="login-lang" class="segmented login-lang" role="group"></div>
+    </div>
+    <h1 data-t="login.title"></h1>
+    <p class="muted" data-t="login.hint"></p>
+    <label for="login-password" data-t="login.password"></label>
+    <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+    <p id="login-error" class="msg msg-err" role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary" data-t="login.submit"></button>
+  </form>
+  <form id="force-pw-form" class="login-card" autocomplete="on" hidden>
+    <div class="login-head">
+      <div class="brand brand-login">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#radio"></use></svg>
+        <span class="brand-text">
+          <span>gnos-ng</span>
+          <span class="brand-by">by DL4QB</span>
+        </span>
+      </div>
+      <div id="force-pw-lang" class="segmented login-lang" role="group"></div>
+    </div>
+    <h1 data-t="forcepw.title"></h1>
+    <p class="muted" data-t="forcepw.hint"></p>
+    <label for="force-pw-current" data-t="set.password.current"></label>
+    <input id="force-pw-current" name="current" type="password" autocomplete="current-password" required>
+    <p class="hint" data-t="forcepw.default_hint"></p>
+    <label for="force-pw-new" data-t="set.password.new"></label>
+    <input id="force-pw-new" name="new" type="password" autocomplete="new-password" minlength="8" required>
+    <p class="hint" data-t="set.password.hint"></p>
+    <label for="force-pw-repeat" data-t="set.password.repeat"></label>
+    <input id="force-pw-repeat" name="repeat" type="password" autocomplete="new-password" minlength="8" required>
+    <p id="force-pw-error" class="msg msg-err" role="alert" hidden></p>
+    <button type="submit" class="btn btn-primary" data-t="forcepw.submit"></button>
+    <button type="button" id="force-restore-toggle" class="btn" data-t="set.backup.restore.force_open"></button>
+  </form>
+  <div id="force-restore-card" class="login-card" hidden>
+    <h2 data-t="set.backup.restore.title"></h2>
+    <div id="force-restore-panel" class="stack"></div>
+  </div>
+</div>
+
+<!-- Oberflaeche -->
+<div id="shell" class="shell" hidden>
+  <div id="compact-backdrop" class="compact-backdrop" hidden></div>
+  <nav id="nav" class="nav">
+    <div class="brand">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#radio"></use></svg>
+      <span class="brand-text">
+        <span>gnos-ng</span>
+        <span id="brand-version" class="brand-version"></span>
+        <span class="brand-by">by DL4QB</span>
+      </span>
+    </div>
+    <div id="nav-items" class="nav-items"></div>
+    <div class="nav-foot">
+      <div class="theme-switch" role="group" aria-labelledby="theme-label">
+        <span id="theme-label" class="nav-head" data-t="theme.label"></span>
+        <div class="theme-buttons">
+          <button type="button" class="theme-btn" data-theme-choice="light">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#sun"></use></svg>
+            <span class="sr" data-t="theme.light"></span>
+          </button>
+          <button type="button" class="theme-btn" data-theme-choice="dark">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#moon"></use></svg>
+            <span class="sr" data-t="theme.dark"></span>
+          </button>
+          <button type="button" class="theme-btn" data-theme-choice="auto">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#screen"></use></svg>
+            <span class="sr" data-t="theme.auto"></span>
+          </button>
+        </div>
+      </div>
+      <button type="button" id="ui-toggle" class="nav-link ui-toggle">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#screen"></use></svg>
+        <span id="ui-toggle-text" class="label"></span>
+      </button>
+      <div class="whoami">
+        <span id="whoami" class="muted-nav"></span>
+        <button type="button" id="logout" class="nav-link">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#logout"></use></svg>
+          <span class="label" data-t="nav.logout"></span>
+        </button>
+      </div>
+      <button type="button" id="quit-gnos" class="nav-link nav-quit" hidden>
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#power"></use></svg>
+        <span class="label" data-t="nav.quit"></span>
+      </button>
+    </div>
+  </nav>
+
+  <div class="page">
+    <header class="top">
+      <button type="button" id="menu-toggle" class="btn btn-icon menu-toggle" aria-controls="nav" aria-expanded="false">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#menu"></use></svg>
+        <span class="sr" data-t="nav.menu"></span>
+      </button>
+      <button type="button" id="nav-collapse" class="btn btn-icon compact-nav-toggle" aria-controls="nav" aria-expanded="true">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#menu"></use></svg>
+        <span class="sr" data-t="compact.nav.toggle"></span>
+      </button>
+      <div class="top-title">
+        <h1 id="page-title"></h1>
+        <p id="page-sub" class="muted"></p>
+      </div>
+      <form id="search" class="search" role="search">
+        <label for="search-input" class="sr" data-t="search.label"></label>
+        <svg class="icon search-icon" aria-hidden="true"><use href="icons.svg#search"></use></svg>
+        <input id="search-input" type="search" autocomplete="off" spellcheck="false">
+      </form>
+      <button type="button" id="compact-dock-toggle" class="btn btn-small compact-dock-btn" aria-controls="dock" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#monitor"></use></svg>
+        <span class="compact-dock-label" data-t="compact.dock.short"></span>
+        <span id="compact-dock-dot" class="compact-dock-dot" hidden aria-hidden="true"></span>
+      </button>
+      <button type="button" id="new-message" class="btn btn-primary">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#plus"></use></svg>
+        <span data-t="new.button"></span>
+      </button>
+    </header>
+
+    <div id="requests" class="requests" role="status" aria-live="polite" hidden></div>
+    <main id="main" class="content" tabindex="-1"></main>
+    <!-- Monitor-Dock: in der Kompakt-Ansicht per Knopf ein-/ausblendbar (compact.js) -->
+    <section id="dock" class="dock"></section>
+  </div>
+</div>
+
+<!-- Befehlsausgabe und Dialoge -->
+<dialog id="cmd-dialog" class="dialog" aria-labelledby="cmd-title">
+  <h2 id="cmd-title" data-t="cmd.title"></h2>
+  <p id="cmd-line" class="mono muted"></p>
+  <pre id="cmd-output" class="cmd-output"></pre>
+  <div class="dialog-actions">
+    <button type="button" class="btn" data-close data-t="common.close"></button>
+  </div>
+</dialog>
+
+<dialog id="form-dialog" class="dialog dialog-wide"></dialog>
+
+<!-- Wahl der Oberflaeche (hud.js) -->
+<dialog id="ui-dialog" class="dialog ui-dialog" aria-labelledby="ui-title"></dialog>
+</body>
+</html>

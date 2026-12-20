@@ -2,6 +2,27 @@
 
 ## Unveröffentlicht
 
+## 0.47.36 – 20.12.2026
+
+- Der Knopf unten links im Menü wechselt jetzt direkt zwischen Normaler Ansicht und Kompakt-Ansicht (die aktuelle Seite bleibt erhalten)
+- Der bisherige Knopf zur klassischen Ansicht wurde aus dem Menü entfernt (die klassische Ansicht bleibt im Code erhalten)
+- Der doppelte Link unter Einstellungen entfällt damit
+
+## 0.47.35 – 20.12.2026
+
+- Neu: alternative kompakte Weboberfläche unter /compact für kleinere Laptop-Bildschirme (ab 1280x720) und Browser-Zoom
+- Gleiches Aussehen wie bisher (HUD und klassisch), aber mit kleineren Schriften, Knöpfen, Eingabefeldern und schmaler Seitenleiste
+- Der Monitor unten ist dort anfangs ausgeblendet und lässt sich mit einem Klick in der Kopfzeile wieder einblenden
+- Die normale Weboberfläche bleibt unverändert; ein Link zur Kompakt-Ansicht liegt unter Einstellungen -> Darstellung
+
+## 0.47.34 – 20.12.2026
+
+- Sicherungen und Updates prüfen Sperren und bewahren bei Fehlern den Rückweg.
+- Vor der ersten Passwortänderung ist die Wiederherstellung nur lokal möglich.
+- Windows wartet bei unklarer Digirig-Audiozuordnung. Modemfehler blockieren den Neustart.
+- Mailbox und Internet-Mail behandeln Anhänge, Abbrüche und Bestätigungen zuverlässiger.
+- MeshCom prüft HTTPS, sortiert Zeilen am Nummernumlauf und sichert offene Abholhinweise.
+
 ## 0.47.33 – 19.12.2026
 
 - Windows: nach einem Rechner-Neustart startet GNOS wieder (vorher konnte eine liegengebliebene Sperrdatei den Start verhindern)

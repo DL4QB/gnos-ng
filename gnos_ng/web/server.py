@@ -132,6 +132,9 @@ def static_path(url_path: str) -> Optional[Path]:
     # eigenstaendiges Rundruf-Fenster (Ausdocken, Lesezeichen, zweiter Bildschirm)
     if rel == "broadcast":
         rel = "broadcast.html"
+    # alternative kompakte Weboberflaeche fuer kleine Aufloesungen
+    if rel in ("compact", "compact/"):
+        rel = "compact.html"
     if "\\" in rel or "\x00" in rel:
         return None
     try:
@@ -640,7 +643,7 @@ class _Handler(BaseHTTPRequestHandler):
         if sess is None:
             self._error(HTTPStatus.UNAUTHORIZED, "login")
             return
-        if self.web.password_change_required() and not path.startswith("/api/backup"):
+        if self.web.password_change_required() and not (path == "/api/backup" and is_loopback(self.ip)):
             self._error(HTTPStatus.FORBIDDEN, "password_change_required")
             return
         if path == "/api/status":
@@ -656,6 +659,9 @@ class _Handler(BaseHTTPRequestHandler):
             data["password_change_required"] = False
             self._json(HTTPStatus.OK, data)
         elif path == "/api/events":
+            if self.command == "HEAD":
+                self._headers(HTTPStatus.OK, "text/event-stream; charset=utf-8", None)
+                return
             if not self.web.streams.acquire(blocking=False):
                 self._error(HTTPStatus.SERVICE_UNAVAILABLE, "streams_busy")
                 return
@@ -671,6 +677,11 @@ class _Handler(BaseHTTPRequestHandler):
         app = self.web.app
         q = {k: v[0] for k, v in query.items() if v}
         if path == "/api/backup":
+            if self.web.password_change_required():
+                self._json(HTTPStatus.OK, {"ok": True, "backups": [],
+                           "max_upload": webbackup.MAX_UPLOAD_BYTES,
+                           "auto_restart": webbackup.auto_restart_available(app)})
+                return
             self._json(HTTPStatus.OK, webbackup.status_payload(app))
         elif path == "/api/backup/download":
             path_b = webbackup.backup_path(app, q.get("file", ""))
@@ -1056,7 +1067,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.SERVICE_UNAVAILABLE, "shutting_down")
             return
         if path not in ("/api/logout", "/api/web/password") \
-                and not path.startswith("/api/backup") \
+                and not (path in ("/api/backup/upload", "/api/backup/restore") and is_loopback(self.ip)) \
                 and self.web.password_change_required():
             self._error(HTTPStatus.FORBIDDEN, "password_change_required")
             return
@@ -1186,6 +1197,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
             return
         if path == "/api/backup/restore":
+            if self.web.password_change_required() and body.get("file"):
+                self._error(HTTPStatus.FORBIDDEN, "password_change_required")
+                return
             code, res = webbackup.request_restore(app, body)
             self._json(HTTPStatus(code), res)
             return
@@ -1599,7 +1613,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         data = self.rfile.read(length) if length else b""
-        self._post_body_read = len(data) == length
+        if len(data) != length:
+            self.close_connection = True
+            self._error(HTTPStatus.BAD_REQUEST, "upload_incomplete")
+            return
+        self._post_body_read = True
         win = app.web_find_window(q.get("index"))
         if win is None or app.web_window_kind(win) != "radio":
             self._error(HTTPStatus.NOT_FOUND, "window")
@@ -1638,7 +1656,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         data = self.rfile.read(length)
-        self._post_body_read = len(data) == length
+        if len(data) != length:
+            self.close_connection = True
+            self._error(HTTPStatus.BAD_REQUEST, "upload_incomplete")
+            return
+        self._post_body_read = True
         self._json(HTTPStatus.OK, {"ok": True, "token": pages.bbs_store_upload(app, data),
                                    "size": len(data)})
 

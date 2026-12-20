@@ -556,17 +556,33 @@ class Room:
         self.log = log
         self.topic = ""
         self.members: list[Member] = []
-        self._queue: "queue.Queue" = queue.Queue()
+        self._queue: "queue.Queue" = queue.Queue(maxsize=1024)
+        self._closing = threading.Event()
+        self._post_lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="convers-room",
                                         daemon=True)
         self._thread.start()
 
     # -- Warteschlange -------------------------------------------------------
-    def post(self, func: Callable, *args) -> None:
-        self._queue.put((func, args))
+    def post(self, func: Callable, *args) -> bool:
+        # Die letzten Plaetze fuer Steuerereignisse reservieren.
+        control = func in (self.add, self.remove, self.pp_kick_all) or getattr(
+            func, "__name__", "") in ("join", "_pp_stop", "_pp_state")
+        with self._post_lock:
+            if self._closing.is_set():
+                return False
+            limit = self._queue.maxsize - (0 if control else 32)
+            if self._queue.qsize() < limit:
+                self._queue.put_nowait((func, args))
+                return True
+        if self.log:
+            self.log.warning("Convers queue full: %s", func)
+        return False
 
     def _run(self) -> None:
         while True:
+            if self._closing.is_set() and self._queue.empty():
+                return
             item = self._queue.get()
             try:
                 if item is None:
@@ -581,11 +597,15 @@ class Room:
     def drain(self, timeout: float = 5.0) -> bool:
         """Warten, bis alles abgearbeitet ist (nicht aus dem Raum-Thread)."""
         done = threading.Event()
-        self.post(done.set)
-        return done.wait(timeout)
+        return self.post(done.set) and done.wait(timeout)
 
     def stop(self) -> None:
-        self._queue.put(None)
+        with self._post_lock:
+            self._closing.set()
+            try:
+                self._queue.put_nowait(None)
+            except queue.Full:
+                pass
         self._thread.join(5.0)
 
     # -- ab hier nur im Raum-Thread -----------------------------------------
@@ -1090,8 +1110,7 @@ class ConversRoomMixin:
         room = self._room_obj
         if room is None or base_call(target) not in room.nicks():
             return False
-        room.post(room.private_to_member, sender, target, text)
-        return True
+        return room.post(room.private_to_member, sender, target, text)
 
     def _room_nicks(self, channel: str) -> list[str]:
         room = self._room_obj

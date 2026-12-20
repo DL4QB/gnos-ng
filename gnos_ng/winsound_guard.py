@@ -207,6 +207,54 @@ def _rewrite_adevice_line(conf_path: Path, lines: list[bytes],
         raise
 
 
+def _device_container(interface: str) -> bytes:
+    """Geraeteschnittstelle -> Instanz -> physischer Windows-Container."""
+    from uuid import UUID
+    from ctypes import byref, c_ulong, sizeof
+    cm = ctypes.WinDLL("cfgmgr32")
+    # DEVPROPKEY aus devpkey.h (GUID + DWORD).
+    def key(guid, pid):
+        return ctypes.create_string_buffer(UUID(guid).bytes_le + pid.to_bytes(4, "little"))
+
+    instance_key = key("78c34fc8-104a-4aca-9ea4-524d52996e57", 256)
+    container_key = key("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2)
+    instance = ctypes.create_unicode_buffer(512)
+    kind, size, node = c_ulong(), c_ulong(sizeof(instance)), c_ulong()
+    if cm.CM_Get_Device_Interface_PropertyW(interface, instance_key, byref(kind),
+                                             instance, byref(size), 0) or kind.value != 18:
+        return b""
+    if cm.CM_Locate_DevNodeW(byref(node), instance, 0):
+        return b""
+    container = ctypes.create_string_buffer(16)
+    size.value = sizeof(container)
+    if cm.CM_Get_DevNode_PropertyW(node, container_key, byref(kind), container,
+                                  byref(size), 0) or kind.value != 13 or size.value != 16:
+        return b""
+    return container.raw if any(container.raw) else b""
+
+
+def _wave_matches(hid_path: str) -> tuple[list[int], list[int]]:
+    target = _device_container(hid_path)
+    if not target:
+        return [], []
+    winmm = ctypes.WinDLL("winmm")
+
+    def matches(count, message):
+        found = []
+        for index in range(count()):
+            size = ctypes.c_uint()
+            # DRV_QUERYDEVICEINTERFACESIZE und DRV_QUERYDEVICEINTERFACE.
+            if message(index, 0x080D, ctypes.byref(size), 0) or not 0 < size.value <= 65536:
+                continue
+            path = ctypes.create_unicode_buffer(size.value // 2 + 1)
+            if not message(index, 0x080C, path, size.value) and _device_container(path.value) == target:
+                found.append(index)
+        return found
+
+    return (matches(winmm.waveInGetNumDevs, winmm.waveInMessage),
+            matches(winmm.waveOutGetNumDevs, winmm.waveOutMessage))
+
+
 def check_direwolf_sound(
     command: str,
     device_present: Optional[Callable[[str], bool]] = None,
@@ -218,7 +266,7 @@ def check_direwolf_sound(
     - ``start=False`` blockiert den Start, wenn das CM108-HID-Geraet fehlt.
     - ``start=True`` erlaubt den Start (optional mit Hinweismeldung, wenn
       ``ADEVICE`` fuer einen Digirig Lite angepasst wurde).
-    - Bei fehlender Konfiguration oder unerwarteten Fehlern immer ``(True, "")``.
+    - Bei unklarer Digirig-Zuordnung auf erneute Pruefung warten.
     """
     try:
         conf_path = _extract_config_path(command)
@@ -244,22 +292,15 @@ def check_direwolf_sound(
             return (True, "")
 
         if wave_names is None:
-            from . import stationsetup
-            inputs, outputs = stationsetup._windows_wave_names()
+            in_matches, out_matches = _wave_matches(hid_path)
         else:
-            inputs, outputs = wave_names
-
-        # Windows kuerzt waveIn/waveOut-Namen auf 31 Zeichen (z. B. "... USB Audio Devi").
-        in_matches = [
-            idx for idx, name in enumerate(inputs)
-            if "usb audio dev" in str(name).lower()
-        ]
-        out_matches = [
-            idx for idx, name in enumerate(outputs)
-            if "usb audio dev" in str(name).lower()
-        ]
+            # Synthetische Endpunkte nur fuer Tests ohne Windows.
+            in_matches, out_matches = (
+                [i for i, name in enumerate(names) if "usb audio dev" in name.lower()]
+                for names in wave_names
+            )
         if len(in_matches) != 1 or len(out_matches) != 1:
-            return (True, "")
+            return False, "Digirig audio endpoints missing or ambiguous. Direwolf not started."
 
         target_id = f"{in_matches[0]} {out_matches[0]}"
         if target_id == adevice_id:
@@ -270,5 +311,5 @@ def check_direwolf_sound(
             True,
             f"Sound card numbers changed in Windows: ADEVICE {adevice_spec} -> {target_id}",
         )
-    except Exception:
-        return (True, "")
+    except Exception as exc:
+        return False, f"Sound device check failed: {exc}. Direwolf not started."

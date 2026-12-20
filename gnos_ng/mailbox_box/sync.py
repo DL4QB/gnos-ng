@@ -43,6 +43,18 @@ MAX_UNPACKED = 8 * 1024 * 1024   # nach dem Entpacken
 MAX_PLAN_LINE = 7000
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
+
+def _effective_attach_limit(own_limit: int, peer_limit: object) -> int:
+    """Beidseitiges wirksames Anhanglimit aus eigenem und Gegenstellen-Wert."""
+    own = max(0, int(own_limit))
+    if peer_limit is None or peer_limit == "" or isinstance(peer_limit, bool):
+        return own
+    try:
+        peer = max(0, int(peer_limit))
+    except (TypeError, ValueError):
+        return own
+    return min(own, peer)
+
 DEFAULT_SYNC_INI = """\
 # Abonnierte Mailbox-Rubriken fuer den automatischen Abgleich (bbs_sync.ini).
 # Nur Rubriken, die auf dem Server (z. B. DL4QB-10) existieren, werden in
@@ -974,8 +986,9 @@ class SyncServerSession(_SyncPeerBase):
 
         req_rubrics = [str(r).strip() for r in manifest_obj.get("rubrics", []) if str(r).strip()]
         client_manifest = manifest_obj.get("manifest", {})
-        client_limit = int(manifest_obj.get("max_attach", self.max_attach_bytes) or self.max_attach_bytes)
-        attach_limit = min(self.max_attach_bytes, client_limit)
+        attach_limit = _effective_attach_limit(
+            self.max_attach_bytes, manifest_obj.get("max_attach")
+        )
         max_age_days = max(0, int(manifest_obj.get("max_age_days", 0) or 0))
         now_ts = time.time()
 
@@ -1049,6 +1062,7 @@ class SyncServerSession(_SyncPeerBase):
             "need_from_client": need_from_client,
             "server_rubrics": server_rubrics,
             "srv_digest": _server_sync_digest(self.store, req_rubrics),
+            "max_attach": attach_limit,
         }
         if not self._send_plan(plan, bool(manifest_obj.get("plan_bundle"))):
             return
@@ -1306,6 +1320,11 @@ class SyncClientSession(_SyncPeerBase):
         if plan is None:
             return False, "no sync plan received"
 
+        # Aeltere Server senden max_attach nicht im Plan: dann gilt das eigene Limit
+        attach_limit = _effective_attach_limit(
+            self.max_attach_bytes, plan.get("max_attach")
+        )
+
         srv_rubrics = plan.get("server_rubrics")
         if isinstance(srv_rubrics, list):
             parsed = [
@@ -1351,7 +1370,7 @@ class SyncClientSession(_SyncPeerBase):
                     if (not isinstance(rec, dict)
                             or str(rec.get("rubric") or "").strip().lower() not in active):
                         continue
-                    if self.store.apply_sync_message(rec, max_attach_bytes=self.max_attach_bytes) == "inserted":
+                    if self.store.apply_sync_message(rec, max_attach_bytes=attach_limit) == "inserted":
                         rx_count += 1
                 self._send(f"GNOS/1 BBSYNC ACK {key} OK")
                 got_batches += 1
@@ -1366,7 +1385,7 @@ class SyncClientSession(_SyncPeerBase):
         tx_batches = [need_tx[i : i + BATCH_SIZE] for i in range(0, len(need_tx), BATCH_SIZE)]
         tx_count = 0
         for idx, batch in enumerate(tx_batches):
-            items = self.store.export_messages(batch, max_attach_bytes=self.max_attach_bytes)
+            items = self.store.export_messages(batch, max_attach_bytes=attach_limit)
             ok, err = _send_bundle(
                 self._send_raw, f"c{idx}", pack_json({"items": items}),
                 self._resume_q, self._ack_q, self._alive, fbin=self.fbin,

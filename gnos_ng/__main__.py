@@ -439,10 +439,12 @@ def _run(args, raw_args, cfg, background, data_locks, held_paths) -> int:
                     pass
             sys.stdout.flush()
             sys.stderr.flush()
+            if not ok:
+                return 1
             if _is_windows():
                 if restore_plan.get("auto_restart"):
                     return 75
-                return 0 if ok else 1
+                return 0
             os.environ["GNOS_NO_BROWSER"] = "1"
             os.execv(sys.executable, [sys.executable, "-m", "gnos_ng"] + list(raw_args))
         if plan:

@@ -1035,9 +1035,14 @@ def restore_archive(archive_path: Path | str, cfg_path: Optional[Path | str] = N
     from .config import Config
     cfg = Config(cfg_path)
     if check_locks:
-        from .startcheck import StartCheckError, check_instance_lock
+        from contextlib import ExitStack
+        from .startcheck import StartCheckError, acquire_data_locks, check_instance_lock
         try:
-            check_instance_lock(cfg)
+            with ExitStack() as locks:
+                acquire_data_locks(cfg, locks)
+                check_instance_lock(cfg)
+                return restore_archive(archive_path, cfg.path, check_locks=False,
+                                       log=log, safety_dir=safety_dir, now=now)
         except StartCheckError as exc:
             raise BackupError(f"gnos is running or data is locked: {exc}") from exc
     archive = Path(archive_path).expanduser()
@@ -1116,9 +1121,7 @@ def restore_archive(archive_path: Path | str, cfg_path: Optional[Path | str] = N
                                    log=log)
             safety_path = safety["path"]
         except BackupError as exc:
-            safety_err = str(exc)
-            if log:
-                log.warning("restore: safety backup failed: %s", exc)
+            raise BackupError(f"safety backup failed: {exc}") from exc
 
         # Dateiliste inklusive umgeschriebener gnos.ini.
         plan: list[tuple[Path, Path, str]] = []
@@ -1175,6 +1178,11 @@ def restore_archive(archive_path: Path | str, cfg_path: Optional[Path | str] = N
             os.replace(path, backup)
             moved.append((path, backup))
 
+        # Auch bei automatischem Dienstneustart keine gemischten Daten oeffnen.
+        marker = cfg.path.resolve().with_name("." + cfg.path.name + ".restore-incomplete")
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        with marker.open("x", encoding="utf-8") as handle:
+            handle.write(f"Recovery: {rollback_dir}\nSafety backup: {safety_path}\n")
         try:
             for staged, target, _arc in plan:
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -1226,18 +1234,31 @@ def restore_archive(archive_path: Path | str, cfg_path: Optional[Path | str] = N
                 "safety": safety_path or "",
                 "safety_error": safety_err,
             })
-        except Exception:
+            marker.unlink()
+        except BaseException as failure:
+            errors = []
             for target in reversed(placed):
                 try:
                     target.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    errors.append(f"{target}: {exc}")
             for original, backup in reversed(moved):
                 try:
                     original.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(backup, original)
+                except OSError as exc:
+                    errors.append(f"{backup} -> {original}: {exc}")
+            if errors:
+                recovery = rollback_dir
+                rollback_dir = None
+                try:
+                    with marker.open("a", encoding="utf-8") as handle:
+                        handle.write("\n".join(errors))
                 except OSError:
                     pass
+                raise BackupError(f"rollback incomplete, preserved {recovery}, "
+                                  f"safety backup {safety_path}: " + "; ".join(errors)) from failure
+            marker.unlink(missing_ok=True)
             raise
         if log:
             log.info("restore: restored %d files from %s", len(plan), archive)

@@ -1,0 +1,702 @@
+/* Alternative Kompakt-/Laptop-Weboberflaeche (/compact).
+   Komplett auf html.compact-page gescoped; veraendert Farben, Schriften und
+   Stil der bestehenden HUD-/Classic-Oberflaeche nicht, skaliert aber Abstaende,
+   Schriftgroessen, Navigation, Eingabefelder und Monitor-Dock fuer kleine
+   Laptop-Aufloesungen (ab 1280x720) inklusive Browser-Zoom (110%-175%). */
+
+html.compact-page {
+  --edge: 10px;
+  --gap: 8px;
+}
+
+/* -- Typografie und Grundflaechen --------------------------------------- */
+html.compact-page body,
+html.compact-page[data-ui="hud"] body {
+  font-size: 13px;
+  line-height: 1.36;
+}
+html.compact-page h1 { font-size: 15px; }
+html.compact-page[data-ui="hud"] h1 { font-size: 14px; }
+html.compact-page h2 { font-size: 13px; }
+html.compact-page[data-ui="hud"] h2 { font-size: 12px; }
+html.compact-page h3 { font-size: 12px; }
+
+html.compact-page .icon { width: 15px; height: 15px; }
+html.compact-page .card { padding: 8px 10px; border-radius: 6px; }
+html.compact-page[data-ui="hud"] .card { border-radius: 4px; }
+html.compact-page[data-ui="hud"] .card::before,
+html.compact-page[data-ui="hud"] .card::after { width: 8px; height: 8px; }
+html.compact-page .card-head { margin-bottom: 6px; gap: 6px; }
+html.compact-page .cards { gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+html.compact-page .content {
+  padding: 8px 10px 12px;
+  gap: 8px;
+  scroll-padding-top: 56px;
+}
+html.compact-page .stack { gap: 10px; }
+html.compact-page .split {
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+
+/* -- Knoepfe, Eingabefelder, Reiter, Badges ----------------------------- */
+html.compact-page .btn {
+  min-height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 12.5px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+html.compact-page[data-ui="hud"] .btn { border-radius: 3px; }
+html.compact-page .btn-small {
+  min-height: 24px;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 11.5px;
+}
+html.compact-page .btn-icon {
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+html.compact-page input,
+html.compact-page select,
+html.compact-page textarea {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+html.compact-page[data-ui="hud"] input,
+html.compact-page[data-ui="hud"] select,
+html.compact-page[data-ui="hud"] textarea { border-radius: 3px; }
+html.compact-page textarea { min-height: 84px; padding: 6px 8px; }
+html.compact-page .input-small,
+html.compact-page .mon-search,
+html.compact-page .cfg-row input,
+html.compact-page .mon-head .btn-small {
+  min-height: 24px;
+  padding: 1px 6px;
+  font-size: 12px;
+}
+html.compact-page .tab {
+  min-height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 12.5px;
+}
+html.compact-page .tabs { gap: 5px; padding-bottom: 5px; }
+html.compact-page .tabbar { gap: 6px; padding-bottom: 5px; }
+html.compact-page .badge { height: 20px; padding: 0 7px; font-size: 11px; gap: 5px; }
+html.compact-page .badge::before { width: 6px; height: 6px; }
+html.compact-page .kind { min-width: 34px; height: 20px; padding: 0 5px; font-size: 11px; border-radius: 5px; }
+html.compact-page .chip { padding: 1px 6px; font-size: 11.5px; }
+html.compact-page .count { min-width: 18px; height: 18px; padding: 0 5px; font-size: 10.5px; }
+html.compact-page .nav-upd-badge { font-size: 10px; padding: 1px 5px; }
+html.compact-page .stat-label { font-size: 11.5px; gap: 5px; }
+html.compact-page .stat-value { font-size: 17px; margin: 2px 0; }
+html.compact-page .stat-sub { font-size: 12px; }
+html.compact-page .hint { font-size: 11.5px; }
+html.compact-page .msg { padding: 6px 9px; font-size: 12.5px; }
+html.compact-page .requests { gap: 6px; padding: 6px 10px 0; }
+html.compact-page .request { padding: 6px 10px; gap: 8px; font-size: 12.5px; }
+html.compact-page .page-actions { gap: 6px; }
+html.compact-page .segmented { gap: 5px; }
+html.compact-page .choice { min-height: 46px; padding: 6px 10px; gap: 8px; }
+html.compact-page .choice span { font-size: 12px; }
+
+/* -- Login -------------------------------------------------------------- */
+html.compact-page .login { padding: 14px; }
+html.compact-page .login-card { width: min(370px, 100%); padding: 18px; gap: 9px; }
+
+/* -- Seitenleiste ------------------------------------------------------- */
+html.compact-page .nav {
+  width: 182px;
+  padding: 6px 6px;
+}
+html.compact-page .nav .brand {
+  padding: 2px 6px 6px;
+  font-size: 13px;
+  gap: 6px;
+}
+html.compact-page .nav .brand-version { font-size: 10.5px; }
+html.compact-page .nav .brand-by { font-size: 9.5px; }
+html.compact-page .nav-head {
+  font-size: 9.5px;
+  padding: 5px 6px 2px;
+}
+html.compact-page .nav-link {
+  min-height: 25px;
+  padding: 2px 7px;
+  gap: 7px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+html.compact-page .nav-link .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+html.compact-page .nav-christmas { display: none !important; }
+html.compact-page .nav-foot { padding-top: 5px; gap: 2px; }
+html.compact-page .muted-nav { font-size: 11px; padding: 1px 7px; }
+html.compact-page .theme-buttons { gap: 4px; padding: 0 4px; }
+html.compact-page .theme-btn { min-height: 24px; border-radius: 5px; }
+html.compact-page .nav-quit { margin-top: 4px; padding-top: 4px; }
+
+@media (max-width: 1080px) {
+  html.compact-page .nav { width: 168px; }
+}
+
+/* Schmale Icon-Rail (manuell oder automatisch <= 960px, oberhalb Drawer) */
+@media (min-width: 761px) {
+  html.compact-page[data-compact-nav="rail"] .nav {
+    width: 48px;
+    padding: 6px 4px;
+    align-items: center;
+  }
+  html.compact-page[data-compact-nav="rail"] .nav .brand {
+    padding: 2px 0 6px;
+    justify-content: center;
+  }
+  html.compact-page[data-compact-nav="rail"] .nav .brand-text,
+  html.compact-page[data-compact-nav="rail"] .nav .nav-head,
+  html.compact-page[data-compact-nav="rail"] .nav .nav-link .label,
+  html.compact-page[data-compact-nav="rail"] .nav .whoami .muted-nav,
+  html.compact-page[data-compact-nav="rail"] .nav #ui-toggle-text {
+    display: none;
+  }
+  html.compact-page[data-compact-nav="rail"] .nav-items,
+  html.compact-page[data-compact-nav="rail"] .nav-foot {
+    width: 100%;
+  }
+  html.compact-page[data-compact-nav="rail"] .nav .nav-link {
+    justify-content: center;
+    padding: 4px;
+    min-height: 28px;
+    position: relative;
+  }
+  html.compact-page[data-compact-nav="rail"] .nav .nav-link .count,
+  html.compact-page[data-compact-nav="rail"] .nav .nav-link .nav-upd-badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    font-size: 9px;
+    line-height: 14px;
+  }
+  html.compact-page[data-compact-nav="rail"] .nav .nav-link .nav-new {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    margin-left: 0;
+  }
+  html.compact-page[data-compact-nav="rail"] .nav .theme-buttons {
+    flex-direction: column;
+    padding: 0;
+    gap: 3px;
+  }
+}
+
+/* -- Kopfzeile ---------------------------------------------------------- */
+html.compact-page .top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  padding: 5px 10px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--border);
+}
+html.compact-page[data-theme="light"] .top {
+  padding-bottom: 5px;
+}
+html.compact-page .top-title {
+  flex: 1 1 120px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+html.compact-page .top-title h1,
+html.compact-page #page-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+html.compact-page #page-sub {
+  font-size: 11px;
+  line-height: 1.2;
+}
+html.compact-page .search {
+  position: relative;
+  flex: 0 1 200px;
+  width: auto;
+  min-width: 110px;
+  order: 0;
+}
+html.compact-page .search input {
+  width: 100%;
+  padding-left: 28px;
+  padding-right: 6px;
+  min-height: 27px;
+  font-size: 12px;
+}
+html.compact-page .search-icon {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+}
+html.compact-page .compact-nav-toggle {
+  display: inline-flex;
+  flex: none;
+}
+html.compact-page .compact-dock-btn {
+  position: relative;
+  flex: none;
+  min-height: 28px;
+}
+html.compact-page .compact-dock-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+html.compact-page .compact-dock-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+html.compact-page #new-message {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  padding: 0 9px;
+}
+html.compact-page #new-message span {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+}
+html.compact-page .compact-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 35;
+}
+
+/* -- Korrektur gegen app.css @media (max-width: 900px) ------------------ */
+/* 1280x720 bei 150% Zoom = 853px CSS-Breite: bleibt hier ein kompaktes
+   Desktop-Layout mit fester Icon-Rail/Sidebar und einzeiligem Header. */
+@media (min-width: 761px) and (max-width: 900px) {
+  html.compact-page .nav {
+    position: static;
+    transform: none;
+    height: 100%;
+    box-shadow: none;
+    transition: none;
+  }
+  html.compact-page .menu-toggle { display: none; }
+  html.compact-page .compact-nav-toggle { display: inline-flex; }
+  html.compact-page .search {
+    order: 0;
+    width: auto;
+    flex: 0 1 165px;
+    min-width: 100px;
+  }
+}
+
+/* Alle kompakten Groessen auch unterhalb 900px beibehalten */
+@media (max-width: 900px) {
+  html.compact-page .btn { min-height: 28px; padding: 0 9px; font-size: 12.5px; }
+  html.compact-page .btn-small,
+  html.compact-page .mon-head .btn-small { min-height: 24px; padding: 0 7px; font-size: 11.5px; }
+  html.compact-page .btn-icon { width: 28px; min-width: 28px; min-height: 28px; padding: 0; }
+  html.compact-page input,
+  html.compact-page select { min-height: 28px; font-size: 12.5px; }
+  html.compact-page textarea { min-height: 84px; font-size: 12.5px; }
+  html.compact-page .input-small,
+  html.compact-page .mon-search,
+  html.compact-page .cfg-row input { min-height: 24px; font-size: 12px; }
+  html.compact-page .tab { min-height: 28px; font-size: 12.5px; }
+  html.compact-page .stat-label,
+  html.compact-page .stat-sub,
+  html.compact-page .hint,
+  html.compact-page .muted-nav,
+  html.compact-page .events time,
+  html.compact-page .mail-row-top,
+  html.compact-page .mail-row-meta,
+  html.compact-page .mon-list,
+  html.compact-page .dock-bar-text,
+  html.compact-page .chip,
+  html.compact-page .badge,
+  html.compact-page .kind,
+  html.compact-page .line,
+  html.compact-page .plain-log,
+  html.compact-page .plain-list,
+  html.compact-page .log-tail,
+  html.compact-page th { font-size: 11.5px; }
+  html.compact-page .mon-icon-btn { min-width: 26px; padding: 0 5px; }
+  html.compact-page .dock-main { padding: 0 10px 6px; }
+  html.compact-page .dock-bar { padding: 3px 10px; }
+  html.compact-page .top { padding: 5px 10px; gap: 6px; }
+  html.compact-page .requests { padding: 6px 10px 0; }
+  html.compact-page .nav-link,
+  html.compact-page .theme-btn { min-height: 25px; }
+}
+
+@media (max-width: 860px) {
+  html.compact-page #new-message {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+  }
+  html.compact-page #new-message span,
+  html.compact-page .compact-dock-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  html.compact-page .compact-dock-btn {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+  }
+}
+
+/* Sehr schmale Fenster (z. B. 1280x720 @ 175% Zoom = 731px): Drawer + Backdrop */
+@media (max-width: 760px) {
+  html.compact-page .nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 210px;
+    z-index: 40;
+    height: 100dvh;
+    transform: translateX(-100%);
+    transition: transform .18s ease;
+    box-shadow: 0 0 32px rgba(0, 0, 0, 0.45);
+  }
+  html.compact-page .nav.open { transform: none; }
+  html.compact-page .nav-link { min-height: 28px; font-size: 12.5px; }
+  html.compact-page .menu-toggle { display: inline-flex; flex: none; }
+  html.compact-page .compact-nav-toggle { display: none; }
+  html.compact-page .search {
+    order: 0;
+    width: auto;
+    flex: 0 1 150px;
+    min-width: 90px;
+  }
+}
+
+@media (max-width: 640px) {
+  html.compact-page .search {
+    flex: 0 1 120px;
+    min-width: 76px;
+  }
+}
+
+/* -- Monitor-Dock ------------------------------------------------------- */
+html.compact-page[data-compact-dock="hidden"] #dock {
+  display: none !important;
+}
+html.compact-page .dock-grip { height: 7px; }
+html.compact-page .dock-main { padding: 0 10px 6px; }
+html.compact-page .dock-bar { min-height: 30px; padding: 3px 10px; gap: 8px; }
+html.compact-page .mon-head { gap: 4px; }
+html.compact-page .mon-title { font-size: 12.5px; margin-right: 2px; gap: 5px; }
+html.compact-page .mon-search { width: 95px; min-width: 68px; }
+html.compact-page .mon-actions { gap: 4px; margin-left: auto; }
+html.compact-page .mon-list {
+  font-size: 11.5px;
+  line-height: 1.35;
+  padding: 5px 8px;
+}
+
+/* -- HUD / Lagezentrum -------------------------------------------------- */
+html.compact-page .hud { gap: 8px; }
+html.compact-page .hud-top {
+  grid-template-columns: minmax(180px, 1fr) 2.2fr;
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  html.compact-page .hud-top { grid-template-columns: minmax(0, 1fr); }
+}
+html.compact-page .hud-alarm { gap: 8px; }
+html.compact-page .hud-lamp {
+  width: 34px;
+  height: 34px;
+  font-size: 9.5px;
+  border-width: 2px;
+}
+html.compact-page .hud-alarm-title { font-size: 13px; margin: 0 0 2px; }
+html.compact-page .hud-reasons { padding-left: 15px; font-size: 12px; }
+html.compact-page .hud-rings { gap: 6px; }
+html.compact-page .hud-ring { min-width: 64px; }
+html.compact-page .hud-ring svg { width: 58px; height: 58px; }
+html.compact-page .hud-ring .ring-label { font-size: 10.5px; }
+html.compact-page .hud-ring-sub { font-size: 11px; }
+html.compact-page .hud-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+html.compact-page .hud-kpi .stat-value { font-size: 17px; }
+html.compact-page .hud-bars > svg { height: 84px; }
+html.compact-page .hud-sf > svg { height: 54px; }
+html.compact-page .hud-legend { gap: 8px; font-size: 11.5px; margin-top: 4px; }
+html.compact-page .hud-foot { font-size: 11.5px; }
+html.compact-page .hud-channel {
+  grid-template-columns: 84px minmax(0, 1fr) 68px;
+  gap: 6px;
+  font-size: 12px;
+}
+html.compact-page .hud-strip { height: 13px; }
+html.compact-page .daily-row {
+  grid-template-columns: minmax(0, 1.4fr) auto 72px;
+  gap: 8px;
+  padding: 5px 0;
+}
+html.compact-page .daily-num { font-size: 16px; }
+html.compact-page .daily-sub,
+html.compact-page .daily-cmp { font-size: 11.5px; }
+
+/* -- Chat / Convers / MeshCom ------------------------------------------- */
+html.compact-page .chat { gap: 7px; }
+html.compact-page .chat-head { gap: 6px; }
+html.compact-page .chat-title { gap: 8px; }
+html.compact-page .chat-log {
+  height: clamp(135px, calc(100dvh - 220px - var(--dock-h, 0px)), 58dvh);
+  padding: 8px;
+  gap: 5px;
+}
+html.compact-page .conv-chat .chat-log {
+  min-height: 130px;
+  max-height: clamp(135px, calc(100dvh - 245px - var(--dock-h, 0px)), 54dvh);
+}
+html.compact-page .bubble {
+  padding: 5px 9px;
+  font-size: 12.5px;
+  max-width: min(86%, 600px);
+  border-radius: 10px;
+}
+html.compact-page .bubble-head { font-size: 11px; gap: 6px; }
+html.compact-page .bubble-status { font-size: 11px; margin-top: 2px; }
+html.compact-page .bubble-own { margin-left: 22px; }
+html.compact-page .chat-input { gap: 6px; }
+html.compact-page .chat-input .input-call { flex: 0 0 110px; min-width: 85px; }
+html.compact-page .chat-input input:not(.input-call) { flex: 1 1 110px; min-width: 110px; }
+html.compact-page .bytes { font-size: 11.5px; }
+html.compact-page .line { font-size: 12px; }
+html.compact-page .chat-log .conv-plain,
+html.compact-page .chat-log .conv-line { font-size: 12px; padding: 2px 5px; }
+
+/* -- Postfach und BBS --------------------------------------------------- */
+html.compact-page .mail-split,
+html.compact-page .bbs-split {
+  grid-template-columns: minmax(210px, 36%) minmax(0, 1fr);
+  gap: 8px;
+}
+html.compact-page .mail-list-card { padding: 5px; }
+html.compact-page .mail-list {
+  max-height: clamp(170px, calc(100dvh - 165px - var(--dock-h, 0px)), 70dvh);
+}
+html.compact-page .list-actions { padding: 4px 5px 6px; }
+html.compact-page .mail-row { padding: 5px 8px; min-height: 30px; }
+html.compact-page .mail-row-top,
+html.compact-page .mail-row-meta { font-size: 11.5px; }
+html.compact-page .mail-reader { gap: 8px; min-height: 120px; }
+html.compact-page .mail-body { font-size: 12px; padding: 8px 10px; }
+html.compact-page .facts { gap: 3px 12px; font-size: 12px; }
+@media (max-width: 780px) {
+  html.compact-page .mail-split,
+  html.compact-page .bbs-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html.compact-page .mail-list { max-height: 185px; }
+}
+
+/* -- Einstellungen ------------------------------------------------------ */
+html.compact-page .settings-savebar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  gap: 8px;
+  z-index: 15;
+}
+html.compact-page .settings-savebar-copy {
+  text-align: left;
+  font-size: 12px;
+  flex: 1 1 200px;
+}
+html.compact-page .settings-savebar .settings-save-button {
+  width: auto;
+  min-height: 30px;
+  padding: 4px 14px;
+  font-size: 12.5px;
+}
+html.compact-page .cfg-section { padding: 0 9px; }
+html.compact-page .cfg-section > summary { min-height: 30px; font-size: 12.5px; }
+html.compact-page .cfg-rows { gap: 4px; padding-bottom: 8px; }
+html.compact-page .cfg-row {
+  grid-template-columns: minmax(110px, 175px) 1fr auto;
+  gap: 6px;
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  html.compact-page .cfg-row { grid-template-columns: 1fr auto; }
+}
+html.compact-page .setup-grid {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 10px;
+}
+
+/* -- Tabellen, Listen, Ereignisse --------------------------------------- */
+html.compact-page th,
+html.compact-page td {
+  padding: 4px 6px;
+  font-size: 12px;
+}
+html.compact-page th { font-size: 10.5px; }
+html.compact-page .ukw-table th,
+html.compact-page .ukw-table td { padding: 4px 7px; }
+html.compact-page .events li {
+  grid-template-columns: 52px 1fr;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+html.compact-page .events time { font-size: 11px; }
+html.compact-page .plain-log,
+html.compact-page .plain-list { font-size: 11.5px; }
+html.compact-page .log-tail { font-size: 11.5px; max-height: 320px; padding: 7px 9px; }
+html.compact-page .cmdbox { gap: 6px; }
+html.compact-page .inline-form { gap: 6px; }
+
+/* -- Rundruf ------------------------------------------------------------ */
+html.compact-page .bc-filter { gap: 5px; padding: 6px 8px; }
+html.compact-page .bc-filter-q {
+  width: 135px;
+  min-width: 95px;
+  min-height: 26px;
+  flex: 1 1 115px;
+}
+html.compact-page .bc-filter-call {
+  width: 118px;
+  min-width: 90px;
+  min-height: 26px;
+}
+html.compact-page .bc-filter-date { font-size: 11.5px; gap: 4px; }
+html.compact-page .bc-filter-date input[type="date"] {
+  min-height: 25px;
+  font-size: 11.5px;
+  padding: 0 5px;
+}
+html.compact-page .bc-filter-count { font-size: 11.5px; }
+html.compact-page button.bc-action-compact {
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+/* -- Bilder ------------------------------------------------------------- */
+html.compact-page .img-grid {
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+html.compact-page .img-card { padding: 8px; gap: 5px; }
+html.compact-page .img-placeholder { padding: 10px; gap: 6px; }
+html.compact-page .img-placeholder > .icon { width: 36px; height: 36px; }
+html.compact-page .img-progress { padding: 8px 10px; gap: 5px 8px; }
+
+/* -- S&F, Mail-Monitor, Mesh-Routing, Update ---------------------------- */
+html.compact-page .sf-rx-wrap {
+  height: clamp(170px, calc(100dvh - 260px - var(--dock-h, 0px)), 340px);
+}
+html.compact-page .mm-log {
+  height: clamp(170px, calc(100dvh - 190px - var(--dock-h, 0px)), 64dvh);
+  font-size: 11.5px;
+  padding: 6px 8px;
+}
+html.compact-page .mr-list {
+  max-height: clamp(170px, calc(100dvh - 190px - var(--dock-h, 0px)), 64dvh);
+  gap: 6px;
+}
+html.compact-page .mr-stat-box { padding: 6px 8px; }
+html.compact-page .mr-stat-box .stat-value { font-size: 15px; }
+html.compact-page .mr-port-chip { padding: 3px 6px; font-size: 11.5px; }
+html.compact-page .upd-grid { gap: 8px; margin-top: 8px; }
+@media (max-width: 760px) {
+  html.compact-page .upd-grid { grid-template-columns: minmax(0, 1fr); }
+}
+html.compact-page .upd-prepared-text { font-size: 1.15rem; margin: 4px 0 8px; }
+html.compact-page .upd-actions { gap: 6px; margin-top: 8px; }
+
+/* -- Dialoge und Toasts ------------------------------------------------- */
+html.compact-page .dialog {
+  padding: 12px 14px;
+  max-height: calc(100dvh - 16px);
+  width: min(540px, calc(100vw - 16px));
+}
+html.compact-page .dialog-wide { width: min(680px, calc(100vw - 16px)); }
+html.compact-page .dialog-actions {
+  margin-top: 10px;
+  gap: 6px;
+  position: sticky;
+  bottom: -12px;
+  background: var(--card);
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--border);
+}
+html.compact-page .toasts {
+  right: 8px;
+  bottom: calc(var(--dock-h, 0px) + 8px);
+  gap: 5px;
+  pointer-events: none;
+}
+html.compact-page .toast {
+  pointer-events: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* -- Kurze Viewport-Hoehen (z. B. 1280x720 bei 125%-175% Zoom) ---------- */
+@media (max-height: 620px) {
+  html.compact-page .nav { padding: 4px 6px; }
+  html.compact-page .nav .brand { padding: 1px 6px 4px; }
+  html.compact-page .nav-head { padding: 3px 6px 1px; font-size: 9px; }
+  html.compact-page .nav-link { min-height: 21px; padding: 1px 7px; font-size: 11.5px; }
+  html.compact-page .nav-foot { padding-top: 3px; gap: 1px; }
+  html.compact-page .nav-quit { margin-top: 2px; padding-top: 2px; }
+  html.compact-page .muted-nav { padding: 0 7px; font-size: 10.5px; }
+}
+@media (max-height: 580px) {
+  html.compact-page .top { padding: 4px 8px; min-height: 34px; }
+  html.compact-page .content { padding: 6px 8px 10px; gap: 6px; }
+  html.compact-page .card { padding: 6px 8px; }
+  html.compact-page .nav-link { min-height: 20px; padding: 1px 6px; font-size: 11.5px; }
+}
+@media (min-width: 761px) and (max-height: 580px) {
+  html.compact-page[data-compact-nav="rail"] .nav .nav-link {
+    min-height: 22px;
+    padding: 2px;
+  }
+}

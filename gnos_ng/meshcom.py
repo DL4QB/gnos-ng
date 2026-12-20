@@ -752,7 +752,9 @@ class MeshComGateway:
         self.log = logger
         self.dedup = Dedup()
         self._sock: Optional[socket.socket] = None
-        self._txq: "queue.Queue[Outgoing]" = queue.Queue()
+        self._txq: "queue.Queue[Outgoing]" = queue.Queue(maxsize=1024)
+        self._enqueue_lock = threading.Lock()
+        self._sending = None
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._last_tx = 0.0
@@ -802,11 +804,20 @@ class MeshComGateway:
         nicht mehr gesendet)."""
         with self._txq.mutex:
             items = list(self._txq.queue)
+        if self._sending is not None:
+            items.append(self._sending)
         return [i for i in items if i.state == "queued" and i.attempts == 0]
 
     # -- Senden ---------------------------------------------------------
     def send_lines(self, dst: str, lines: list[str], tag: object = None,
                    track: bool = True) -> list[Outgoing]:
+        with self._enqueue_lock:
+            if self._stop.is_set() or self._txq.qsize() + len(lines) > self._txq.maxsize:
+                self._trace(f"MESH send queue full or stopped: {dst}")
+                return []
+            return self._enqueue_lines(dst, lines, tag, track)
+
+    def _enqueue_lines(self, dst, lines, tag, track):
         now = time.time()
         out = []
         dst_up = dst.upper()
@@ -822,7 +833,7 @@ class MeshComGateway:
                     else:
                         # nur fuer die Anzeige: auch ihre Quittung im Monitor
                         self._watched().append(item)
-            self._txq.put(item)
+            self._txq.put_nowait(item)
             out.append(item)
         return out
 
@@ -860,6 +871,7 @@ class MeshComGateway:
                 item = self._txq.get(timeout=0.5)
             except queue.Empty:
                 continue
+            self._sending = item
             # Jede Zeile frühestens tx_delay nach dem Einreihen und nach
             # der vorherigen Zeile (globale Sendebremse ueber alle Chats).
             due = max(item.queued, self._last_tx) + self.tx_delay
@@ -916,8 +928,18 @@ class MeshComGateway:
         for item in retry:
             self._trace(f"MESH no ack from {item.dst} after "
                         f"{int(self.ack_timeout)} s, repeating: {item.text}")
+            with self._enqueue_lock:
+                try:
+                    self._txq.put_nowait(item)
+                except queue.Full:
+                    with self._track_lock:
+                        if item.state == "queued":
+                            item.state = "failed"
+                            if item in self._track:
+                                self._track.remove(item)
+                            failed.append(item)
+                    continue
             self._status(item, "retry")
-            self._txq.put(item)
         for item in failed:
             self._trace(f"MESH no ack from {item.dst} for: {item.text}")
             self._status(item, "failed")
@@ -1212,7 +1234,9 @@ class MeshComGateway:
                         f"not assigned (sent before opening)")
 
         def order(m):
-            return (0, int(m.msgnum)) if m.msgnum.isdigit() else (1, 0)
+            if m.msgnum.isdigit() and opener.isdigit():
+                return (0, (int(m.msgnum) - int(opener)) % 1000)
+            return (1, 0)
         for m in sorted(msgs, key=order):
             self._trace(f"MESH RX {m.src}: assigned late (came before opening)")
             self._deliver(m)
