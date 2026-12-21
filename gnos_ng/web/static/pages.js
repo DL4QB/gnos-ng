@@ -70,88 +70,133 @@ function formDialog(title, fields, submitText, onSubmit, wide = false) {
 }
 
 // -- Mailbox ---------------------------------------------------------------------
+function compareNames(a, b) {
+  return String(a || "").localeCompare(String(b || ""), dateLocale(),
+    { sensitivity: "base", numeric: true });
+}
+
 export function bbsPage(main) {
   const page = { info: null, rubric: Number(state.param) || null, msgs: [], current: null, destroyed: false,
                  view: "rubric", since: null, check: null, last: 0,
-                 rubricFilter: "", rubricsExpanded: false,
+                 rubricHideEmpty: false,
                  sevenPlus: [], sevenPlusId: null, sevenPlusCount: 0 };
   const head = el("div", { class: "tabbar bbs-topbar" });
-  const rubricsTitle = el("h2", { class: "bbs-rubrics-title" });
-  const rubricFilterInput = el("input", {
-    type: "search", class: "input-small bbs-rubric-filter",
-    autocomplete: "off", spellcheck: "false",
-    placeholder: t("bbs.rubrics.filter"),
-    "aria-label": t("bbs.rubrics.filter"),
+  const rubricBar = el("div", { class: "bbs-rubric-bar" });
+  const rubricPickerBtn = el("button", {
+    type: "button", class: "btn bbs-rubric-picker", "aria-haspopup": "dialog",
+    onclick: openRubricPicker,
   });
-  const rubricsExpandBtn = el("button", {
-    type: "button", class: "btn btn-small", "aria-expanded": "false",
-  });
-  const rubricsTools = el("div", { class: "bbs-rubrics-tools" }, rubricFilterInput, rubricsExpandBtn);
-  const rubricsHead = el("div", { class: "bbs-rubrics-head" }, rubricsTitle, rubricsTools);
-  const rubricsGrid = el("div", { class: "bbs-rubric-grid", role: "tablist", "aria-label": t("nav.bbs") });
-  const rubricsBox = el("section", { class: "card bbs-rubrics-card", hidden: true }, rubricsHead, rubricsGrid);
+  rubricBar.append(rubricPickerBtn);
   const list = el("div", { class: "mail-list", role: "list" });
   const reader = el("section", { class: "card mail-reader", "aria-live": "polite" });
   const syncLine = el("p", { class: "muted" });
-  main.replaceChildren(head, syncLine, rubricsBox,
+  main.replaceChildren(head, syncLine, rubricBar,
     el("div", { class: "mail-split bbs-split" }, el("section", { class: "card mail-list-card" }, list), reader));
 
   function sortedRubrics() {
     const raw = (page.info && Array.isArray(page.info.rubrics)) ? page.info.rubrics : [];
-    return raw.slice().sort((a, b) =>
-      String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base", numeric: true }));
+    return raw.slice().sort((a, b) => compareNames(a.name, b.name));
   }
 
-  function renderRubricsGrid() {
+  function renderRubricPicker() {
     const rubrics = sortedRubrics();
+    const active = page.rubric ? rubrics.find((r) => r.id === page.rubric) : null;
+    rubricBar.hidden = !rubrics.length;
+    rubricPickerBtn.disabled = !rubrics.length;
     if (!rubrics.length) {
-      rubricsBox.hidden = true;
+      rubricPickerBtn.replaceChildren(el("span", { text: t("bbs.norubric") }));
       return;
     }
-    rubricsBox.hidden = false;
-    const active = page.view === "rubric" ? rubrics.find((r) => r.id === page.rubric) : null;
-    rubricsTitle.replaceChildren(
-      el("span", { text: t("bbs.rubrics.count", { n: rubrics.length }) }),
-      active ? el("span", { class: "badge badge-neutral mono", text: `${active.name} (${active.count})` }) : null);
-    rubricFilterInput.hidden = rubrics.length < 8;
-    rubricsExpandBtn.hidden = rubrics.length <= 14;
-    rubricsTools.hidden = rubricFilterInput.hidden && rubricsExpandBtn.hidden;
-    rubricsExpandBtn.setAttribute("aria-expanded", String(page.rubricsExpanded));
-    rubricsExpandBtn.textContent = t(page.rubricsExpanded ? "bbs.rubrics.collapse" : "bbs.rubrics.expand");
-    rubricsGrid.classList.toggle("is-expanded", page.rubricsExpanded);
+    rubricPickerBtn.replaceChildren(
+      icon("list"),
+      el("span", { class: "bbs-rubric-picker-label", text: t("bbs.rubric") }),
+      active ? el("span", { class: "bbs-rubric-picker-name", text: active.name }) : null,
+      active ? el("span", { class: "bbs-rubric-count", text: String(active.count) }) : null,
+      el("span", { class: "bbs-rubric-picker-caret", "aria-hidden": "true", text: "▾" }));
+    const label = active
+      ? t("bbs.rubrics.open", { name: active.name, n: active.count })
+      : t("bbs.rubrics.choose");
+    rubricPickerBtn.setAttribute("aria-label", label);
+    rubricPickerBtn.title = label;
+  }
 
-    const q = page.rubricFilter.trim().toLowerCase();
-    const shown = q ? rubrics.filter((r) => String(r.name || "").toLowerCase().includes(q)) : rubrics;
-    if (!shown.length) {
-      rubricsGrid.replaceChildren(el("p", { class: "empty bbs-rubric-empty", text: t("bbs.rubrics.filter.empty") }));
-      return;
-    }
-    rubricsGrid.replaceChildren(...shown.map((r) => el("button", {
-      class: `bbs-rubric-btn${r.count ? "" : " is-empty"}`,
-      type: "button",
-      role: "tab",
-      title: `${r.name} (${r.count})`,
-      "aria-selected": String(page.view === "rubric" && r.id === page.rubric),
-      onclick: () => {
-        page.view = "rubric";
-        page.rubric = r.id;
-        page.current = null;
-        history.replaceState(null, "", `#bbs/${r.id}`);
-        renderHead();
-        loadList();
-      } },
+  function selectRubric(id) {
+    if (!sortedRubrics().some((r) => r.id === id)) return;
+    page.view = "rubric";
+    page.rubric = id;
+    page.current = null;
+    history.replaceState(null, "", `#bbs/${id}`);
+    renderHead();
+    loadList();
+  }
+
+  function openRubricPicker() {
+    const rubrics = sortedRubrics();
+    if (!rubrics.length) return;
+    const dlg = document.getElementById("form-dialog");
+    if (!dlg) return;
+    const filterInput = el("input", {
+      type: "search", class: "input-small bbs-rubric-dialog-filter",
+      autocomplete: "off", spellcheck: "false",
+      placeholder: t("bbs.rubrics.filter"),
+      "aria-label": t("bbs.rubrics.filter"),
+    });
+    const hideEmptyBox = el("input", { type: "checkbox" });
+    hideEmptyBox.checked = Boolean(page.rubricHideEmpty);
+    const hideEmptyLabel = el("label", { class: "bbs-rubric-hide-empty" },
+      hideEmptyBox, el("span", { text: t("bbs.rubrics.only_nonempty") }));
+    const dialogList = el("div", {
+      class: "bbs-rubric-dialog-list", role: "listbox", "aria-label": t("bbs.rubrics.choose"),
+    });
+    const renderList = () => {
+      const q = filterInput.value.trim().toLowerCase();
+      const shown = rubrics.filter((r) => {
+        if (q && !String(r.name || "").toLowerCase().includes(q)) return false;
+        if (!hideEmptyBox.checked) return true;
+        return Boolean(r.count) || r.id === page.rubric;
+      });
+      if (!shown.length) {
+        dialogList.replaceChildren(el("p", { class: "empty bbs-rubric-empty", text: t("bbs.rubrics.filter.empty") }));
+        return;
+      }
+      dialogList.replaceChildren(...shown.map((r) => el("button", {
+        class: `bbs-rubric-dialog-item${r.count ? "" : " is-empty"}`,
+        type: "button",
+        role: "option",
+        "aria-selected": String(page.view === "rubric" && r.id === page.rubric),
+        onclick: () => { dlg.close(); selectRubric(r.id); },
+      },
       el("span", { class: "bbs-rubric-name", text: r.name }),
       el("span", { class: "bbs-rubric-count", text: String(r.count) }))));
+    };
+    const chooseFirst = () => {
+      const first = dialogList.querySelector(".bbs-rubric-dialog-item");
+      if (first) first.click();
+    };
+    filterInput.addEventListener("input", renderList);
+    hideEmptyBox.addEventListener("change", () => {
+      page.rubricHideEmpty = hideEmptyBox.checked;
+      renderList();
+    });
+    filterInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); chooseFirst(); }
+      else if (ev.key === "ArrowDown") {
+        const first = dialogList.querySelector(".bbs-rubric-dialog-item");
+        if (first) { ev.preventDefault(); first.focus(); }
+      }
+    });
+    dlg.replaceChildren(el("div", { class: "stack bbs-rubric-dialog-body" },
+      el("div", { class: "bbs-rubric-dialog-head" },
+        el("h2", { text: t("bbs.rubrics.choose") }),
+        el("span", { class: "badge badge-neutral", text: t("bbs.rubrics.count", { n: rubrics.length }) })),
+      el("div", { class: "bbs-rubric-dialog-tools" }, filterInput, hideEmptyLabel),
+      dialogList,
+      el("div", { class: "dialog-actions" },
+        el("button", { class: "btn", type: "button", text: t("common.close"), onclick: () => dlg.close() }))));
+    renderList();
+    dlg.showModal();
+    filterInput.focus();
   }
-
-  rubricFilterInput.addEventListener("input", () => {
-    page.rubricFilter = rubricFilterInput.value;
-    renderRubricsGrid();
-  });
-  rubricsExpandBtn.addEventListener("click", () => {
-    page.rubricsExpanded = !page.rubricsExpanded;
-    renderRubricsGrid();
-  });
 
   async function load() {
     if (page.since === null) {
@@ -196,7 +241,7 @@ export function bbsPage(main) {
     syncLine.textContent = [t("bbs.call", { call: i.call }),
       i.sync.target ? i.sync.line : t("bbs.local"),
       i.keep_days ? t("bbs.keep", { n: i.keep_days }) : ""].filter(Boolean).join(" · ");
-    renderRubricsGrid();
+    renderRubricPicker();
   }
 
   let listGen = 0;
@@ -379,7 +424,7 @@ export function bbsPage(main) {
   }
 
   function write(prefill) {
-    const rubric = el("select", {}, page.info.rubrics.map((r) => el("option", { value: String(r.id), text: r.name,
+    const rubric = el("select", {}, sortedRubrics().map((r) => el("option", { value: String(r.id), text: r.name,
       selected: r.id === page.rubric ? true : null })));
     const dist = el("select", {}, [
       el("option", { value: "", text: t("bbs.dist.default") }),
@@ -516,8 +561,7 @@ export function bbsPage(main) {
     (sync.server_rubrics || []).forEach((r) => add(r && r.name, r && r.count));
     ((page.info && page.info.rubrics) || []).forEach((r) => add(r && r.name, r && r.count));
     (sync.rubrics || []).forEach((n) => add(n, null));
-    const merged = [...map.values()].sort((a, b) =>
-      a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    const merged = [...map.values()].sort((a, b) => compareNames(a.name, b.name));
 
     const boxes = [];
     const list = el("div", { class: "sync-rubric-list" }, merged.map((r) => {

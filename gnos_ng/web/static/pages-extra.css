@@ -84,59 +84,98 @@ tr[class*="stn-c"] .call {
   line-height: 1.35;
 }
 
-/* -- Mailbox-Rubriken: alphabetisches Raster mit Filter ----------------- */
+/* -- Mailbox-Rubriken: kompakter Waehler mit Suchdialog ---------------- */
 .bbs-topbar {
   align-items: center;
 }
-.bbs-rubrics-card {
-  display: grid;
+.bbs-rubric-bar {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  margin-top: 8px;
+  min-width: 0;
 }
-.bbs-rubrics-head {
+.bbs-rubric-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  max-width: min(100%, 460px);
+  min-width: 0;
+  padding: 4px 12px;
+  font-weight: 600;
+}
+.bbs-rubric-picker-label {
+  color: var(--muted);
+  font-weight: 500;
+}
+.bbs-rubric-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.bbs-rubric-picker-caret {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.bbs-rubric-dialog-body {
+  gap: 12px;
+}
+.bbs-rubric-dialog-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
-.bbs-rubrics-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.bbs-rubric-dialog-head h2 {
   margin: 0;
 }
-.bbs-rubrics-tools {
+.bbs-rubric-dialog-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bbs-rubric-dialog-filter {
+  flex: 1 1 220px;
+  width: auto;
+  min-height: 36px;
+}
+.bbs-rubric-hide-empty {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-  margin-left: auto;
+  cursor: pointer;
+  font-weight: 400;
+  color: var(--text);
 }
-.bbs-rubric-filter {
-  width: min(190px, 100%);
-  min-height: 32px;
+.bbs-rubric-hide-empty input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
-.bbs-rubric-grid {
+.bbs-rubric-dialog-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 6px;
-  max-height: 148px;
+  max-height: min(52vh, 460px);
   overflow-y: auto;
-  padding-right: 2px;
+  padding: 4px 2px 4px 0;
 }
-.bbs-rubric-grid.is-expanded {
-  max-height: none;
-  overflow-y: visible;
-}
-.bbs-rubric-btn {
+.bbs-rubric-dialog-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 32px;
-  padding: 4px 9px;
+  min-height: 34px;
+  padding: 4px 10px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--bg);
@@ -147,21 +186,21 @@ tr[class*="stn-c"] .call {
   text-align: left;
   min-width: 0;
 }
-.bbs-rubric-btn.is-empty {
+.bbs-rubric-dialog-item.is-empty {
   opacity: 0.72;
 }
-.bbs-rubric-btn:hover {
+.bbs-rubric-dialog-item:hover {
   border-color: var(--accent);
   opacity: 1;
 }
-.bbs-rubric-btn[aria-selected="true"] {
+.bbs-rubric-dialog-item[aria-selected="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 700;
   opacity: 1;
 }
-[data-ui="hud"] .bbs-rubric-btn[aria-selected="true"] {
+[data-ui="hud"] .bbs-rubric-dialog-item[aria-selected="true"] {
   box-shadow: 0 0 8px rgba(43, 227, 255, 0.25);
 }
 .bbs-rubric-name {
@@ -183,11 +222,11 @@ tr[class*="stn-c"] .call {
   background: var(--neutral-bg);
   color: var(--text);
 }
-.bbs-rubric-btn.is-empty .bbs-rubric-count {
+.bbs-rubric-dialog-item.is-empty .bbs-rubric-count {
   color: var(--muted);
   font-weight: 500;
 }
-.bbs-rubric-btn[aria-selected="true"] .bbs-rubric-count {
+.bbs-rubric-dialog-item[aria-selected="true"] .bbs-rubric-count {
   background: var(--accent);
   color: var(--accent-text);
 }

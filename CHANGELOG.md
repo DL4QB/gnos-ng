@@ -5,6 +5,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.43 – 21.12.2026
+
+- BBS-Weboberflaeche: Rubriken werden ueber einen kompakten Knopf („Rubrik: …“) mit Suchdialog gewaehlt statt ueber eine dauerhafte Kachelwand; Nachrichtenliste und Lesefenster behalten ihren Platz.
+- Suchdialog mit alphabetischer Rubrikliste, Zaehlern, Filter, „Leere ausblenden“ und Tastaturbedienung (Enter/Pfeil unten); Sortierung fuer Waehler, Sync-Auswahl und Schreib-Dropdown einheitlich (Gross-/Kleinschreibung und Umlaute beachtet).
+
 ## 0.47.42 – 21.12.2026
 
 - BBS-Abgleich: Bei bestehenden Stationen wird die alte voreingestellte Abo-Zeile `Technik` in `bbs_sync.ini` beim Update einmalig geleert; eigene Listen und die Weboberflaechen-Form `[rubrics]` bleiben unveraendert. Lokale Nachrichten bleiben erhalten.

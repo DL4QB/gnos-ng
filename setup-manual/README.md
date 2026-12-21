@@ -1,6 +1,6 @@
 # Setup manuals
 
-Beginner-friendly, illustrated setup manuals for gnos-ng 0.47.42 (written in German):
+Beginner-friendly, illustrated setup manuals for gnos-ng 0.47.43 (written in German):
 
 - [SETUP-MANUAL-LINUX.pdf](../SETUP-MANUAL-LINUX.pdf)
 - [SETUP-MANUAL-WINDOWS.pdf](../SETUP-MANUAL-WINDOWS.pdf)

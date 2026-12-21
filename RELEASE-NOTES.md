@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.43 – 21.12.2026
+
+- BBS-Mailbox: Rubriken-Auswahl jetzt als kompakter Knopf mit Suchdialog statt grosser Kachelwand
+- Rubriken alphabetisch sortiert (auch Sync-Auswahl und Schreib-Dialog), mit Filter und „Leere ausblenden“
+
 ## 0.47.42 – 21.12.2026
 
 - Bestehende Stationen verlieren das alte Standard-Abo der BBS-Rubrik Technik einmalig automatisch
