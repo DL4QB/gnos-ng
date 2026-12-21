@@ -5,6 +5,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.42 – 21.12.2026
+
+- BBS-Abgleich: Bei bestehenden Stationen wird die alte voreingestellte Abo-Zeile `Technik` in `bbs_sync.ini` beim Update einmalig geleert; eigene Listen und die Weboberflaechen-Form `[rubrics]` bleiben unveraendert. Lokale Nachrichten bleiben erhalten.
+
 ## 0.47.41 – 21.12.2026
 
 - 1:1-Chat: Der Basisruf (SSID 0) wird zusaetzlich als Chat-Adresse angenommen; `c CALL` ohne SSID ruft den Basisruf, auch im Web. Die eigene SSID bleibt fuer Baken, Quelladresse und direkte Anrufe erhalten.

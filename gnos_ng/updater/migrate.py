@@ -354,6 +354,61 @@ def _step_presence_http_fallback(ctx):
     return "presence_urls updated"
 
 
+def _step_clear_technik_default(ctx):
+    """Alte bbs_sync.ini-Vorgabe (rubrics = Technik) bei Bestandsstationen leeren.
+
+    Seit 0.47.30 legt GNOS neue bbs_sync.ini ohne abonnierte Rubrik an.  Bei
+    aelteren Stationen steht noch die fruehere Vorgabe ``[bbs_sync]
+    rubrics = Technik``; sie wird hier einmalig geleert, damit kein dauernder
+    Rubrik-Abgleich mehr angefragt wird.  Eigene Listen (mehr als nur Technik)
+    und die Weboberflaechen-Form ``[rubrics]`` bleiben unveraendert.  Format,
+    Kommentare, Zeilenenden und Rechte bleiben erhalten.
+    """
+    cfg_path = Path(ctx["config"])
+    path = cfg_path.resolve().parent / "bbs_sync.ini"
+    if not path.is_file():
+        return "no bbs_sync.ini"
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    sections = _sections(lines)
+    if "rubrics" in sections:
+        return "custom [rubrics] kept"
+    sec = sections.get("bbs_sync")
+    if not sec:
+        return "nothing to do"
+    start, end, _keys = sec
+    changed = False
+    for i in range(start + 1, end):
+        m = re.match(r"^(\s*rubrics\s*=\s*)([^;#\r\n]*)(.*)$", lines[i], re.IGNORECASE)
+        if not m:
+            continue
+        value = m.group(2).strip()
+        tokens = [tok for tok in re.split(r"[,;\s]+", value) if tok]
+        if len(tokens) == 1 and tokens[0].lower() == "technik":
+            rest = m.group(3)
+            suffix = (" " + rest.lstrip()) if rest.strip() else ""
+            lines[i] = m.group(1).rstrip() + suffix
+            changed = True
+    if not changed:
+        return "nothing to do"
+    mode = None
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        pass
+    tmp = path.with_name(path.name + ".gnos-update")
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(nl.join(lines) + nl)
+    if mode is not None:
+        try:
+            os.chmod(tmp, mode)
+        except OSError:
+            pass
+    os.replace(tmp, path)
+    return "old default rubric Technik removed"
+
+
 STEPS = [
     ("0.42.0", "self-update support", _step_noop),
     ("0.42.6", "AX.25 air defaults", _step_ax25_air),
@@ -367,6 +422,7 @@ STEPS = [
     ("0.47.9", "Mesh routing timing defaults", _step_mesh_timing),
     ("0.47.29", "Digipeat on by default", _step_digipeat_on),
     ("0.47.37", "MeshCom presence HTTP fallback", _step_presence_http_fallback),
+    ("0.47.42", "Clear old default Technik BBS subscription", _step_clear_technik_default),
 ]
 
 

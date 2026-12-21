@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.42 – 21.12.2026
+
+- Bestehende Stationen verlieren das alte Standard-Abo der BBS-Rubrik Technik einmalig automatisch
+- Eigene Abolisten und bewusst in der Weboberflaeche gewaehlte Rubriken bleiben erhalten; weniger Funkverkehr bei Stationen, die Technik nie gelesen haben
+
 ## 0.47.41 – 21.12.2026
 
 - Chat ohne SSID: c DL1ABC ruft den Basisruf (SSID 0); GNOS-Stationen nehmen ihn zusaetzlich zur eigenen SSID an, die eigene SSID bleibt erhalten
