@@ -5,6 +5,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.45 – 21.12.2026
+
+- 1:1-Chat/HAMNET: Ziele, deren Basisruf ueber HAMNET angemeldet ist, werden immer direkt ohne Digipeater-/Mesh-Weg gerufen (auch wenn ein Weg angegeben oder eine Mesh-Route vorhanden ist). Ein direkter Kandidat unterdrueckt via-Routen auch beim Basis-Treffer ueber eine andere SSID; Cross-Medium-Wege ueber ein Gateway bleiben erhalten.
+
 ## 0.47.44 – 21.12.2026
 
 - Mesh-Routing/HAMNET: Angemeldete HAMNET-Server-Clients gelten als direkter, bidirektionaler Mesh-Nachbar (auch bei minimalem HELLO ohne Nachbarliste wie gnos-mobile) und werden waehrend der TCP-Anmeldung frisch gehalten; der Server nimmt sie mit `+` ins HELLO auf, andere Stationen lernen die Route.

@@ -289,7 +289,9 @@ class RMeshMixin:
         try:
             from ..link import MAX_DIGIS
             cands = self._rmesh_routes_for((dest or "").upper())
-            if not cands or cands[0].hops < 2:
+            # Ein direkter Nachbar (auch als Basis-Treffer ueber eine andere SSID)
+            # braucht keinen Digipeater; er hat Vorrang vor allen via-Routen.
+            if not cands or any(route.hops < 2 for route in cands):
                 return []
             out, seen = [], set()
             for route in cands:

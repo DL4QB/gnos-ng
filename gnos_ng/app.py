@@ -6638,6 +6638,38 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                     f"calling anyway", "warn")
         return False
 
+    def _direct_hamnet_port(self, target: str, explicit: Optional[str] = None):
+        """HAMNET-Port, auf dem der Basisruf direkt erreichbar ist (sonst None).
+
+        Auf HAMNET sehen sich alle angemeldeten Stationen direkt; ein
+        Digipeater-Weg aus dem Mesh-Routing ist dort nie noetig und scheitert.
+        """
+        try:
+            from .hamnet import reachable_bases
+        except Exception:
+            return None
+        base = (target or "").strip().upper().split("-")[0]
+        if not base:
+            return None
+        usable = list(self._usable_ports())
+        exp = None
+        if explicit:
+            exp = self.ports.get(str(explicit).strip().lower())
+            if exp is None or exp not in usable:
+                return None
+        for port in ([exp] if exp is not None else usable):
+            if port is None:
+                continue
+            modem = (getattr(getattr(port, "cfg", None), "modem", "") or "").lower()
+            if modem not in ("hamnet", "hamnet-server"):
+                continue
+            try:
+                if base in reachable_bases(port):
+                    return port
+            except Exception:
+                continue
+        return None
+
     def _chat_route_attempts(self, target: str,
                              explicit: Optional[str] = None) -> list:
         """Digipeater-Wege fuer den 1:1-Chat aus dem Mesh-Routing planen."""
@@ -6743,7 +6775,13 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         digis = [d.upper() for d in digis]
         attempts = []
-        if not digis:
+        direct_hamnet = self._direct_hamnet_port(target, explicit)
+        if direct_hamnet is not None:
+            # Im HAMNET sind alle angemeldeten Stationen direkt erreichbar:
+            # immer direkt rufen, nicht ueber Digipeater/Mesh-Routen.
+            explicit = direct_hamnet.name
+            digis = []
+        elif not digis:
             attempts = self._chat_route_attempts(target, explicit)
         if attempts:
             first = attempts[0]

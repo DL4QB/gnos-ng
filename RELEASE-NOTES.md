@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.45 – 21.12.2026
+
+- 1:1-Chat auf HAMNET ruft Ziele mit angemeldetem Basisruf immer direkt ohne Digipeater-/Mesh-Weg; auch ein angegebener Weg wird auf HAMNET verworfen
+- Cross-Medium-Wege ueber ein Gateway (z. B. HAMNET-Client zu UKW-Ziel) funktionieren weiter wie bisher
+
 ## 0.47.44 – 21.12.2026
 
 - HAMNET-Clients sind bidirektionale Mesh-Nachbarn und werden im HELLO mit + angekuendigt, auch bei minimalen Clients wie gnos-mobile
