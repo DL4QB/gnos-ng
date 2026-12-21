@@ -5,6 +5,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.44 – 21.12.2026
+
+- Mesh-Routing/HAMNET: Angemeldete HAMNET-Server-Clients gelten als direkter, bidirektionaler Mesh-Nachbar (auch bei minimalem HELLO ohne Nachbarliste wie gnos-mobile) und werden waehrend der TCP-Anmeldung frisch gehalten; der Server nimmt sie mit `+` ins HELLO auf, andere Stationen lernen die Route.
+- UKW/HAMNET-Spiegel: Rahmen an aktuell auf HAMNET angemeldete Clients werden nicht mehr roh gespiegelt; ein HAMNET-Client kann einen UKW-Direktruf so nicht mehr als direkten HAMNET-Anruf annehmen und ohne Rueckweg beantworten.
+
 ## 0.47.43 – 21.12.2026
 
 - BBS-Weboberflaeche: Rubriken werden ueber einen kompakten Knopf („Rubrik: …“) mit Suchdialog gewaehlt statt ueber eine dauerhafte Kachelwand; Nachrichtenliste und Lesefenster behalten ihren Platz.

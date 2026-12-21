@@ -136,6 +136,25 @@ class DigipeatMixin:
             return 0
         if _is_broadcast_like(frame.info) and not include_broadcast:
             return 0
+        # Rahmendestination ist ein aktuell auf HAMNET angemeldeter Client:
+        # nicht roh spiegeln. Sonst wuerde der Client den gespiegelten
+        # UKW-Rahmen als direkten HAMNET-Anruf annehmen und ohne Rueckweg
+        # antworten. Die echte Weiterleitung mit Digipeater-Pfad erledigt
+        # _digipeat_path, wenn die Station ueber CSL gerufen wird.
+        try:
+            from .hamnet import reachable_bases
+            dst_base = frame.dst.call.upper()
+            for target in getattr(self, "ports", {}).values():
+                if target is source_port or not getattr(target, "running", False):
+                    continue
+                modem = getattr(getattr(target, "cfg", None), "modem", "")
+                if modem == "hamnet-server" and dst_base in reachable_bases(target):
+                    stats = getattr(self, "_rmesh_stats", None)
+                    if isinstance(stats, dict):
+                        stats["mirror_skipped"] = stats.get("mirror_skipped", 0) + 1
+                    return 0
+        except Exception:
+            pass
 
         try:
             self._hamnet_mirror_queue.put_nowait(

@@ -99,7 +99,15 @@ class RMeshMixin:
             src = str(frame.src).upper()
             direct = not frame.digis
             if frame.type == "UI" and mf.is_mesh_text(frame.text(300)):
-                return self._rmesh_core.on_text(frame.text(300), src, name, kind, direct)
+                assume_bidir = False
+                if kind == "HAMNET" and getattr(getattr(port, "cfg", None), "modem", "") == "hamnet-server":
+                    try:
+                        from ..hamnet import reachable_bases
+                        assume_bidir = src.split("-")[0] in reachable_bases(port)
+                    except Exception:
+                        assume_bidir = False
+                return self._rmesh_core.on_text(frame.text(300), src, name, kind,
+                                                direct, assume_bidir=assume_bidir)
             self._rmesh_core.observe_frame(src, name, kind, direct)
         except Exception:
             self.log.exception("mesh routing: rx failed")
@@ -164,6 +172,7 @@ class RMeshMixin:
             else:
                 self._rmesh_next[pname] = mono + random.uniform(*BUSY_RETRY)
         self._rmesh_links_alive()
+        self._rmesh_hamnet_clients_alive()
         core.tick()
         for msg in core.pop_hello_logs():
             self.log.info(msg)
@@ -193,6 +202,31 @@ class RMeshMixin:
         if ok:
             core.note_hello_sent()
         return ok
+
+    def _rmesh_hamnet_clients_alive(self) -> None:
+        """Angemeldete HAMNET-Server-Clients halten ihren Mesh-Nachbarn frisch.
+
+        Der HAMNET-Server verteilt unsere HELLOs an alle angemeldeten Clients;
+        ein minimaler Client (z. B. gnos-mobile) sendet sein HELLO aber nicht
+        periodisch. Solange die TCP-Anmeldung besteht, gelten vorhandene
+        HAMNET-Nachbarn dieses Grundrufzeichens deshalb weiter als aktiv."""
+        try:
+            from ..hamnet import reachable_bases
+            core = self._rmesh_core
+            if core is None:
+                return
+            for port in list(getattr(self, "ports", {}).values()):
+                if not getattr(port, "running", False):
+                    continue
+                if getattr(getattr(port, "cfg", None), "modem", "") != "hamnet-server":
+                    continue
+                for base in reachable_bases(port):
+                    try:
+                        core.link_alive(base, "HAMNET")
+                    except Exception:
+                        pass
+        except Exception:
+            self.log.exception("mesh routing: hamnet keepalive failed")
 
     def _rmesh_links_alive(self) -> None:
         """Offene Verbindungen (Abgleich, Mail, Chat) halten Nachbar und Routen frisch."""

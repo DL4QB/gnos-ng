@@ -139,7 +139,7 @@ class MeshCore:
 
     # -- Empfang --------------------------------------------------------
     def on_text(self, text: str, src: str, port: str, medium: str,
-                direct: bool = True) -> bool:
+                direct: bool = True, assume_bidir: bool = False) -> bool:
         """Mesh-Frame auswerten.  True = Text war ein Mesh-Frame (verbraucht)."""
         if not mf.is_mesh_text(text):
             return False
@@ -151,7 +151,7 @@ class MeshCore:
         src = (src or "").upper()
         self._note_known(msg, src)
         if isinstance(msg, mf.Hello):
-            self._on_hello(msg, src, port, medium)
+            self._on_hello(msg, src, port, medium, assume_bidir=assume_bidir)
         else:
             self.dsr.handle(msg, src, port, medium)
         return True
@@ -205,7 +205,8 @@ class MeshCore:
             self._count("mirror_ignored")
         self.neighbors.observe_frame((src or "").upper(), port, medium, direct)
 
-    def _on_hello(self, hello: mf.Hello, src: str, port: str, medium: str) -> None:
+    def _on_hello(self, hello: mf.Hello, src: str, port: str, medium: str,
+                  assume_bidir: bool = False) -> None:
         prev = self.neighbors.get(src, medium)
         is_new = prev is None or prev.heard_only
         prev_bidir = prev.bidir if prev is not None else False
@@ -213,6 +214,13 @@ class MeshCore:
         self._count("hello_rx")
         if nb is None:
             return
+        if assume_bidir:
+            # Angemeldeter HAMNET-Server-Client: der Server verteilt unsere
+            # HELLOs an genau diesen Client, also ist die Strecke bidirektional,
+            # auch wenn ein minimaler Client (wie gnos-mobile) keine eigene
+            # Nachbarliste im HELLO mitschickt.
+            nb.they_hear_me = True
+            nb.they_hear_me_at = self._clock()
         now_bidir = nb.bidir
         with self._lock:
             self._down.discard((self.own, nb.call))

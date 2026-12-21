@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.44 – 21.12.2026
+
+- HAMNET-Clients sind bidirektionale Mesh-Nachbarn und werden im HELLO mit + angekuendigt, auch bei minimalen Clients wie gnos-mobile
+- Gespiegelte UKW-Rahmen an angemeldete HAMNET-Clients werden nicht mehr roh zugestellt; verhindert falsche Direktantworten nur auf HAMNET
+
 ## 0.47.43 – 21.12.2026
 
 - BBS-Mailbox: Rubriken-Auswahl jetzt als kompakter Knopf mit Suchdialog statt grosser Kachelwand
