@@ -5,21 +5,33 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.41 – 21.12.2026
+
+- 1:1-Chat: Der Basisruf (SSID 0) wird zusaetzlich als Chat-Adresse angenommen; `c CALL` ohne SSID ruft den Basisruf, auch im Web. Die eigene SSID bleibt fuer Baken, Quelladresse und direkte Anrufe erhalten.
+- Mesh-Routing: 1:1-Verbindungen setzen den Digipeater-Weg automatisch aus der Route (auch medienuebergreifend und im gleichen Medium), hoechstens 2 Digipeater. Bei Timeout wird die naechste Route versucht und der Hinweis angezeigt.
+- Neubau der Wegewahl am Gateway nutzt direkte Mesh-Nachbarn zur Portwahl (zuverlaessiger als MHeard, besonders zwischen UKW und HAMNET).
+- Service-Rufzeichen (Mailbox, Convers-Raum) duerfen nicht auf der eigenen Basis (SSID 0) liegen; Warnung/Abweisung. Schalter `ax25.chat_base_alias` und `mesh_route.chat_routing` Standard an, nur in der gnos.ini aenderbar.
+
+## 0.47.40 – 21.12.2026
+
+- BBS-Forward: White-Pages-Aktualisierungen, die als privates Proposal mit Empfaengerfeld `WP` eingehen (z. B. von DB0RES), werden als White Pages uebernommen statt als unzustellbare Postfach-Mail an `WP` zu scheitern.
+- BBS-Forward: private Proposal-Nachrichten mit ungueltigem Empfaenger werden verworfen und protokolliert, bevor sie in die Mail-Warteschlange gelangen.
+
+## 0.47.39 – 20.12.2026
+
+- BBS-Rubriken werden überall alphabetisch (A–Z, ohne Groß-/Kleinschreibung) sortiert (`BoxStore.bulletins()` + Frontend).
+- Neue, übersichtliche Rubrik-Ansicht auf `#bbs`: festes Aktions-/Reiterband oben, darunter alphabetisches Kachel-Raster mit Zählern, Live-Filter (ab 8 Rubriken) und „Alle anzeigen / Kompakt“ (ab 15 Rubriken).
+- Leere Rubriken optisch dezent abgesetzt; auf `/compact` pixelgenau 3 Zeilen ohne angeschnittene Kacheln.
+
+## 0.47.38 – 20.12.2026
+
+- BBS-Sync überträgt beim Erstsync einer abonnierten Rubrik höchstens die letzten 10 Nachrichten (schont UKW-Bandbreite).
+- Reguläre Folge-Syncs (`<= 5 Tage` Abstand) holen weiterhin den gesamten Zuwachs ohne Nachladen übersprungener Altnachrichten.
+- Liegt der letzte erfolgreiche Sync einer Rubrik länger als 5 Tage zurück, werden wieder höchstens die letzten 10 Nachrichten geholt und der `floor` angehoben.
+- `NOOP`-Syncs erneuern `synced_at`, damit die 5-Tage-Frist bei ruhigen Rubriken nicht fälschlich abläuft.
+
 ## 0.47.37 – 20.12.2026
 
 - MeshCom-Präsenzlisten lassen für rein lesende öffentliche Knotenlisten wieder explizite HTTP-Rückfälle zu (behebt Abruf von `192.68.17.26`); HTTPS bleibt mit Zertifikatsprüfung und Redirect-Schutz erhalten.
 - Vorgaben in `config.py`, `meshpresence.py`, `setup.sh`, `windows/setup-common.ps1` und `examples/*.ini` wieder auf `https | http`.
 - Updater-Migration (`migrate.py`) ergänzt den HTTP-Rückfall idempotent für Stationen mit der 0.47.34–0.47.36-Standardvorgabe.
-
-## 0.47.36 – 20.12.2026
-
-- Menü-Schalter unten links (`#ui-toggle`) wechselt direkt zwischen Normal (`/`) und Kompakt (`/compact`) unter Erhalt der aktuellen Unterseite.
-- Umschaltknopf „Zur klassischen Ansicht“ aus dem Menü entfernt (klassische Ansicht bleibt vollständig im Code und in den Einstellungen erhalten).
-- Separaten Link aus den Einstellungen und doppelten Rückkehr-Link aus `compact.html` entfernt.
-
-## 0.47.35 – 20.12.2026
-
-- Alternative kompakte Weboberfläche unter `/compact` für kleine Auflösungen (ab 1280×720) und Browser-Zoom (110–175 %).
-- Gleiches HUD-/Classic-Design mit schmaler/einklappbarer Seitenleiste (Icon-Rail, bei <= 760 px Drawer mit Backdrop).
-- Monitor-Dock unten standardmäßig ausgeblendet und per Kopfzeilen-Knopf jederzeit ein-/ausblendbar (eigener Browserspeicher).
-- Bestehende Standard-Oberfläche (`/`) bleibt unverändert; Link zum Öffnen unter Einstellungen → Darstellung.

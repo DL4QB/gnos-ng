@@ -2,6 +2,30 @@
 
 ## Unveröffentlicht
 
+## 0.47.41 – 21.12.2026
+
+- Chat ohne SSID: c DL1ABC ruft den Basisruf (SSID 0); GNOS-Stationen nehmen ihn zusaetzlich zur eigenen SSID an, die eigene SSID bleibt erhalten
+- Automatischer Digipeater-Weg fuer den 1:1-Chat aus dem Mesh-Routing, auch zwischen UKW und HAMNET und bei mehreren Hops (hoechstens 2 Digipeater)
+- Scheitert die erste Route, probiert GNOS die naechste und zeigt den Hinweis an
+- Gateways waehlen den Ausgangsport anhand direkter Mesh-Nachbarn (zuverlaessiger als MHeard)
+- Neue Schalter chat_base_alias und chat_routing sind standardmaessig an und nur in der gnos.ini aenderbar
+
+## 0.47.40 – 21.12.2026
+
+- BBS-Forward uebernimmt White-Pages-Aktualisierungen als White Pages statt als unzustellbare Mail an WP
+- Ungueltige private BBS-Forward-Empfaenger werden verworfen und protokolliert
+
+## 0.47.39 – 20.12.2026
+
+- Mailbox-Rubriken werden jetzt überall alphabetisch (A-Z) angezeigt
+- Die Weboberfläche zeigt viele Rubriken übersichtlich als Raster mit Zähler, Filterfeld und Alle anzeigen / Kompakt
+
+## 0.47.38 – 20.12.2026
+
+- BBS-Abgleich überträgt beim ersten Abruf einer abonnierten Rubrik nur noch die letzten 10 Nachrichten (spart Zeit auf UKW)
+- Bei regelmäßigen Abgleichen innerhalb von 5 Tagen kommt danach wie gewohnt der gesamte Zuwachs
+- Ist der letzte Abgleich einer Rubrik länger als 5 Tage her, werden wieder nur die letzten 10 Nachrichten übertragen
+
 ## 0.47.37 – 20.12.2026
 
 - Korrektur bei MeshCom-Serverlisten: Der Abruf über HTTP-Rückfall (z. B. für 192.68.17.26) funktioniert wieder; HTTPS nutzt weiterhin geprüfte Zertifikate

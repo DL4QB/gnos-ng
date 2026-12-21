@@ -98,6 +98,10 @@ DEFAULTS: dict[str, dict[str, str]] = {
         # Mehrere gleichzeitige AX.25-Verbindungen je Port (1-8).  Mercury
         # kann nur eine Sitzung und ignoriert den Wert.
         "max_links": "3",
+        # Basisrufzeichen (SSID 0) zusaetzlich als 1:1-Chat-Adresse annehmen,
+        # auch wenn die Station eine eigene SSID nutzt.  Standard an; nur in
+        # der gnos.ini abschaltbar (Setup fragt den Wert nicht ab).
+        "chat_base_alias": "yes",
     },
     "ip": {
         "address": "44.130.17.151",
@@ -486,6 +490,10 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "ack_timeout": "21600",
         "resend_after": "1800",
         "max_resends": "2",
+        # 1:1-Chat: Digipeater-Weg automatisch aus der Mesh-Route setzen und
+        # bei Timeout weitere Routen probieren.  Standard an; nur in der
+        # gnos.ini abschaltbar (Setup fragt den Wert nicht ab).
+        "chat_routing": "yes",
     },
     "images": {
         "enabled": "yes",

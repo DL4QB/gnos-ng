@@ -30,6 +30,8 @@ from .store import BoxStore, MSGID_RE, NAME_RE, base_call
 SYNC_CAP = "bbsync"
 DEFAULT_MAX_ATTACH_BYTES = 30 * 1024
 DEFAULT_MAX_AGE_DAYS = 14
+INITIAL_SYNC_LIMIT = 10
+STALE_SYNC_DAYS = 5
 BATCH_SIZE = 5
 MAX_RETRIES = 5
 BUSY_DELAY = 300.0           # s bis zum naechsten Anlauf, wenn der Funk belegt ist
@@ -990,6 +992,19 @@ class SyncServerSession(_SyncPeerBase):
             self.max_attach_bytes, manifest_obj.get("max_attach")
         )
         max_age_days = max(0, int(manifest_obj.get("max_age_days", 0) or 0))
+        raw_limits = manifest_obj.get("rubric_limits")
+        req_limits: dict[str, int] = {}
+        if isinstance(raw_limits, dict):
+            for k, v in raw_limits.items():
+                name = str(k or "").strip()
+                if not name or isinstance(v, bool):
+                    continue
+                try:
+                    lim_val = int(v)
+                except (TypeError, ValueError):
+                    continue
+                if 1 <= lim_val <= 10000:
+                    req_limits[name.lower()] = lim_val
         now_ts = time.time()
 
         server_manifest = self.store.manifest_for(req_rubrics)
@@ -999,6 +1014,7 @@ class SyncServerSession(_SyncPeerBase):
         client_delete: list[dict] = []
         need_from_server: list[str] = []
         need_from_client: list[str] = []
+        rubric_floors: dict[str, float] = {}
 
         for req in req_rubrics:
             # Case-insensitiven Namen aus server_manifest finden
@@ -1025,14 +1041,12 @@ class SyncServerSession(_SyncPeerBase):
             # Nach eventuellen Loeschungen Server-Stand neu lesen.  Altersgrenze:
             # beim Erstsync ab jetzt, danach der vom Client gemerkte Zeitpunkt
             # ("since"); 0.37.8 meldet keinen, dort gilt weiter das Alter.
-            min_created = 0.0
-            if max_age_days > 0:
-                min_created = now_ts - max_age_days * 86400
-                if cli_synced and "since" in cli:
-                    min_created = float(cli["since"] or 0.0)
+            min_created = now_ts - max_age_days * 86400 if max_age_days > 0 else 0.0
+            if cli_synced and "since" in cli:
+                since_val = max(0.0, float(cli["since"] or 0.0))
+                if since_val > 0.0:
+                    min_created = since_val
             srv = self.store.manifest_for([srv_key]).get(srv_key, srv)
-            wanted = self.store.manifest_for([srv_key], min_created=min_created
-                                             ).get(srv_key, srv)
             srv_msgids = set(srv.get("msgids", []))
             srv_tombs = {t["msgid"]: t for t in srv.get("tombstones", [])}
 
@@ -1042,7 +1056,13 @@ class SyncServerSession(_SyncPeerBase):
                 elif mid not in srv_msgids:
                     need_from_client.append(mid)
 
-            for mid in wanted.get("msgids", []):
+            lim = req_limits.get(srv_key.lower(), req_limits.get(req.lower(), 0))
+            wanted_ids, cut_floor = self.store.select_sync_messages(
+                srv_key, min_created=min_created, limit=lim
+            )
+            if cut_floor > 0.0:
+                rubric_floors[srv_key] = cut_floor
+            for mid in wanted_ids:
                 if mid not in cli_msgids:
                     need_from_server.append(mid)
 
@@ -1064,6 +1084,8 @@ class SyncServerSession(_SyncPeerBase):
             "srv_digest": _server_sync_digest(self.store, req_rubrics),
             "max_attach": attach_limit,
         }
+        if rubric_floors:
+            plan["rubric_floors"] = rubric_floors
         if not self._send_plan(plan, bool(manifest_obj.get("plan_bundle"))):
             return
 
@@ -1152,10 +1174,14 @@ class SyncClientSession(_SyncPeerBase):
                  log: Callable[[str], None] = lambda _s: None,
                  server_rubrics_path: Optional[Path] = None,
                  bbscheck: bool = False,
-                 bbsdelta: bool = False) -> None:
+                 bbsdelta: bool = False,
+                 initial_limit: int = INITIAL_SYNC_LIMIT,
+                 stale_days: int = STALE_SYNC_DAYS) -> None:
         super().__init__(store, server_call, link, max_attach_bytes, fbin, log)
         self.rubrics = rubrics
         self.max_age_days = max(0, int(max_age_days))
+        self.initial_limit = max(0, int(initial_limit))
+        self.stale_days = max(0, int(stale_days))
         self.server_rubrics_path = Path(server_rubrics_path) if server_rubrics_path else None
         self.server_rubrics: list[dict] = []
         self.bbscheck = bool(bbscheck)
@@ -1209,12 +1235,22 @@ class SyncClientSession(_SyncPeerBase):
         max_age = self.max_age_days
         if keep > 0 and (max_age <= 0 or max_age > keep):
             max_age = keep
+        rubric_limits: dict[str, int] = {}
         for name, entry in manifest.items():
+            is_synced = bool(entry.get("synced")) and bool(entry.get("exists"))
             if entry["synced"]:
                 since = self.store.sync_floor(name, max_age)
                 if keep > 0:
                     since = max(since, now_ts - keep * 86400.0)
                 entry["since"] = since
+            synced_at = self.store.rubric_synced_at(name) if is_synced else 0.0
+            stale = (
+                is_synced
+                and self.stale_days > 0
+                and (synced_at <= 0.0 or (now_ts - synced_at) > self.stale_days * 86400.0)
+            )
+            if self.initial_limit > 0 and (not is_synced or stale):
+                rubric_limits[name] = self.initial_limit
         manifest_revision = int(getattr(self.store, "local_revision", 0))
         cache_ok = bool(
             cached is not None
@@ -1245,9 +1281,12 @@ class SyncClientSession(_SyncPeerBase):
                     break
                 verb, _item = event
                 if verb == "NOOP":
+                    for r in self.rubrics:
+                        if self.store.has_rubric_synced(r):
+                            self.store.mark_rubric_synced(r, ts=now_ts)
                     return True, "no changes"
                 if verb == "DELTA":
-                    delta_payload = pack_json({
+                    delta_obj = {
                         "rubrics": self.rubrics,
                         "base_token": cache_token,
                         "token": _manifest_token(manifest),
@@ -1255,7 +1294,10 @@ class SyncClientSession(_SyncPeerBase):
                         "max_attach": self.max_attach_bytes,
                         "max_age_days": max_age,
                         "plan_bundle": True,
-                    })
+                    }
+                    if rubric_limits:
+                        delta_obj["rubric_limits"] = rubric_limits
+                    delta_payload = pack_json(delta_obj)
                     ok, ack = _send_bundle(
                         self._send_raw, "delta", delta_payload,
                         self._resume_q, self._ack_q, self._alive, fbin=self.fbin,
@@ -1281,17 +1323,23 @@ class SyncClientSession(_SyncPeerBase):
                     break
                 verb, _item = event
                 if verb == "NOOP":
+                    for r in self.rubrics:
+                        if self.store.has_rubric_synced(r):
+                            self.store.mark_rubric_synced(r, ts=now_ts)
                     return True, "no changes"
                 if verb == "CHANGED":
                     break
         if not manifest_sent:
-            payload = pack_json({
+            manifest_obj = {
                 "rubrics": self.rubrics,
                 "manifest": manifest,
                 "max_attach": self.max_attach_bytes,
                 "max_age_days": max_age,
                 "plan_bundle": True,
-            })
+            }
+            if rubric_limits:
+                manifest_obj["rubric_limits"] = rubric_limits
+            payload = pack_json(manifest_obj)
             ok, err = _send_bundle(
                 self._send_raw, "manifest", payload,
                 self._resume_q, self._ack_q, self._alive, fbin=self.fbin,
@@ -1405,9 +1453,25 @@ class SyncClientSession(_SyncPeerBase):
         if not finished:
             return False, "sync completed without server confirmation"
 
+        raw_floors = plan.get("rubric_floors")
+        srv_floors: dict[str, float] = {}
+        if isinstance(raw_floors, dict):
+            for k, v in raw_floors.items():
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(fv) and fv > 0.0:
+                    srv_floors[str(k).strip().lower()] = fv
         floor = now_ts - max_age * 86400.0 if max_age else 0.0
         for r in active_rubrics:
-            self.store.mark_rubric_synced(r, floor=floor)
+            srv_floor = srv_floors.get(r.lower(), 0.0)
+            if srv_floor > 0.0:
+                self.store.mark_rubric_synced(
+                    r, ts=now_ts, floor=max(floor, srv_floor), advance_floor=True
+                )
+            else:
+                self.store.mark_rubric_synced(r, ts=now_ts, floor=floor)
         if (tx_count == 0 and plan.get("srv_digest")
                 and int(getattr(self.store, "local_revision", 0)) == manifest_revision):
             if self.bbsdelta:

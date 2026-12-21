@@ -21,6 +21,7 @@ from typing import Optional
 from . import frames as mf
 from .core import MeshCore, MeshSettings
 from .store import MeshStore
+from .. import ax25
 from ..ports import _link_active as _port_link_active
 
 SECTION = "mesh_route"
@@ -238,6 +239,122 @@ class RMeshMixin:
         except Exception:
             self.log.exception("mesh routing: save failed")
 
+    # -- 1:1-Chat: Digipeater-Weg aus der Route ---------------------------
+    def _rmesh_chat_on(self) -> bool:
+        return bool(getattr(self, "_rmesh_on", False)
+                    and self.cfg.getbool(SECTION, "chat_routing", True))
+
+    def rmesh_chat_routes(self, dest: str) -> list:
+        """Passende Mesh-Routen als AX.25-Digipeaterpfad (max. MAX_DIGIS).
+
+        Nur Routen mit mindestens 2 Hops; ein direkter Nachbar braucht keinen
+        Digipeater.  Das Ziel selbst ist kein Digipeater (``path[:-1]``).
+        """
+        if not self._rmesh_chat_on():
+            return []
+        try:
+            from ..link import MAX_DIGIS
+            cands = self._rmesh_routes_for((dest or "").upper())
+            if not cands or cands[0].hops < 2:
+                return []
+            out, seen = [], set()
+            for route in cands:
+                if route.hops < 2 or route.hops > MAX_DIGIS + 1:
+                    continue
+                digis = list(route.path[:-1])
+                if not digis or len(digis) > MAX_DIGIS:
+                    continue
+                try:
+                    for call in digis:
+                        ax25.parse_call(str(call))
+                except ValueError:
+                    continue
+                key = tuple(digis)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append({
+                    "digis": digis,
+                    "medium": route.medium,
+                    "source": route.source,
+                    "hops": route.hops,
+                    "first_hop": route.next_hop,
+                    "path": list(route.path),
+                })
+                if len(out) >= max(1, self.cfg.getint(SECTION,
+                                                      "max_alternatives", 3)):
+                    break
+            return out
+        except Exception:
+            self.log.exception("mesh routing: chat routes failed")
+            return []
+
+    def rmesh_chat_port(self, first_hop: str, medium: str) -> str:
+        """Portname fuer den ersten Hop einer Chat-Route (Nachbar/Medium)."""
+        if not getattr(self, "_rmesh_on", False):
+            return ""
+        medium = (medium or "").upper()
+        try:
+            core = self._rmesh_core
+            nb = core.neighbors.get(str(first_hop), medium)
+            if nb is not None and nb.bidir and nb.port:
+                port = getattr(self, "ports", {}).get(nb.port)
+                if port is not None and self._rmesh_kind(port) == medium:
+                    return nb.port
+            for route in core.routes.alternatives(str(first_hop)):
+                if route.hops != 1 or route.medium != medium:
+                    continue
+                nb = core.neighbors.get(route.next_hop, medium)
+                if nb is not None and nb.bidir and nb.port:
+                    port = getattr(self, "ports", {}).get(nb.port)
+                    if port is not None and self._rmesh_kind(port) == medium:
+                        return nb.port
+            matches = [p.name for p in self._usable_ports()
+                       if self._rmesh_kind(p) == medium
+                       and getattr(p, "link_mode", "") == "ax25"
+                       and not self._has_cap("vara", p)]
+            if len(matches) == 1:
+                return matches[0]
+            entry = self.mheard.get_exact(str(first_hop))
+            if entry and entry.port:
+                port = getattr(self, "ports", {}).get(entry.port)
+                if port is not None and self._rmesh_kind(port) == medium:
+                    return entry.port
+        except Exception:
+            pass
+        return ""
+
+    def rmesh_direct_ports(self, call: str) -> list:
+        """Ports, auf denen ``call`` aktuell bidirektionaler Mesh-Nachbar ist.
+
+        Ohne SSID zaehlt auch eine andere SSID desselben Grundrufzeichens
+        (Basisalias).  Beste (zuletzt gehoerte) zuerst.
+        """
+        if not getattr(self, "_rmesh_on", False):
+            return []
+        want = (call or "").strip().upper()
+        if want.endswith("-0"):
+            want = want[:-2]
+        if not want:
+            return []
+        try:
+            out = []
+            for nb in self._rmesh_core.neighbors.neighbors():
+                if not nb.bidir or not nb.port:
+                    continue
+                if nb.call == want or ("-" not in want
+                                       and nb.call.split("-")[0] == want):
+                    out.append((nb.last_heard, nb.port))
+            out.sort(reverse=True)
+            seen, ports = set(), []
+            for _ts, name in out:
+                if name not in seen:
+                    seen.add(name)
+                    ports.append(name)
+            return ports
+        except Exception:
+            return []
+
     # -- Mailweg (nur mit [mesh_route] mail_routing = yes) ----------------
     def _rmesh_mail_on(self) -> bool:
         return bool(getattr(self, "_rmesh_on", False)
@@ -388,12 +505,13 @@ class RMeshMixin:
 
     def rmesh_link_failed(self, call: str) -> None:
         """Funkrunde zu ``call`` gescheitert: Mesh-Link sperren (Umleitung)."""
-        if not self._rmesh_mail_on():
+        if not (self._rmesh_mail_on() or self._rmesh_chat_on()):
             return
         try:
             if self._rmesh_core.note_link_failure(call):
                 self.log.info("mesh routing: link to %s marked down", call)
-                self._rmesh_failover_search(call)
+                if self._rmesh_mail_on():
+                    self._rmesh_failover_search(call)
         except Exception:
             self.log.exception("mesh routing: link failure note failed")
 

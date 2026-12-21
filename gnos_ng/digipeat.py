@@ -417,6 +417,26 @@ class DigipeatMixin:
         base = nxt.call.upper()
         target = next((p for p in ports if self._is_hamnet(p) and base in reachable_bases(p)), None)
         if target is None:
+            # Direkter Mesh-Nachbar (auch ueber Medien hinweg): verlaesslicher
+            # als MHeard, weil gespiegelte UKW-Rahmen auf HAMNET keine
+            # rmesh-Nachbarn erzeugen und die Tabelle nicht auf 20 Eintraege
+            # begrenzt ist.
+            rm_fn = getattr(self, "rmesh_direct_ports", None)
+            rm_ports = []
+            if callable(rm_fn):
+                try:
+                    rm_ports = [str(n).lower() for n in rm_fn(str(nxt))]
+                except Exception:
+                    rm_ports = []
+            for name in rm_ports:
+                candidate = next((p for p in ports if p.name.lower() == name), None)
+                if candidate is None:
+                    continue
+                if candidate is port and self._is_hamnet(port):
+                    continue
+                target = candidate
+                break
+        if target is None:
             get_exact = getattr(self.mheard, "get_exact", None)
             entry = get_exact(str(nxt)) if callable(get_exact) else self.mheard.get(str(nxt))
             name = (getattr(entry, "port", "") or "").lower() if entry else ""

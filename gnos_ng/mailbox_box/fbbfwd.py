@@ -833,6 +833,17 @@ class FbbForwardSession:
         if self._is_private_for_us(prop):
             clean_body = _strip_r_headers(body)
             self._record_bid(prop.bid)
+            # Sonderfall White Pages: DB0RES & Co. schicken die WP-Aktualisierung
+            # als privates Proposal mit dem Board-/Empfaengerfeld "WP".  Das ist
+            # kein Rufzeichen, sondern die besondere Rubrik ($WP) und wird direkt
+            # in die MyBBS-Liste uebernommen statt als Postfach-Mail zu scheitern.
+            if (prop.board or "").strip().upper() in ("WP", "$WP") or recipient == "WP":
+                self._ingest_wp_body(clean_body)
+                self._log(f"BBS fwd: private {prop.bid} WP update from {sender} ingested")
+                return
+            if not valid_call(recipient):
+                self._log(f"BBS fwd: private {prop.bid} invalid recipient {recipient} dropped")
+                return
             if self.private_deliver is not None:
                 err = self.private_deliver(sender, recipient, title, clean_body)
                 if err:
@@ -843,6 +854,10 @@ class FbbForwardSession:
                               f"{recipient}@{prop.target} (GNOS Postfach)")
             else:
                 self._log(f"BBS fwd: private {prop.bid} for {recipient} (no private_deliver)")
+            return
+        if not valid_call(recipient):
+            self._record_bid(prop.bid)
+            self._log(f"BBS fwd: private {prop.bid} invalid recipient {recipient} dropped")
             return
         if hasattr(self.store, "queue_private_fwd"):
             fwd_body = prepend_r_line(body, self.haddress, 0)

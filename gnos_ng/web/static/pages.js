@@ -73,12 +73,85 @@ function formDialog(title, fields, submitText, onSubmit, wide = false) {
 export function bbsPage(main) {
   const page = { info: null, rubric: Number(state.param) || null, msgs: [], current: null, destroyed: false,
                  view: "rubric", since: null, check: null, last: 0,
+                 rubricFilter: "", rubricsExpanded: false,
                  sevenPlus: [], sevenPlusId: null, sevenPlusCount: 0 };
-  const head = el("div", { class: "tabbar" });
+  const head = el("div", { class: "tabbar bbs-topbar" });
+  const rubricsTitle = el("h2", { class: "bbs-rubrics-title" });
+  const rubricFilterInput = el("input", {
+    type: "search", class: "input-small bbs-rubric-filter",
+    autocomplete: "off", spellcheck: "false",
+    placeholder: t("bbs.rubrics.filter"),
+    "aria-label": t("bbs.rubrics.filter"),
+  });
+  const rubricsExpandBtn = el("button", {
+    type: "button", class: "btn btn-small", "aria-expanded": "false",
+  });
+  const rubricsTools = el("div", { class: "bbs-rubrics-tools" }, rubricFilterInput, rubricsExpandBtn);
+  const rubricsHead = el("div", { class: "bbs-rubrics-head" }, rubricsTitle, rubricsTools);
+  const rubricsGrid = el("div", { class: "bbs-rubric-grid", role: "tablist", "aria-label": t("nav.bbs") });
+  const rubricsBox = el("section", { class: "card bbs-rubrics-card", hidden: true }, rubricsHead, rubricsGrid);
   const list = el("div", { class: "mail-list", role: "list" });
   const reader = el("section", { class: "card mail-reader", "aria-live": "polite" });
   const syncLine = el("p", { class: "muted" });
-  main.replaceChildren(head, syncLine, el("div", { class: "mail-split bbs-split" }, el("section", { class: "card mail-list-card" }, list), reader));
+  main.replaceChildren(head, syncLine, rubricsBox,
+    el("div", { class: "mail-split bbs-split" }, el("section", { class: "card mail-list-card" }, list), reader));
+
+  function sortedRubrics() {
+    const raw = (page.info && Array.isArray(page.info.rubrics)) ? page.info.rubrics : [];
+    return raw.slice().sort((a, b) =>
+      String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base", numeric: true }));
+  }
+
+  function renderRubricsGrid() {
+    const rubrics = sortedRubrics();
+    if (!rubrics.length) {
+      rubricsBox.hidden = true;
+      return;
+    }
+    rubricsBox.hidden = false;
+    const active = page.view === "rubric" ? rubrics.find((r) => r.id === page.rubric) : null;
+    rubricsTitle.replaceChildren(
+      el("span", { text: t("bbs.rubrics.count", { n: rubrics.length }) }),
+      active ? el("span", { class: "badge badge-neutral mono", text: `${active.name} (${active.count})` }) : null);
+    rubricFilterInput.hidden = rubrics.length < 8;
+    rubricsExpandBtn.hidden = rubrics.length <= 14;
+    rubricsTools.hidden = rubricFilterInput.hidden && rubricsExpandBtn.hidden;
+    rubricsExpandBtn.setAttribute("aria-expanded", String(page.rubricsExpanded));
+    rubricsExpandBtn.textContent = t(page.rubricsExpanded ? "bbs.rubrics.collapse" : "bbs.rubrics.expand");
+    rubricsGrid.classList.toggle("is-expanded", page.rubricsExpanded);
+
+    const q = page.rubricFilter.trim().toLowerCase();
+    const shown = q ? rubrics.filter((r) => String(r.name || "").toLowerCase().includes(q)) : rubrics;
+    if (!shown.length) {
+      rubricsGrid.replaceChildren(el("p", { class: "empty bbs-rubric-empty", text: t("bbs.rubrics.filter.empty") }));
+      return;
+    }
+    rubricsGrid.replaceChildren(...shown.map((r) => el("button", {
+      class: `bbs-rubric-btn${r.count ? "" : " is-empty"}`,
+      type: "button",
+      role: "tab",
+      title: `${r.name} (${r.count})`,
+      "aria-selected": String(page.view === "rubric" && r.id === page.rubric),
+      onclick: () => {
+        page.view = "rubric";
+        page.rubric = r.id;
+        page.current = null;
+        history.replaceState(null, "", `#bbs/${r.id}`);
+        renderHead();
+        loadList();
+      } },
+      el("span", { class: "bbs-rubric-name", text: r.name }),
+      el("span", { class: "bbs-rubric-count", text: String(r.count) }))));
+  }
+
+  rubricFilterInput.addEventListener("input", () => {
+    page.rubricFilter = rubricFilterInput.value;
+    renderRubricsGrid();
+  });
+  rubricsExpandBtn.addEventListener("click", () => {
+    page.rubricsExpanded = !page.rubricsExpanded;
+    renderRubricsGrid();
+  });
 
   async function load() {
     if (page.since === null) {
@@ -96,7 +169,8 @@ export function bbsPage(main) {
       page.sevenPlus = sp.data.packages;
       page.sevenPlusCount = page.sevenPlus.length;
     }
-    if (!page.info.rubrics.some((r) => r.id === page.rubric)) page.rubric = page.info.rubrics.length ? page.info.rubrics[0].id : null;
+    const rubrics = sortedRubrics();
+    if (!rubrics.some((r) => r.id === page.rubric)) page.rubric = rubrics.length ? rubrics[0].id : null;
     renderHead();
     await loadList();
   }
@@ -111,10 +185,7 @@ export function bbsPage(main) {
       title: t("bbs.7plus.title"), onclick: () => { page.view = "7plus"; renderHead(); loadList(); } },
       el("span", { text: t("bbs.7plus.tab") }),
       el("span", { class: page.sevenPlusCount ? "count" : "count count-muted", text: String(page.sevenPlusCount || 0) }));
-    const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": t("nav.bbs") }, newTab, spTab,
-      i.rubrics.map((r) => el("button", { class: "tab", type: "button", role: "tab", "aria-selected": String(page.view === "rubric" && r.id === page.rubric),
-        onclick: () => { page.view = "rubric"; page.rubric = r.id; page.current = null; history.replaceState(null, "", `#bbs/${r.id}`); renderHead(); loadList(); } },
-        el("span", { text: r.name }), el("span", { class: "count count-muted", text: String(r.count) }))));
+    const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": t("nav.bbs") }, newTab, spTab);
     const actions = el("div", { class: "page-actions" },
       i.sync.target ? btn(t("bbs.sync.now"), () => post("/api/bbs/sync", {}, t("cmd.done")), "btn", "refresh") : null,
       i.sync.target ? btn(t("bbs.sync.rubrics"), editSyncRubrics, "btn", "list") : null,
@@ -125,6 +196,7 @@ export function bbsPage(main) {
     syncLine.textContent = [t("bbs.call", { call: i.call }),
       i.sync.target ? i.sync.line : t("bbs.local"),
       i.keep_days ? t("bbs.keep", { n: i.keep_days }) : ""].filter(Boolean).join(" · ");
+    renderRubricsGrid();
   }
 
   let listGen = 0;

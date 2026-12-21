@@ -1124,6 +1124,11 @@ class MailboxMixin:
             return "sender does not match station"
         try:
             to = base_call(recipient).upper()
+            from .users import valid_call as _valid_call
+            if not _valid_call(to):
+                self.log.warning("BBS fwd: private mail from %s to invalid recipient %s refused",
+                                 sender, to)
+                return "invalid recipient"
             if to in self._own_bases():
                 msg = self.store.store_incoming(sender, to, title, body, origin="hamnet_bbs")
                 self.new_mail_status(

@@ -1205,6 +1205,14 @@ class RadioPort:
                 own.append(ax25.parse_call(getattr(cfg, name)))
             except Exception:
                 continue
+        # Basisrufzeichen (SSID 0) zusaetzlich als 1:1-Chat-Adresse annehmen,
+        # auch wenn die Station eine eigene SSID nutzt.  Andere SSIDs des
+        # eigenen Grundrufs bleiben fuer zweite Instanzen reserviert.
+        try:
+            if cfg.getbool("ax25", "chat_base_alias", True):
+                own.append(ax25.parse_call(cfg.base_call))
+        except Exception:
+            pass
         if not own:
             return True
         return any(frame.dst == addr for addr in own)

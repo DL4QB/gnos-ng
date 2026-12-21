@@ -599,15 +599,8 @@ class WebMixin:
             if ssid in reserved and call != room_target:
                 return {"ok": False, "error": "call", "window": None,
                         "lines": [(f"SSID {ssid} is reserved and cannot be used for radio chat.", "warn")]}
-        else:
-            candidates = [
-                heard for heard in self.mheard.candidates(call)
-                if (int(heard.rpartition("-")[2]) if "-" in heard else 0) not in reserved
-            ]
-            if not candidates:
-                return {"ok": False, "error": "mheard", "window": None,
-                        "lines": [(f"No usable MHeard entry for {call}; enter a callsign with SSID.", "warn")]}
-            call = candidates[0]
+        # Ohne SSID: Basisruf (SSID 0) rufen.  GNOS-Stationen nehmen den
+        # Basisruf zusaetzlich als 1:1-Chat-Adresse an (chat_base_alias).
         # Digipeater: Komma oder Leerzeichen getrennt, Pruefung macht ``c``
         digis = [d for d in re.split(r"[\s,;]+", _clean(via).upper()) if d]
         if any(not re.fullmatch(r"[A-Z0-9]{1,6}(-[0-9]{1,2})?", d) for d in digis):

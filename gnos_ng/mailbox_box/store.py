@@ -288,7 +288,7 @@ class BoxStore:
             rows = self._conn.execute(
                 """SELECT b.id, b.name, COUNT(m.id) AS n FROM bulletins b
                    LEFT JOIN messages m ON m.bulletin = b.id
-                   GROUP BY b.id ORDER BY b.id""").fetchall()
+                   GROUP BY b.id ORDER BY b.name COLLATE NOCASE ASC, b.id ASC""").fetchall()
         return [Bulletin(r["id"], r["name"], r["n"]) for r in rows]
 
     def bulletin(self, bulletin_id: int) -> Optional[Bulletin]:
@@ -567,35 +567,49 @@ class BoxStore:
             ).fetchone()
         return row is not None and float(row["synced_at"]) > 0
 
+    def rubric_synced_at(self, rubric: str) -> float:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT synced_at FROM sync_rubrics WHERE rubric=?",
+                (rubric.strip(),),
+            ).fetchone()
+        return float(row["synced_at"]) if row and row["synced_at"] else 0.0
+
     def sync_floor(self, rubric: str, max_age_days: int) -> float:
         """Aeltester Zeitpunkt, ab dem Nachrichten der Rubrik geholt werden.
 
         Die Altersgrenze gilt ab dem ersten Abgleich und bleibt danach fest:
-        sonst holte der zweite Lauf alles Aeltere nach.  Vor dem ersten
-        Abgleich und ohne Grenze 0; aeltere Datenbanken ohne gemerkten Wert
-        rechnen ab dem letzten Abgleich.
+        sonst holte der zweite Lauf alles Aeltere nach.  Ein bereits
+        gespeicherter floor gilt auch ohne max_age_days (z. B. nach Limit auf
+        die letzten 10 Nachrichten).  Vor dem ersten Abgleich und ohne Grenze 0.
         """
-        if max_age_days <= 0:
-            return 0.0
         with self._lock:
             row = self._conn.execute(
                 "SELECT synced_at, floor FROM sync_rubrics WHERE rubric=?",
                 (rubric.strip(),)).fetchone()
         if row is None or not row["synced_at"]:
             return 0.0
-        return float(row["floor"]) or float(row["synced_at"]) - max_age_days * 86400.0
+        if float(row["floor"]) > 0:
+            return float(row["floor"])
+        if max_age_days <= 0:
+            return 0.0
+        return float(row["synced_at"]) - max_age_days * 86400.0
 
     def mark_rubric_synced(self, rubric: str, ts: Optional[float] = None,
-                           floor: float = 0.0) -> None:
+                           floor: float = 0.0,
+                           advance_floor: bool = False) -> None:
         now = time.time() if ts is None else ts
+        if advance_floor:
+            sql = """INSERT INTO sync_rubrics (rubric, synced_at, floor) VALUES (?, ?, ?)
+                     ON CONFLICT(rubric) DO UPDATE SET synced_at=excluded.synced_at,
+                     floor=MAX(sync_rubrics.floor, excluded.floor)"""
+        else:
+            sql = """INSERT INTO sync_rubrics (rubric, synced_at, floor) VALUES (?, ?, ?)
+                     ON CONFLICT(rubric) DO UPDATE SET synced_at=excluded.synced_at,
+                     floor=CASE WHEN sync_rubrics.floor > 0 THEN sync_rubrics.floor
+                                ELSE excluded.floor END"""
         with self._lock:
-            self._conn.execute(
-                """INSERT INTO sync_rubrics (rubric, synced_at, floor) VALUES (?, ?, ?)
-                   ON CONFLICT(rubric) DO UPDATE SET synced_at=excluded.synced_at,
-                   floor=CASE WHEN sync_rubrics.floor > 0 THEN sync_rubrics.floor
-                              ELSE excluded.floor END""",
-                (rubric.strip(), now, floor),
-            )
+            self._conn.execute(sql, (rubric.strip(), now, floor))
             self._conn.commit()
 
     def message_by_msgid(self, msgid: str) -> Optional[BoxMessage]:
@@ -861,6 +875,45 @@ class BoxStore:
                     ],
                 }
         return out
+
+    def select_sync_messages(self, rubric: str, min_created: float = 0.0,
+                             limit: int = 0) -> tuple[list[str], float]:
+        """Liefert ``(msgids, cut_floor)`` fuer eine Sync-Rubrik.
+
+        Bei ``limit > 0`` und mehr als ``limit`` Treffern werden nur die
+        ``limit`` neuesten Nachrichten (nach ``created, no``) zurueckgegeben
+        und ``cut_floor`` so gesetzt, dass die uebersprungenen aelteren
+        Nachrichten beim naechsten Abgleich nicht nachgeladen werden.
+        """
+        key = rubric.strip()
+        if not key:
+            return [], 0.0
+        all_bulletins = {b.name.lower(): b for b in self.bulletins()}
+        b = all_bulletins.get(key.lower())
+        if b is None:
+            return [], 0.0
+        with self._lock:
+            if min_created > 0.0:
+                rows = self._conn.execute(
+                    "SELECT msgid, created FROM messages "
+                    "WHERE bulletin=? AND created>=? ORDER BY created ASC, no ASC",
+                    (b.id, min_created),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT msgid, created FROM messages "
+                    "WHERE bulletin=? ORDER BY created ASC, no ASC",
+                    (b.id,),
+                ).fetchall()
+        valid = [(str(r["msgid"]), float(r["created"])) for r in rows if r["msgid"]]
+        if limit <= 0 or len(valid) <= limit:
+            return [mid for mid, _ts in valid], 0.0
+        dropped = valid[:-limit]
+        kept = valid[-limit:]
+        max_dropped = max(ts for _mid, ts in dropped)
+        min_kept = min(ts for _mid, ts in kept)
+        cut_floor = min_kept if min_kept > max_dropped else max_dropped + 0.001
+        return [mid for mid, _ts in kept], cut_floor
 
     def export_messages(self, msgids: list[str],
                         max_attach_bytes: int = 30720) -> list[dict]:

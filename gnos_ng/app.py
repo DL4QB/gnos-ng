@@ -2165,6 +2165,23 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                    f"reserved for mail - choose another SSID.")
             self.log.warning("%s", msg)
             self.system(msg, "warn")
+        if self.cfg.getbool("ax25", "chat_base_alias", True):
+            try:
+                base = ax25.parse_call(self.cfg.base_call)
+            except ValueError:
+                base = None
+            if base is not None:
+                for label, value in (("Mailbox callsign", self.cfg.bbs_call),
+                                     ("Convers room callsign", self.cfg.room_call)):
+                    try:
+                        if not value or ax25.parse_call(value) != base:
+                            continue
+                    except ValueError:
+                        continue
+                    msg = (f"{label} {value}: the station base callsign (SSID 0) "
+                           f"is reserved for 1:1 chat - choose another SSID.")
+                    self.log.warning("%s", msg)
+                    self.system(msg, "warn")
         for key, value in self.cfg.obsolete_settings():
             msg = (f"[station] {key} = {value} has no effect any more: mail always "
                    f"uses <callsign>-{SMTP_SSID}.")
@@ -6621,6 +6638,49 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                     f"calling anyway", "warn")
         return False
 
+    def _chat_route_attempts(self, target: str,
+                             explicit: Optional[str] = None) -> list:
+        """Digipeater-Wege fuer den 1:1-Chat aus dem Mesh-Routing planen."""
+        if not self._rmesh_chat_on():
+            return []
+        routes = self.rmesh_chat_routes((target or "").strip().upper())
+        if not routes:
+            return []
+        usable = list(self._usable_ports())
+        exp = self.ports.get(explicit.lower()) if explicit else None
+        out, seen = [], set()
+        for item in routes:
+            medium = (item.get("medium") or "").upper()
+            pname = self.rmesh_chat_port(item.get("first_hop", ""), medium)
+            port = self.ports.get(pname) if pname else None
+            if port is not None and port not in usable:
+                port = None
+            if port is None:
+                if (exp is not None and exp in usable
+                        and self._rmesh_kind(exp) == medium):
+                    port = exp
+                else:
+                    continue
+            if exp is not None and port is not exp:
+                continue
+            if self._rmesh_kind(port) != medium:
+                continue
+            if getattr(port, "link_mode", "") != "ax25" or self._has_cap("vara", port):
+                continue
+            key = (tuple(item["digis"]), port.name)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({
+                "digis": list(item["digis"]),
+                "port": port.name,
+                "medium": medium,
+                "source": item.get("source", ""),
+                "hops": item.get("hops", 0),
+                "first_hop": item.get("first_hop", ""),
+            })
+        return out
+
     def cmd_connect(self, args: list[str]) -> None:
         if len(args) == 1 and args[0].lower() == "bbs":
             self.open_box()
@@ -6682,6 +6742,13 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.system(f"At most {MAX_DIGIS} digipeaters (AX.25 2.2).", "warn")
             return
         digis = [d.upper() for d in digis]
+        attempts = []
+        if not digis:
+            attempts = self._chat_route_attempts(target, explicit)
+        if attempts:
+            first = attempts[0]
+            digis = list(first["digis"])
+            explicit = first["port"]
         # Gerufen wird ueber den ersten Digipeater: der muss gehoert werden
         port = self.route_port(digis[0] if digis else target, explicit)
         if digis and (self._has_cap("vara", port) or port.link_mode == "none"):
@@ -6693,28 +6760,42 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             # Nie im UI-Thread warten: der Anruf laeuft im Arbeits-Thread.
             self._announce_dcd_wait(port)
             threading.Thread(target=self._keep_origin_window(self._connect_when_free),
-                             args=(target, explicit, port, digis),
+                             args=(target, explicit, port, digis, attempts),
                              name="connect-dcd", daemon=True).start()
             return
-        if digis:
+        if attempts:
+            self._connect_target(target, explicit, digis or None,
+                                 attempts=attempts)
+        elif digis:
             self._connect_target(target, explicit, digis)
         else:
             self._connect_target(target, explicit)
 
     def _connect_when_free(self, target: str, explicit: Optional[str],
-                           port: RadioPort, digis: Optional[list] = None) -> None:
+                           port: RadioPort, digis: Optional[list] = None,
+                           attempts: Optional[list] = None) -> None:
         with self.port_context(port):
             self._wait_dcd_or_report(port)
-            if digis:
+            if attempts:
+                self._connect_target(target, explicit, digis or None,
+                                     attempts=attempts)
+            elif digis:
                 self._connect_target(target, explicit, digis)
             else:
                 self._connect_target(target, explicit)
 
     def _connect_target(self, target: str,
                         explicit: Optional[str] = None,
-                        digis: Optional[list] = None) -> None:
+                        digis: Optional[list] = None,
+                        attempts: Optional[list] = None,
+                        attempt_index: int = 0,
+                        tried: Optional[set] = None) -> None:
         """Eigentlichen Verbindungsaufbau im Port- und Slot-Kontext starten."""
         digis = list(digis or [])
+        if attempts and 0 <= attempt_index < len(attempts):
+            attempt = attempts[attempt_index]
+            digis = list(attempt.get("digis") or [])
+            explicit = attempt.get("port") or explicit
         port = self.route_port(digis[0] if digis else target, explicit)
         if port.link_mode == "none":
             with self.port_context(port):
@@ -6729,7 +6810,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if self._has_cap("vara", port):
             # Mercury/VARA: genau eine Verbindung (Slot 0).
             with self.port_context(port):
-                self._connect_slot(target, port)
+                self._connect_slot(target, port, attempts=attempts,
+                                   attempt_index=attempt_index, tried=tried)
             return
         # AX.25: mehrere Links je Port (max_links >= 1).
         existing = port.find_slot_for_call(target)
@@ -6749,14 +6831,18 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         try:
             with self.port_context(port, slot.index):
-                self._connect_slot(target, port, digis)
+                self._connect_slot(target, port, digis, attempts=attempts,
+                                   attempt_index=attempt_index, tried=tried)
         finally:
             release = getattr(port, "release_slot", None)
             if callable(release):
                 release(slot)
 
     def _connect_slot(self, target: str, port: RadioPort,
-                      digis: Optional[list] = None) -> None:
+                      digis: Optional[list] = None,
+                      attempts: Optional[list] = None,
+                      attempt_index: int = 0,
+                      tried: Optional[set] = None) -> None:
         """Verbindungsaufbau im Kontext des bereits gewaehlten Slots."""
         if not self._acquire_link("chat"):
             label = (f"Port {port.name}" if self._multiple_running()
@@ -6772,10 +6858,18 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         win = self.ensure_window(target, port, exact=True, prefer=self.win)
         self.set_active(win.index - 1)
         win.set_target(target)
+        attempt = None
+        if attempts and 0 <= attempt_index < len(attempts):
+            attempt = attempts[attempt_index]
         via = f" via {port.name}" if self._multiple_running() else ""
         if digis:
             via = f" via {','.join(digis)}" + (f" ({port.name})" if via else "")
-        win.add(f"*** Connecting to {target}{via} ...", "info")
+        extra = ""
+        if attempt is not None:
+            extra = " [mesh route]"
+            if attempt.get("note"):
+                extra += f" ({attempt['note']})"
+        win.add(f"*** Connecting to {target}{via}{extra} ...", "info")
         self.connected_event.clear()
         self.disconnected_event.clear()
         if not self.link or not (self.link.connect(target, via=digis) if digis
@@ -6791,7 +6885,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             token = getattr(slot_obj, "_connect_seq", 0) + 1
             slot_obj._connect_seq = token
         threading.Thread(target=self._chat_connect_watchdog,
-                         args=(target, port, slot_idx, token),
+                         args=(target, port, slot_idx, token, attempts,
+                               attempt_index, tried),
                          name="chat-connect-watchdog", daemon=True).start()
 
     def _multiple_running(self) -> bool:
@@ -6848,29 +6943,111 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
     def _chat_connect_watchdog(self, target: str,
                                port: Optional[RadioPort] = None,
                                slot: int = 0,
-                               token: int = 0) -> None:
+                               token: int = 0,
+                               attempts: Optional[list] = None,
+                               attempt_index: int = 0,
+                               tried: Optional[set] = None) -> None:
         if port is None:
             port = self._ctx_port()
         with self.port_context(port, slot):
             timeout = self._hf_connect_timeout(
                 self.cfg.getint("smtp", "connect_timeout", 45))
-            if self.connected_event.wait(timeout):
-                return
             slot_obj = port.slots[slot] if 0 <= slot < len(port.slots) else None
-            if token and slot_obj is not None and getattr(slot_obj, "_connect_seq", 0) != token:
+            auto = bool(attempts)
+
+            def stale() -> bool:
+                return bool(token and slot_obj is not None
+                            and getattr(slot_obj, "_connect_seq", 0) != token)
+
+            if auto:
+                # Auch einen fruehen T1-Abbau bemerken, um die naechste Route
+                # zu versuchen statt bis connect_timeout zu warten.
+                deadline = time.time() + timeout
+                while time.time() < deadline:
+                    if self.connected_event.wait(0.5):
+                        return
+                    if not self.running or stale():
+                        return
+                    link = self.link
+                    down = (link is not None and str(getattr(link, "state", ""))
+                            == LinkState.DISCONNECTED)
+                    if down:
+                        break
+                    if not (self.link_busy and self.link_purpose == "chat"):
+                        return
+                if self.connected_event.is_set() or not self.running or stale():
+                    return
+            else:
+                if self.connected_event.wait(timeout):
+                    return
+                if stale():
+                    return
+                if not (self.link_busy and self.link_purpose == "chat"):
+                    return
+                if self.link and self.link.connected:
+                    return
+                peer = (getattr(self.link, "peer_call", "") or "").upper()
+                if peer and peer != target.strip().upper():
+                    return
+                self.system(f"Connection timeout to {target} (no answer).", "warn")
+                self._hard_disconnect("no answer")
+                if self._has_cap("vara"):
+                    # Auch ohne DISCONNECTED-Callback des Modems freigeben.
+                    self._release_hf_windows(target, "no answer", port)
                 return
-            if not (self.link_busy and self.link_purpose == "chat"):
-                return
+
             if self.link and self.link.connected:
                 return
             peer = (getattr(self.link, "peer_call", "") or "").upper()
             if peer and peer != target.strip().upper():
                 return
+            attempt = attempts[attempt_index] if 0 <= attempt_index < len(attempts) else {}
+            cur_digis = list(attempt.get("digis") or [])
+            tried = set(tried or ())
+            if cur_digis:
+                tried.add(tuple(cur_digis))
+            remaining, seen = [], set()
+            for item in list(attempts)[attempt_index + 1:]:
+                dig = tuple(item.get("digis") or ())
+                if not dig or dig in tried or dig in seen:
+                    continue
+                seen.add(dig)
+                remaining.append(dict(item))
+            if remaining:
+                remaining[0]["note"] = (
+                    f"no answer via {', '.join(cur_digis) or 'direct'}, "
+                    f"trying next route")
+                nxt = remaining[0]
+                self.system(
+                    f"Connection timeout to {target} (no answer via "
+                    f"{', '.join(cur_digis) or '-'}); trying via "
+                    f"{', '.join(nxt.get('digis') or [])}.", "warn")
+                self._hard_disconnect("no answer")
+                threading.Thread(
+                    target=self._connect_target,
+                    args=(target, nxt.get("port"), list(nxt.get("digis") or [])),
+                    kwargs={"attempts": remaining, "attempt_index": 0,
+                            "tried": tried},
+                    name="chat-connect-next", daemon=True).start()
+                return
             self.system(f"Connection timeout to {target} (no answer).", "warn")
+            if cur_digis:
+                self.system(f"Mesh routes tried: {', '.join(cur_digis)} "
+                            f"(no answer).", "warn")
             self._hard_disconnect("no answer")
             if self._has_cap("vara"):
-                # Auch ohne DISCONNECTED-Callback des Modems freigeben.
                 self._release_hf_windows(target, "no answer", port)
+
+    def _cancel_connect_attempts(self) -> None:
+        """Laufenden Chat-Verbindungsaufbau samt Routen-Retries abbrechen."""
+        try:
+            port = self._ctx_port()
+            idx = self._ctx_slot(port)
+            slot = port.slots[idx] if 0 <= idx < len(port.slots) else None
+            if slot is not None:
+                slot._connect_seq = getattr(slot, "_connect_seq", 0) + 1
+        except Exception:
+            pass
 
     def cmd_disconnect(self, hard: bool = False, args: Optional[list] = None) -> None:
         win = self.win
@@ -7001,6 +7178,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             # Wartende Ping- und Mailanrufe sollen sofort aufhoeren (live
             # 28.11.: nach ``:d`` lief der Ping noch 45 s weiter).
             self.call_aborted = True
+        self._cancel_connect_attempts()
         if hard or transfer:
             self._hard_disconnect("manual")
         else:
@@ -7008,6 +7186,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
 
     def _hard_disconnect(self, reason: str) -> None:
         """Harter Abbau: Transfer verwerfen und sofort DISCONNECT senden."""
+        if reason != "no answer":
+            self._cancel_connect_attempts()
         self._cancel_file_transfer(reason)
         if self.smtp_client is not None:
             self.smtp_client.abort(reason or "disconnected")
@@ -7996,6 +8176,18 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             if not cleaned and (section, key) == ("station", "callsign"):
                 self.system("Invalid callsign: station.callsign must not be empty.", "warn")
                 return
+            if (cleaned and (section, key) in (("bbs", "callsign"),
+                                               ("convers", "room_callsign"))
+                    and self.cfg.getbool("ax25", "chat_base_alias", True)):
+                try:
+                    if ax25.parse_call(cleaned) == ax25.parse_call(self.cfg.base_call):
+                        self.system(
+                            f"The station base callsign (SSID 0) is reserved for "
+                            f"1:1 chat - choose another address for {section}.{key}.",
+                            "warn")
+                        return
+                except ValueError:
+                    pass
             if cleaned and not is_valid_callsign(cleaned, allow_mesh_ssid=allow_mesh):
                 self.system(
                     f"Invalid callsign for {section}.{key}: {value} "

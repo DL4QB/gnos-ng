@@ -84,6 +84,118 @@ tr[class*="stn-c"] .call {
   line-height: 1.35;
 }
 
+/* -- Mailbox-Rubriken: alphabetisches Raster mit Filter ----------------- */
+.bbs-topbar {
+  align-items: center;
+}
+.bbs-rubrics-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.bbs-rubrics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bbs-rubrics-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.bbs-rubrics-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.bbs-rubric-filter {
+  width: min(190px, 100%);
+  min-height: 32px;
+}
+.bbs-rubric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 6px;
+  max-height: 148px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.bbs-rubric-grid.is-expanded {
+  max-height: none;
+  overflow-y: visible;
+}
+.bbs-rubric-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+.bbs-rubric-btn.is-empty {
+  opacity: 0.72;
+}
+.bbs-rubric-btn:hover {
+  border-color: var(--accent);
+  opacity: 1;
+}
+.bbs-rubric-btn[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  opacity: 1;
+}
+[data-ui="hud"] .bbs-rubric-btn[aria-selected="true"] {
+  box-shadow: 0 0 8px rgba(43, 227, 255, 0.25);
+}
+.bbs-rubric-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.bbs-rubric-count {
+  flex: none;
+  min-width: 24px;
+  text-align: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--neutral-bg);
+  color: var(--text);
+}
+.bbs-rubric-btn.is-empty .bbs-rubric-count {
+  color: var(--muted);
+  font-weight: 500;
+}
+.bbs-rubric-btn[aria-selected="true"] .bbs-rubric-count {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.bbs-rubric-empty {
+  grid-column: 1 / -1;
+  padding: 4px 2px;
+}
+
 /* -- Dateien: Ordnerpfad als Link/Knopf erkennbar -- */
 .btn-link {
   background: none;

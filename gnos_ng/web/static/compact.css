@@ -517,6 +517,15 @@ html.compact-page .mail-list-card { padding: 5px; }
 html.compact-page .mail-list {
   max-height: clamp(170px, calc(100dvh - 165px - var(--dock-h, 0px)), 70dvh);
 }
+html.compact-page .bbs-rubrics-card { padding: 6px 8px; gap: 5px; }
+html.compact-page .bbs-rubric-grid {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 4px;
+  max-height: 85px;
+}
+html.compact-page .bbs-rubric-btn { min-height: 25px; padding: 2px 7px; font-size: 12px; }
+html.compact-page .bbs-rubric-count { font-size: 10.5px; padding: 0 5px; min-width: 20px; }
+html.compact-page .bbs-rubric-filter { width: 145px; min-height: 24px; }
 html.compact-page .list-actions { padding: 4px 5px 6px; }
 html.compact-page .mail-row { padding: 5px 8px; min-height: 30px; }
 html.compact-page .mail-row-top,
