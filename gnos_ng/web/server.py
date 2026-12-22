@@ -1299,7 +1299,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._result({"ok": True, "lines": cmd("digipeat " + ("on" if body.get("on") else "off"))})
         elif path == "/api/ports/action":
             port, action = pages._clean(text("port", 40)), text("action", 10)
-            if port not in app.ports or action not in ("on", "off"):
+            if (port not in app.ports and port not in app.cfg.configured_port_names()) \
+                    or action not in ("on", "off"):
                 self._error(HTTPStatus.BAD_REQUEST, "port")
                 return
             self._result({"ok": True, "lines": cmd(f"port {port} {action}")})

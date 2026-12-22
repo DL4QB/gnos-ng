@@ -5,6 +5,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.51 – 22.12.2026
+
+- Ports: `port <name> off` (auch ueber die Weboberflaeche) bleibt nach einem Neustart erhalten und wird erst durch manuelles Einschalten wieder aktiv.
+- Konfigurierte, aber inaktive Ports bleiben in der Weboberflaeche sichtbar und lassen sich dort wieder einschalten.
+
 ## 0.47.50 – 22.12.2026
 
 - HAMNET: KISS-Spiegelung von UKW-/KW-Frames an HAMNET-Clients entfernt; UKW-Stationen erscheinen dort nicht mehr faelschlich als HAMNET. Rundruf-Bruecke und Mesh-HELLO bleiben unveraendert.

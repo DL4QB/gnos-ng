@@ -1140,6 +1140,27 @@ class Config:
             return [self._legacy_port_config()]
         return ports
 
+    def configured_port_names(self) -> list[str]:
+        """Namen aller ``[port:<name>]``-Abschnitte in Dateireihenfolge."""
+        names: list[str] = []
+        for section in self.cp.sections():
+            low = section.lower()
+            if not low.startswith("port:"):
+                continue
+            name = section.split(":", 1)[1].strip().lower()
+            if name and name not in names:
+                names.append(name)
+        return names
+
+    def port_config(self, name: str) -> PortConfig:
+        """Konfiguration eines Ports (auch wenn er in ``active`` fehlt)."""
+        return self._port_config(name.strip().lower())
+
+    def inactive_port_names(self) -> list[str]:
+        """Konfigurierte Ports, die derzeit nicht in ``[ports] active`` stehen."""
+        active = {p.name for p in self.ports()}
+        return [n for n in self.configured_port_names() if n not in active]
+
     def default_port_name(self) -> str:
         """``[ports] default``, sonst der erste aktive Port."""
         default = (self.get("ports", "default", "") or "").strip().lower()

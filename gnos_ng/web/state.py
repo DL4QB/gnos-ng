@@ -61,6 +61,30 @@ def ports(app) -> list:
             "dcd": port.dcd_status(),
             "running": bool(getattr(port, "running", False)),
         })
+    # Konfigurierte, aber nicht aktive Ports zeigen (Schalter zum Wiedereinschalten).
+    try:
+        known = set(app.ports)
+        for name in app.cfg.inactive_port_names():
+            if name in known:
+                continue
+            pcfg = app.cfg.port_config(name)
+            out.append({
+                "name": name,
+                "kind": port_kind(pcfg),
+                "modem": pcfg.modem,
+                "setting": (getattr(pcfg, "modem", "") or "").lower(),
+                "link_mode": "",
+                "links": 0,
+                "max_links": getattr(pcfg, "max_links", 1),
+                "peers": [],
+                "connected": [],
+                "busy": False,
+                "dcd": "unknown",
+                "running": False,
+            })
+    except Exception:
+        # Zusatzanzeige darf die Statusabfrage nie stoeren
+        pass
     return out
 
 

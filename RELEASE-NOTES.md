@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.51 – 22.12.2026
+
+- Ports: Ein per port off oder Weboberflaeche gestoppter Port bleibt nach dem Neustart aus, bis er manuell wieder eingeschaltet wird.
+- Konfigurierte inaktive Ports bleiben in der Weboberflaeche sichtbar und lassen sich dort wieder einschalten.
+
 ## 0.47.50 – 22.12.2026
 
 - HAMNET: KISS-Spiegelung von UKW-/KW-Frames an HAMNET-Clients entfernt; UKW-Stationen erscheinen dort nicht mehr faelschlich als HAMNET.

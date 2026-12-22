@@ -8019,17 +8019,53 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         for port in self.ports.values():
             self.win.add(port.status_text(), "info")
 
+    def _persist_port_active(self, name: str, enabled: bool) -> None:
+        """Schaltzustand eines Ports in ``[ports] active`` dauerhaft ablegen.
+
+        Damit bleibt ein per ``port <name> off`` gestoppter Port auch nach
+        einem Neustart aus, bis er manuell wieder eingeschaltet wird.
+        """
+        try:
+            active_raw = (self.cfg.get("ports", "active", "") or "").strip()
+            if active_raw:
+                names = [n.strip().lower() for n in active_raw.split(",")
+                         if n.strip()]
+            else:
+                # Altmodus (ohne [ports] active): die geladenen Ports sind aktiv.
+                names = [p.name for p in self.ports.values()]
+            if enabled:
+                if name not in names:
+                    names.append(name)
+            else:
+                names = [n for n in names if n != name]
+            self.cfg.set("ports", "active", ", ".join(names))
+            default = (self.cfg.get("ports", "default", "") or "").strip().lower()
+            if not enabled and default == name and names:
+                self.cfg.set("ports", "default", names[0])
+            self.cfg.save()
+        except Exception as exc:
+            if getattr(self, "log", None):
+                self.log.warning("port active state not saved: %s", exc)
+            self.system(f"Port {name}: state could not be saved.", "warn")
+
     def cmd_port(self, args: list[str]) -> None:
-        """``port <name> on|off``: Port im Betrieb starten/stoppen."""
+        """``port <name> on|off``: Port im Betrieb starten/stoppen.
+
+        Der Zustand wird in ``[ports] active`` gespeichert und bleibt damit
+        ueber einen Neustart erhalten, bis man den Port wieder einschaltet.
+        """
         if len(args) < 2:
             self.system("Usage: port <name> on|off", "warn")
             return
         name = args[0].strip().lower()
         action = args[1].strip().lower()
         port = self.ports.get(name)
-        if port is None:
+        configured = name in self.cfg.configured_port_names()
+        if port is None and not (configured and action in ("on", "start")):
+            known = list(dict.fromkeys(
+                list(self.ports) + self.cfg.configured_port_names()))
             self.system(f"Unknown port '{name}'. Known: "
-                        f"{', '.join(self.ports)}", "warn")
+                        f"{', '.join(known)}", "warn")
             return
         running = [p for p in self.ports.values()
                    if getattr(p, "running", False)]
@@ -8066,12 +8102,21 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             with self.port_context(port):
                 port.stop()
             self._refresh_port_prefixes()
-            self.system(f"Port {name} stopped.", "info")
+            self._persist_port_active(name, False)
+            self.system(f"Port {name} stopped (stays off after restart).", "info")
             return
         if action in ("on", "start"):
-            if getattr(port, "running", False):
+            if port is not None and getattr(port, "running", False):
                 self.system(f"Port {name} is already running.", "info")
                 return
+            added = False
+            if port is None:
+                try:
+                    pcfg = self.cfg.port_config(name)
+                    port = build_port(self, pcfg)
+                except Exception as exc:
+                    self.system(f"Port {name} not started: {exc}", "warn")
+                    return
             own_endpoints = set(self._modem_endpoints(port.cfg))
             for other in running:
                 if other is port:
@@ -8084,11 +8129,25 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                         f"{endpoint[0]}:{endpoint[1]} is used by port "
                         f"{other.name}.", "warn")
                     return
-            with self.port_context(port):
-                if port.cfg.modem == "mercury":
-                    self._autostart_mercury()
-                port.start()
+            if port.name not in self.ports:
+                if getattr(port, "session", None) is None:
+                    port.session = Session()
+                self._prepare_session(port)
+                port.disconnected_event.set()
+                self.ports[port.name] = port
+                added = True
+            try:
+                with self.port_context(port):
+                    if port.cfg.modem == "mercury":
+                        self._autostart_mercury()
+                    port.start()
+            except Exception as exc:
+                if added:
+                    self.ports.pop(port.name, None)
+                self.system(f"Port {name} not started: {exc}", "warn")
+                return
             self._refresh_port_prefixes()
+            self._persist_port_active(name, True)
             self.system(f"Port {name} started.", "info")
             return
         self.system("Usage: port <name> on|off", "warn")
