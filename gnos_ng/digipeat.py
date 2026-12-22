@@ -214,6 +214,17 @@ class DigipeatMixin:
             return
         if transport.send_ax25(out.to_bytes(legacy=hf)):
             self.log.info("bridge: broadcast of %s -> %s", frame.src, target.name)
+            # Die Bruecken-Aussendung wie beim Digipeater im Monitor zeigen.
+            log_monitor = getattr(self, "_log_monitor", None)
+            if callable(log_monitor):
+                try:
+                    with self.port_context(target):
+                        log_monitor("TX", out)
+                except Exception:
+                    try:
+                        log_monitor("TX", out)
+                    except Exception:
+                        pass
 
     def _broadcast_heard(self, frame) -> bool:
         """Eingang eines Broadcasts; True = im Fenster anzeigen."""

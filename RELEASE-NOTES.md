@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.52 – 22.12.2026
+
+- Rundruf-Bruecke: Die Bruecken-Aussendung auf den Zielport (z. B. HAMNET nach UKW) wird zusaetzlich im Monitor als TX angezeigt.
+
 ## 0.47.51 – 22.12.2026
 
 - Ports: Ein per port off oder Weboberflaeche gestoppter Port bleibt nach dem Neustart aus, bis er manuell wieder eingeschaltet wird.

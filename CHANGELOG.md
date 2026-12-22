@@ -5,6 +5,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.52 – 22.12.2026
+
+- HAMNET/UKW: Die Rundruf-Bruecke zeigt ihre TX-Aussendung (z. B. HAMNET -> UKW) jetzt zusaetzlich im Monitor an.
+
 ## 0.47.51 – 22.12.2026
 
 - Ports: `port <name> off` (auch ueber die Weboberflaeche) bleibt nach einem Neustart erhalten und wird erst durch manuelles Einschalten wieder aktiv.
