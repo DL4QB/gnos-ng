@@ -652,30 +652,19 @@ class RadioPort:
                 if not callable(original):
                     continue
 
-                def guarded(*args, _orig=original, _target=target,
-                            _method=name, **kwargs):
+                def guarded(*args, _orig=original, **kwargs):
                     if self.tx_hold:
                         self._tx_held_frames += 1
                         return False
                     if gate is None:
+                        return _orig(*args, **kwargs)
+                    with gate.lock:
+                        if gate.closed or getattr(app, "quit_requested", False):
+                            return False
                         result = _orig(*args, **kwargs)
-                    else:
-                        with gate.lock:
-                            if gate.closed or getattr(app, "quit_requested", False):
-                                return False
-                            result = _orig(*args, **kwargs)
-                            if result is not False and self.effective_modem != "hamnet":
-                                app._last_tx_ts = time.time()
-                    if _method == "send_ax25" and result is not False and args:
-                        mirror = getattr(app, "_mirror_ax25_to_hamnet", None)
-                        if callable(mirror):
-                            try:
-                                mirror(args[0], self,
-                                       include_broadcast=(
-                                           _target is self.beacon_kiss))
-                            except Exception:
-                                app.log.exception("HAMNET frame mirror failed")
-                    return result
+                        if result is not False and self.effective_modem != "hamnet":
+                            app._last_tx_ts = time.time()
+                        return result
 
                 try:
                     setattr(target, name, guarded)

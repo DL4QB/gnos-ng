@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.50 – 22.12.2026
+
+- HAMNET: KISS-Spiegelung von UKW-/KW-Frames an HAMNET-Clients entfernt; UKW-Stationen erscheinen dort nicht mehr faelschlich als HAMNET.
+- Rundruf-Bruecke und Mesh-HELLO bleiben unveraendert.
+
 ## 0.47.49 – 22.12.2026
 
 - Mailforwarder immer zuerst; erst nach gescheiterter/gesperrter Funkrunde Alternative (direkt/Mesh). 1:1-Chat-Auto-Via unveraendert.

@@ -38,7 +38,6 @@ selbst wird nicht wiederholt (das verteilt der Server schon an alle).
 
 from __future__ import annotations
 
-import queue
 import random
 import threading
 import time
@@ -103,111 +102,10 @@ class DigipeatMixin:
         self._digipeat_lock = threading.Lock()
         self._bridged: dict[bytes, float] = {}
         self._path_seen: dict[bytes, float] = {}
-        self._hamnet_mirror_queue = queue.Queue(maxsize=512)
-        self._hamnet_mirror_lock = threading.Lock()
-        self._hamnet_mirror_thread = None
 
     @staticmethod
     def _is_hamnet(port) -> bool:
         return getattr(port, "effective_modem", "") == "hamnet"
-
-    def _mirror_ax25_to_hamnet(self, payload: bytes, source_port,
-                               include_broadcast: bool = False) -> int:
-        """AX.25-Frames eines Funkports an verbundene HAMNET-Clients spiegeln.
-
-        Eingehende HAMNET-Frames duerfen nicht zurueckgespiegelt werden. GNOS-
-        Rundrufe haben bereits einen eigenen, pfadmarkierenden Brueckenweg;
-        beim normalen Funk-KISS-Port werden sie hier deshalb ausgelassen.
-        Der Mercury-Broadcast-Kanal darf Rundrufe dagegen direkt spiegeln.
-        """
-        if source_port is None or self._is_hamnet(source_port):
-            return 0
-        try:
-            frame = ax25.Frame.from_bytes(bytes(payload))
-        except Exception:
-            return 0
-        if frame.type == "UI" and frame.text(240).startswith("GNOS/1 UKW "):
-            return 0
-        if frame.type == "UI" and frame.text(240).startswith("GNOS/1 MESH "):
-            # Mesh-Routing: nie spiegeln, sonst entstuenden falsche UKW-Nachbarn
-            stats = getattr(self, "_rmesh_stats", None)
-            if isinstance(stats, dict):
-                stats["mirror_skipped"] = stats.get("mirror_skipped", 0) + 1
-            return 0
-        if _is_broadcast_like(frame.info) and not include_broadcast:
-            return 0
-        # Rahmendestination ist ein aktuell auf HAMNET angemeldeter Client:
-        # nicht roh spiegeln. Sonst wuerde der Client den gespiegelten
-        # UKW-Rahmen als direkten HAMNET-Anruf annehmen und ohne Rueckweg
-        # antworten. Die echte Weiterleitung mit Digipeater-Pfad erledigt
-        # _digipeat_path, wenn die Station ueber CSL gerufen wird.
-        try:
-            from .hamnet import reachable_bases
-            dst_base = frame.dst.call.upper()
-            for target in getattr(self, "ports", {}).values():
-                if target is source_port or not getattr(target, "running", False):
-                    continue
-                modem = getattr(getattr(target, "cfg", None), "modem", "")
-                if modem == "hamnet-server" and dst_base in reachable_bases(target):
-                    stats = getattr(self, "_rmesh_stats", None)
-                    if isinstance(stats, dict):
-                        stats["mirror_skipped"] = stats.get("mirror_skipped", 0) + 1
-                    return 0
-        except Exception:
-            pass
-
-        try:
-            self._hamnet_mirror_queue.put_nowait(
-                (bytes(payload), source_port, include_broadcast))
-        except queue.Full:
-            if getattr(self, "log", None):
-                self.log.warning("HAMNET frame mirror queue full; frame dropped")
-            return 0
-        with self._hamnet_mirror_lock:
-            thread = self._hamnet_mirror_thread
-            if thread is None or not thread.is_alive():
-                self._hamnet_mirror_thread = threading.Thread(
-                    target=self._run_hamnet_mirror,
-                    name="hamnet-frame-mirror", daemon=True)
-                self._hamnet_mirror_thread.start()
-        return 1
-
-    def _run_hamnet_mirror(self) -> None:
-        while not self._stop.is_set() or not self._hamnet_mirror_queue.empty():
-            try:
-                payload, source_port, _include_broadcast = (
-                    self._hamnet_mirror_queue.get(timeout=0.25))
-            except queue.Empty:
-                continue
-            try:
-                self._send_ax25_mirror(payload, source_port)
-            finally:
-                self._hamnet_mirror_queue.task_done()
-
-    def _send_ax25_mirror(self, payload: bytes, source_port) -> int:
-        sent = 0
-        for target in getattr(self, "ports", {}).values():
-            modem = getattr(getattr(target, "cfg", None), "modem", "")
-            if (target is source_port
-                    or (modem != "hamnet-server" and not self._is_hamnet(target))
-                    or not getattr(target, "running", False)):
-                continue
-            transport = getattr(target, "transport", None)
-            if transport is None:
-                continue
-            connected = getattr(transport, "is_connected", None)
-            if callable(connected) and not connected():
-                continue
-            clients = getattr(transport, "clients", None)
-            if callable(clients) and not clients():
-                continue
-            try:
-                if transport.send_ax25(bytes(payload)):
-                    sent += 1
-            except Exception:
-                if getattr(self, "log", None):
-                    self.log.exception("HAMNET frame mirror failed")
-        return sent
 
     def _is_hf(self, port) -> bool:
         """Mercury-Port (Kurzwelle) mit eigenem Broadcast-Kanal."""

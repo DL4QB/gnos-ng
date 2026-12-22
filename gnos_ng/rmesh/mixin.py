@@ -6,9 +6,8 @@ Aufgaben:
 - Zustand in ``mesh.db`` neben der Mailbox sichern,
 - ``rmesh_snapshot()`` fuer die Weboberflaeche liefern.
 
-Gespiegelte KISS-Frames (HAMNET) erzeugen nie UKW-Nachbarn: Nachbarkanten
-entstehen nur aus Frames von echten Funkports; Mesh-Frames selbst werden nicht
-nach HAMNET gespiegelt (``digipeat._mirror_ax25_to_hamnet``).
+UKW-Nachbarn entstehen nur aus Frames von echten Funkports; Frames von
+HAMNET-Ports werden fuer die UKW-Nachbarschaft nicht ausgewertet.
 """
 from __future__ import annotations
 

@@ -5,6 +5,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.50 – 22.12.2026
+
+- HAMNET: KISS-Spiegelung von UKW-/KW-Frames an HAMNET-Clients entfernt; UKW-Stationen erscheinen dort nicht mehr faelschlich als HAMNET. Rundruf-Bruecke und Mesh-HELLO bleiben unveraendert.
+
 ## 0.47.49 – 22.12.2026
 
 - Mailweg: Der direkte Zielanruf nach gescheitertem Mailforwarder umgeht die 2-Hop-Sperre nur noch bei frisch gehoertem/verbundenem Ziel; sonst bleibt die Mesh-Route ueber den Nachbarn. Regression aus 0.47.48 behoben.

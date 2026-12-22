@@ -2757,10 +2757,6 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self._log_monitor("RX", None, payload, error=f"RAW {len(payload)} B: {exc}")
             return
         self._log_monitor("RX", frame)
-        # Funkempfang fuer die HAMNET-Teilnehmer sichtbar machen. HAMNET-
-        # Eingangsframes und GNOS-Rundrufe sind durch _is_hamnet bzw. den
-        # vorhandenen Rundruf-Brueckenpfad ausgeschlossen.
-        self._mirror_ax25_to_hamnet(payload, radio_port or self._ctx_port())
         mail_query = (frame.type == "UI" and frame.text().startswith(MAILQ)
                       and self._is_own_ui(frame))
         digi = repeated_by(frame) if frame.info.startswith(DIGI_PREFIX) else ""
