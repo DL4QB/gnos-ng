@@ -75,6 +75,27 @@ def build_flags(windowed: bool, interval_s: Optional[float]) -> str:
     return out
 
 
+def is_client(flags: str) -> bool:
+    """Endstation/Client-Flag ``c`` (kein Mail-Transit/kein Forwarder).
+
+    ``c`` direkt nach ``v`` ist eine Taktklasse (v<c>) und kein Client-Flag.
+    """
+    if not isinstance(flags, str) or not flags or flags == "-":
+        return False
+    i = 0
+    n = len(flags)
+    while i < n:
+        ch = flags[i]
+        if ch == "v":
+            if i + 1 < n and "a" <= flags[i + 1] <= "z":
+                i += 2
+                continue
+        elif ch == "c":
+            return True
+        i += 1
+    return False
+
+
 @dataclass(frozen=True)
 class HelloItem:
     """Ein Nachbar in der HELLO-Liste."""

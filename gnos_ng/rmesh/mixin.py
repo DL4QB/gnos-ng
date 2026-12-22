@@ -415,6 +415,38 @@ class RMeshMixin:
                             if r.dest.split("-")[0] == base), key=core.routes.score)
         return cands
 
+    def _rmesh_mail_routes_for(self, dest: str) -> list:
+        """Routen fuer Mails: Clients (z. B. Handy-App) nie als Transit.
+
+        Eine Route zum Client selbst (Ziel) bleibt zulaessig; nur die
+        Zwischenstationen in ``path[:-1]`` werden geprueft."""
+        core = self._rmesh_core
+        out = []
+        for route in self._rmesh_routes_for(dest):
+            if any(core.is_client(call) for call in route.path[:-1]):
+                continue
+            out.append(route)
+        return out
+
+    def _rmesh_route_via_forwarder(self, msg, route) -> bool:
+        """Route nutzt den (gescheiterten) Mailforwarder als Zwischenstation?"""
+        try:
+            if not hasattr(self, "_forwarder_failed") or not self._forwarder_failed(msg):
+                return False
+        except Exception:
+            return False
+        names = set()
+        fwd = self._forwarder() if hasattr(self, "_forwarder") else ""
+        fwd_hf = self._forwarder_hf() if hasattr(self, "_forwarder_hf") else ""
+        for call in (fwd, fwd_hf):
+            base = (call or "").strip().upper().split("-")[0]
+            if base:
+                names.add(base)
+        if not names:
+            return False
+        return any((call or "").strip().upper().split("-")[0] in names
+                   for call in route.path[:-1])
+
     def rmesh_next_hop(self, msg) -> str:
         """Naechste Station fuer eine Mail laut Mesh-Routing ("" = alter Weg).
 
@@ -433,12 +465,16 @@ class RMeshMixin:
             rec = self._rmesh_store.delivery_get(msg.msgid)
             if rec is not None and rec["state"] == "resend":
                 avoid.add(rec["via"])          # Neusendung: anderen ersten Hop nehmen
-            cands = self._rmesh_routes_for(dest)
+            cands = self._rmesh_mail_routes_for(dest)
             room = self.rmesh_mail_hops() - len(visited)
             for route in cands:
                 if route.hops < 2 or route.hops > room:
                     continue
                 if visited & set(route.path) or route.next_hop in avoid:
+                    continue
+                if core.is_client(route.next_hop):
+                    continue
+                if self._rmesh_route_via_forwarder(msg, route):
                     continue
                 return route.next_hop
         except Exception:
@@ -456,32 +492,40 @@ class RMeshMixin:
                           (getattr(msg, "to_call", "") or "").upper(), text)
 
     def rmesh_prefers_mesh(self, msg) -> bool:
-        """Soll das Mesh statt des eingetragenen Mailforwarders genutzt werden?
+        """Darf fuer diese Mail jetzt der Mesh-Weg (Alternative) genutzt werden?
 
-        Ja, wenn das Mesh-Routing fuer Mails aktiv ist, eine brauchbare Route zum
-        Ziel besteht (auch ein direkter Nachbar) und die Mail noch nicht zu oft
-        im Mesh gescheitert ist.  Der Mailforwarder bleibt letzte Moeglichkeit: ohne
-        Route, bei gesperrten Wegen oder nach ``MESH_TRIES`` Versuchen."""
+        Regel (Betreiber 22.12.2026): Der eingetragene Mailforwarder hat
+        immer Vorrang.  Erst wenn er nicht mehr erreichbar ist (Funkrunde
+        gescheitert/gesperrt), darf die Mail den Mesh-Weg bzw. direkt das Ziel
+        nehmen.  Clients (Handy-App, Flag ``c``) sind kein Transit."""
         if not self._rmesh_mail_on():
             self._rmesh_decision_log(msg, "mail routing off - forwarder")
             return False
         try:
+            fwd = self._forced_relay(msg) if hasattr(self, "_forced_relay") else ""
+            if fwd and hasattr(self, "_forwarder_failed"):
+                if not self._forwarder_failed(msg):
+                    self._rmesh_decision_log(
+                        msg, "mailforwarder %s first - mesh only after failure" % fwd)
+                    return False
             core = self._rmesh_core
             dest = (msg.to_call or "").upper()
             visited = {c.strip() for c in (msg.path or "").upper().split(",") if c.strip()}
             visited.add((self.cfg.local_call or "").upper())
-            cands = self._rmesh_routes_for(dest)
+            cands = self._rmesh_mail_routes_for(dest)
             room = self.rmesh_mail_hops() - len(visited)
-            good = [r for r in cands if r.hops <= room and not (visited & set(r.path))]
+            good = [r for r in cands if r.hops <= room
+                    and not (visited & set(r.path))
+                    and not self._rmesh_route_via_forwarder(msg, r)]
             if not good:
                 known = ", ".join(f"{r.dest} via {r.next_hop} ({r.hops} hop)" for r in cands)
                 self._rmesh_decision_log(
                     msg, "no usable route (known: %s; max hops left %d) - forwarder"
                     % (known or "none", room))
                 return False
-            # Fehlversuche zaehlen erst ab dem Zeitpunkt, an dem das Mesh eine Route
-            # hat: Versuche ueber den Forwarder davor (Mail ist oft schon Stunden
-            # alt) duerfen das Mesh nicht sofort aussperren.
+            # Fehlversuche zaehlen erst ab dem Zeitpunkt, an dem die Alternative
+            # erstmals geprueft wird: Versuche ueber den Forwarder davor duerfen
+            # die Mesh-Alternative nicht sofort aussperren.
             attempts = int(getattr(msg, "attempts", 0) or 0)
             base = self.__dict__.setdefault("_rmesh_try_base", {})
             first = base.setdefault(msg.id, attempts)
@@ -492,9 +536,17 @@ class RMeshMixin:
                     msg, "route %s via %s exists but %d mesh attempts failed - forwarder"
                     % (best.dest, best.next_hop, used))
                 return False
-            self._rmesh_decision_log(
-                msg, "route %s via %s (%d hop), mesh attempt %d of %d - not the forwarder"
-                % (best.dest, best.next_hop, best.hops, used + 1, self.MESH_TRIES))
+            if fwd:
+                self._rmesh_decision_log(
+                    msg, "mailforwarder %s failed - route %s via %s (%d hop), "
+                    "mesh attempt %d of %d"
+                    % (fwd, best.dest, best.next_hop, best.hops, used + 1,
+                       self.MESH_TRIES))
+            else:
+                self._rmesh_decision_log(
+                    msg, "route %s via %s (%d hop), mesh attempt %d of %d"
+                    % (best.dest, best.next_hop, best.hops, used + 1,
+                       self.MESH_TRIES))
             return True
         except Exception:
             self.log.exception("mesh routing: prefers mesh failed")

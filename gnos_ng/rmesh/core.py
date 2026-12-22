@@ -198,6 +198,16 @@ class MeshCore:
                 return True
         return False
 
+    def is_client(self, call: str) -> bool:
+        """Ist ``call`` als Endstation/Client markiert (kein Mail-Transit)?"""
+        call = (call or "").strip().upper()
+        if call.endswith("-0"):
+            call = call[:-2]
+        for nb in self.neighbors.neighbors():
+            if nb.call == call and nb.client:
+                return True
+        return False
+
     def observe_frame(self, src: str, port: str, medium: str, direct: bool) -> None:
         """Beliebigen Frame eines echten Funkports passiv beobachten."""
         medium = (medium or "").upper()
@@ -222,6 +232,15 @@ class MeshCore:
             nb.they_hear_me = True
             nb.they_hear_me_at = self._clock()
         now_bidir = nb.bidir
+        if nb.client:
+            # Endstation/Client (z. B. Handy-App): nie als Transit/Forwarder
+            # verwenden, auch wenn alte Routen ueber sie im Bestand waren.
+            removed = self.routes.remove_transit_via(nb.call)
+            if removed:
+                self._hello_logs.append(
+                    f"mesh routing: client {nb.call} not used as transit "
+                    f"({removed} route(s) removed)"
+                )
         with self._lock:
             self._down.discard((self.own, nb.call))
             self._bidir_state[(nb.call, medium)] = now_bidir
@@ -255,6 +274,10 @@ class MeshCore:
         if interval_s is not None:
             ttl = max(ttl, 3.5 * interval_s)
         self.routes.add((nb.call,), medium, "direct", quality=q, ttl=ttl)
+        if nb.client or mf.is_client(hello.flags):
+            # Clients (z. B. gnos-mobile) leiten keine Mesh-/Mailwege weiter.
+            self.routes.remove_transit_via(nb.call)
+            return
         for item in hello.items:
             if not item.bidir or item.call == self.own or item.call == nb.call:
                 continue

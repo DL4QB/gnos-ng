@@ -2,6 +2,14 @@
 
 ## Unveröffentlicht
 
+## 0.47.49 – 22.12.2026
+
+- Mailforwarder immer zuerst; erst nach gescheiterter/gesperrter Funkrunde Alternative (direkt/Mesh). 1:1-Chat-Auto-Via unveraendert.
+- Alternativrouten nutzen den gescheiterten Forwarder nicht als ersten Hop; direktes Ziel wird auch bei 2-Hop-Route angerufen, wenn frisch gehoert.
+- Gesperrte Forwarder-Funkrunde zaehlt auch dann als Fehlschlag, wenn der HAMNET-Port ihn wegen gleichen Grundrufs wie der Server fuer erreichbar haelt.
+- Mesh-Clients (HELLO-Flag c, z. B. gnos-mobile) sind nie Mail-Transit/Ersatz-Forwarder; alte Transit-Routen ueber sie werden entfernt, direkte Route bleibt.
+- Direkte Auslieferung an ein Endgeraet nur fuer dessen eigenes Rufzeichen; gnos-mobile weist fremde Empfaenger ab und nimmt eigene Post auch ohne Forwarder an.
+
 ## 0.47.45 – 21.12.2026
 
 - 1:1-Chat auf HAMNET ruft Ziele mit angemeldetem Basisruf immer direkt ohne Digipeater-/Mesh-Weg; auch ein angegebener Weg wird auf HAMNET verworfen

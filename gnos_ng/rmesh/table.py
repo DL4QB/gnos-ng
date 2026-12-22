@@ -275,6 +275,24 @@ class RouteTable:
                     out.append({"a": a, "b": b, "expires_in": exp - now})
             return out
 
+    def remove_transit_via(self, call) -> int:
+        """Routen entfernen, die ``call`` als Zwischenstation nutzen.
+
+        Die direkte Route zum Client selbst (``path == (call,)``) bleibt:
+        sie ist Ziel, kein Transit.  Liefert Anzahl betroffener Routen."""
+        call = _normalize_call(call)
+        with self._lock:
+            count = 0
+            for dest in list(self._routes):
+                routes = self._routes[dest]
+                kept = [r for r in routes if call not in r.path[:-1]]
+                count += len(routes) - len(kept)
+                if kept:
+                    self._routes[dest] = kept
+                else:
+                    del self._routes[dest]
+            return count
+
     def invalidate_next_hop(self, call) -> int:
         """Alle Routen ueber einen Nachbarn entfernen."""
         call = _normalize_call(call)

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 try:
-    from .frames import Hello, HelloItem, parse_flags
+    from .frames import Hello, HelloItem, parse_flags, is_client as _is_client_flag
 except ImportError:  # frames.py entsteht parallel; Ersatz mit gleichen Feldern
     @dataclass(frozen=True)
     class HelloItem:
@@ -32,6 +32,9 @@ except ImportError:  # frames.py entsteht parallel; Ersatz mit gleichen Feldern
 
     def parse_flags(flags: str) -> tuple[bool, Optional[float]]:
         return (False, None)
+
+    def _is_client_flag(flags: str) -> bool:
+        return False
 
 
 def _neighbor_valid_s(base_valid: float, flags: str) -> float:
@@ -79,6 +82,11 @@ class Neighbor:
     heard_only: bool = False       # True = nur passiv gehoert, noch kein HELLO
     _clock: object = field(default=time.monotonic, init=False, repr=False, compare=False)
     _valid_s: float = field(default=700.0, init=False, repr=False, compare=False)
+
+    @property
+    def client(self) -> bool:
+        """True bei Endstation/Client-Flag (kein Mail-Transit/Forwarder)."""
+        return _is_client_flag(self.flags)
 
     @property
     def bidir(self) -> bool:

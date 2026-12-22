@@ -5,6 +5,24 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.49 – 22.12.2026
+
+- Mailweg: Der direkte Zielanruf nach gescheitertem Mailforwarder umgeht die 2-Hop-Sperre nur noch bei frisch gehoertem/verbundenem Ziel; sonst bleibt die Mesh-Route ueber den Nachbarn. Regression aus 0.47.48 behoben.
+
+## 0.47.48 – 22.12.2026
+
+- Mailweg nach Forwarder-Fehlschlag: Alternativrouten duerfen den gescheiterten Forwarder nicht als ersten Hop nutzen; direkter Zielanruf (z. B. Handy `DF4QB-7`) wird auch bei bestehender 2-Hop-Route versucht, wenn das Ziel frisch gehoert/verbunden ist.
+
+## 0.47.47 – 22.12.2026
+
+- Mailweg: Eine gesperrte Forwarder-Funkrunde (`radio_state`) wird auch dann als Fehlschlag erkannt, wenn der HAMNET-Port den Forwarder wegen gleichen Grundrufzeichens wie der Server fuer erreichbar haelt; erst danach Alternative (direkt/Mesh). 0.47.46-Fehler behoben.
+
+## 0.47.46 – 22.12.2026
+
+- Mailweg: Der eingetragene Mailforwarder wird immer zuerst genommen; erst wenn seine Funkrunde gescheitert/gesperrt ist, greifen Alternative (direktes Ziel bzw. Mesh-Route). 1:1-Chat-Auto-Via bleibt unveraendert.
+- Mesh-Routing: Endstationen/Clients (HELLO-Flag `c`, z. B. gnos-mobile) sind nie Mail-Transit oder alternativer Forwarder; alte Transit-Routen ueber sie werden entfernt, die direkte Route zum Client bleibt.
+- Direkte Auslieferung an ein Endgeraet (z. B. Handy) nur fuer dessen eigenes Rufzeichen; die App weist fremde Empfaenger weiterhin ab und nimmt auch ohne erreichbaren Forwarder Post fuer sich an.
+
 ## 0.47.45 – 21.12.2026
 
 - 1:1-Chat/HAMNET: Ziele, deren Basisruf ueber HAMNET angemeldet ist, werden immer direkt ohne Digipeater-/Mesh-Weg gerufen (auch wenn ein Weg angegeben oder eine Mesh-Route vorhanden ist). Ein direkter Kandidat unterdrueckt via-Routen auch beim Basis-Treffer ueber eine andere SSID; Cross-Medium-Wege ueber ein Gateway bleiben erhalten.

@@ -9431,10 +9431,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         # tauchen hier nicht auf.  Ungueltige Empfaenger werden vor jeder
         # Wegwahl endgueltig aufgegeben.
         pending = self._drop_invalid_recipients(self.store.pending_for(call))
-        forced = [m for m in pending if self._forced_relay(m)]
+        forced = [m for m in pending
+                  if self._forced_relay(m) and not self._forwarder_failed(m)]
         if forced:
-            # Mailforwarder: diese Mails gehen nur ueber den Mailserver.
-            pending = [m for m in pending if not self._forced_relay(m)]
+            # Mailforwarder: diese Mails gehen zuerst nur ueber den Mailserver.
+            pending = [m for m in pending if m not in forced]
             hf_fwd = self._relay_hf_call(self._forced_relay(forced[0]),
                                          forwarder=True)
             if self._radio_step(hf_fwd, True) == mailroute.TRY:
@@ -9466,7 +9467,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         require = self.cfg.getbool("smtp", "require_mheard", True)
         always = (not require) or all(self._is_forwarder_mail(m) for m in pending)
-        if self._radio_step(hf_call, always) != mailroute.TRY:
+        forwarder_failed = all(self._forwarder_failed(m) for m in pending)
+        if self._radio_step(hf_call, always,
+                            ignore_multihop=forwarder_failed) != mailroute.TRY:
             return              # gesperrt oder Pause: die Wegwahl entscheidet
 
         deadline = time.time() + self.cfg.getint("smtp", "connect_timeout", 45)
@@ -12336,21 +12339,29 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                     continue
                 if not self._forced_relay(pending[0]):
                     continue
-            if pending and all(self._forced_relay(m) for m in pending):
-                # Mailforwarder: alles an den Mailserver, keine eigene
-                # Zustellung.  Funk immer versuchen, dann MeshCom.
+            forced_all = bool(pending) and all(self._forced_relay(m) for m in pending)
+            forwarder_failed = False
+            if forced_all:
+                # Mailforwarder zuerst: alles an den Mailserver, keine eigene
+                # Zustellung solange er erreichbar ist.  Erst wenn seine
+                # Funkrunde gescheitert/gesperrt ist, faellt die Wegwahl unten
+                # auf die Alternative (Mesh-Route bzw. direkt) durch.  Kein
+                # MeshCom fuer Postfach-Mail.
                 hf = self._forwarder_hf() or self._forced_relay(pending[0])
-                step = self._radio_step(hf, True)
-                if step == mailroute.WAIT or self._fwd_tx is not None:
-                    continue
-                # Kein MeshCom fuer Postfach-Mail: ohne Funk-/HAMNET-Weg bleibt
-                # die Mail in der Warteschlange (keine Flut bei Forwarder-Ausfall).
-                if step == mailroute.TRY:
-                    self.dispatcher.schedule("@" + hf)
-                continue
+                forwarder_failed = self._forwarder_failed(pending[0])
+                if not forwarder_failed:
+                    step = self._radio_step(hf, True)
+                    if step == mailroute.WAIT or self._fwd_tx is not None:
+                        continue
+                    if step == mailroute.TRY:
+                        self.dispatcher.schedule("@" + hf)
+                        continue
+                # Forwarder fehlgeschlagen -> Alternative (direkte Zustellung
+                # bzw. Mesh-Weg) im normalen Ablauf unten.
             is_fwd = bool(pending) and self._is_forwarder_mail(pending[0])
             target_hf = self._relay_hf_call(target, forwarder=is_fwd)
-            step = self._radio_step(target_hf, (not require) or is_fwd)
+            step = self._radio_step(target_hf, (not require) or is_fwd,
+                                    ignore_multihop=forwarder_failed)
             if step == mailroute.TRY:
                 self.dispatcher.schedule(target)
                 continue
@@ -12576,9 +12587,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                              "it is back.", "warn")
         return "none"
 
-    def _radio_step(self, call: str, always: bool = False) -> str:
+    def _radio_step(self, call: str, always: bool = False,
+                    ignore_multihop: bool = False) -> str:
         """Jetzt auf Funk (``try``), noch warten (``wait``) oder nicht
-        (``no``: MeshCom bzw. Weiterleitung)."""
+        (``no``: MeshCom bzw. Weiterleitung).
+
+        ``ignore_multihop``: fuer den direkten Zielanruf nach gescheitertem
+        Mailforwarder, auch wenn eine 2-Hop-Route zum Ziel besteht (nur bei
+        frisch gehoertem/verbundenem Ziel)."""
         station = self._radio_station()
         if station != "up":
             return mailroute.WAIT if station == "down" else mailroute.NO
@@ -12588,7 +12604,15 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if self._radio_link_to(call):
             return mailroute.TRY
         if self.rmesh_multihop_only(call):
-            return mailroute.NO         # nur ueber das Mesh erreichbar: nicht direkt rufen
+            if not ignore_multihop:
+                return mailroute.NO     # nur ueber das Mesh erreichbar: nicht direkt rufen
+            # Nach gescheitertem Forwarder direkter Zielanruf nur bei frisch
+            # gehoertem/verbundenem Ziel; ein alter MHeard-Eintrag soll die
+            # Mesh-Route ueber den Nachbarn nicht verdraengen.
+            max_age = self.cfg.getint("smtp", "mheard_max_age", 960)
+            heard_at = self._radio_heard_at(call)
+            if not heard_at or time.time() - heard_at > max_age:
+                return mailroute.NO
         return mailroute.step(self.store.radio_get(self._rf_key(call)), time.time(),
                               self._radio_heard_at(call), always)
 
@@ -12978,16 +13002,31 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         visited = {c.strip() for c in (msg.path or "").upper().split(",") if c.strip()}
         if fwd in visited or (fwd_hf and fwd_hf in visited):
             return ""
-        if not to_server and self.rmesh_prefers_mesh(msg):
-            return ""       # Mesh-Route vorhanden: Mailforwarder nur als letzte Moeglichkeit
         return fwd
+
+    def _forwarder_failed(self, msg: Message) -> bool:
+        """Ist der zwingende Mailforwarder gerade nicht erreichbar/gesperrt?
+
+        Eine gesperrte Funkrunde zaehlt auch dann, wenn der Port die Station
+        ueber eine offene HAMNET-Verbindung fuer erreichbar haelt (z. B.
+        Forwarder mit demselben Grundrufzeichen wie der HAMNET-Server).
+        Nur dann darf die Wegwahl auf eine Alternative (Mesh-Route/direkt)
+        ausweichen; vorher gilt immer zuerst der Mailforwarder."""
+        forced = self._forced_relay(msg)
+        if not forced:
+            return False
+        hf = self._forwarder_hf() or forced
+        state = self.store.radio_get(self._rf_key(hf))
+        if mailroute.locked(state, time.time()):
+            return True
+        return self._radio_step(hf, True) == mailroute.NO
 
     def _mail_relay_for(self, msg: Message) -> str:
         """Weiterleitungsstation fuer eine nicht direkt erreichbare Mail."""
         from . import meshcom as meshmod
 
         forced = self._forced_relay(msg)
-        if forced:
+        if forced and not self._forwarder_failed(msg):
             return forced
         hop = self.rmesh_next_hop(msg)       # Mesh-Routing (nur wenn aktiv)
         if hop:
