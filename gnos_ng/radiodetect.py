@@ -362,17 +362,27 @@ def _hit(device: str, baud: int, addr: str, model, name, freq) -> dict:
     }
 
 
-def _probe_port(device: str) -> Optional[dict]:
+_PORT_BUSY = object()
+
+
+def _probe_port(device: str):
+    """Erster Treffer, ``None`` ohne Antwort oder ``_PORT_BUSY`` bei Belegung."""
     for baud in rigdetect.BAUDS:
-        r = rigdetect.probe(device, baud)
+        errors: list = []
+        r = rigdetect.probe(device, baud, error=errors)
         if r:
             return _hit(device, baud, r["ADDR"], r["MODEL"], r["NAME"],
                         r["FREQ"])
+        if any(rigdetect.port_busy_error(e) for e in errors):
+            return _PORT_BUSY
     for baud in rigdetect.YAESU_BAUDS:
-        r = rigdetect.probe_yaesu(device, baud)
+        errors = []
+        r = rigdetect.probe_yaesu(device, baud, error=errors)
         if r:
             return _hit(device, baud, r["ADDR"], r["MODEL"], r["NAME"],
                         r["FREQ"])
+        if any(rigdetect.port_busy_error(e) for e in errors):
+            return _PORT_BUSY
     return None
 
 
@@ -457,6 +467,11 @@ def scan(devices: Optional[list[str]] = None) -> dict:
             continue
         probe_start = time.monotonic()
         hit = _probe_port(port["device"])
+        if hit is _PORT_BUSY:
+            warnings.append(f"port {port['device']} is in use")
+            _log.info("radio scan %s: port=%r busy (open denied) owners=-", scan_id,
+                      port["device"])
+            continue
         _log.info("radio scan %s: port=%r result=%r elapsed=%.3fs", scan_id,
                   port["device"], hit, time.monotonic() - probe_start)
         if hit is None:

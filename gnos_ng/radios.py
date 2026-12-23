@@ -1201,7 +1201,70 @@ def cat_port_present(device: str) -> bool:
     return os.path.exists(device)
 
 
-def background_check(cfg, quick: bool = True) -> dict:
+def _port_key(device: str) -> str:
+    """Vergleichsschluessel fuer serielle Geraete (COM gross, Pfad real)."""
+    value = (device or "").strip()
+    if not value:
+        return ""
+    if os.name == "nt" or re.match(r"(?i)^COM\d+$", value):
+        return value.upper()
+    try:
+        return os.path.realpath(value)
+    except OSError:
+        return value
+
+
+def cat_port_used_by_ports(profile: Optional[dict], ports) -> bool:
+    """``True``, wenn der CAT-Port des Profils in ``ports`` enthalten ist."""
+    device = (profile or {}).get("device") or {}
+    key = _port_key(device.get("cat_port", ""))
+    if not key:
+        return False
+    return any(key == _port_key(p) for p in (ports or ()))
+
+
+def own_modem_ptt_ports(cfg, port_objects) -> list[str]:
+    """Serielle PTT-Ports, die laufende eigene Modems dauerhaft offen halten.
+
+    Direwolf und Mercury oeffnen ihren seriellen PTT-Port beim Start und
+    lassen ihn bis zum Ende offen.  Unter Windows ist dieser Port dann
+    exklusiv belegt; die Hintergrundpruefung darf ihn nicht als CAT probieren.
+    Es werden nur laufende Ports und die tatsaechlich konfigurierten
+    PTT-Wege gelesen, nie Dateien oder Einstellungen geaendert.
+    """
+    running = [p for p in (port_objects or ())
+               if getattr(p, "running", False)]
+    if not running:
+        return []
+    modems = {str(getattr(p, "effective_modem", "") or "").lower()
+              for p in running}
+    held: list[str] = []
+    if "direwolf" in modems:
+        try:
+            path = stationsetup.resolve_direwolf_path(cfg)
+            info = stationsetup._parse_direwolf_conf(path)
+            ptt, _rig = stationsetup._ptt_from_direwolf(info.get("ptt", ""))
+            if ptt.get("method") == "serial":
+                port = (ptt.get("serial_port") or "").strip()
+                if port:
+                    held.append(port)
+        except Exception as exc:
+            _log.debug("own modem PTT (direwolf) not readable: %s", exc)
+    if "mercury" in modems:
+        try:
+            path = stationsetup.resolve_mercury_path(cfg)
+            info = stationsetup._parse_mercury_ini(path)
+            ptt = stationsetup._ptt_from_mercury(info)
+            if ptt.get("method") == "serial":
+                port = (ptt.get("serial_port") or "").strip()
+                if port and port not in held:
+                    held.append(port)
+        except Exception as exc:
+            _log.debug("own modem PTT (mercury) not readable: %s", exc)
+    return held
+
+
+def background_check(cfg, quick: bool = True, busy_ports=()) -> dict:
     """Ergebnis der Hintergrundpruefung des aktiven Profils (kein Alarm ohne ident).
 
     Liefert ``{"expected", "found" (Namen), "found_models", "ok", "unknown"}``.
@@ -1211,7 +1274,9 @@ def background_check(cfg, quick: bool = True) -> dict:
     Mit ``quick`` wird unter Linux nicht gesucht, solange der CAT-Anschluss
     des Profils noch da ist (der ``by-id``-Pfad nennt Modell und Seriennummer);
     erst wenn er fehlt, wird wirklich gesucht.  Unter Windows heissen die
-    Anschluesse immer COM1/COM2, dort wird immer gesucht.
+    Anschluesse immer COM1/COM2, dort wird immer gesucht.  ``busy_ports``
+    nennt Ports, die die eigenen laufenden Modems (PTT) offen halten; sie
+    werden nicht geoeffnet und ergeben ``cat_port_used_by_own_modem``.
     """
     started = time.monotonic()
     data = _load(cfg)
@@ -1264,6 +1329,8 @@ def background_check(cfg, quick: bool = True) -> dict:
             return result("stable_device_path_present", [{"name": expected, "model": model}])
     if not cat:
         return result("no_cat_port_configured", unknown=True)
+    if cat_port_used_by_ports(active, busy_ports):
+        return result("cat_port_used_by_own_modem", unknown=True)
     try:
         from . import radiodetect
         res = radiodetect.scan(devices=[cat])

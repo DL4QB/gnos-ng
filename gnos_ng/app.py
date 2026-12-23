@@ -10604,6 +10604,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return deferred("no_active_profile")
         if not (active.get("ident") or {}).get("model"):
             return deferred("no_profile_identity")
+        own_ports = radios.own_modem_ptt_ports(
+            self.cfg, getattr(self, "ports", {}).values())
+        if radios.cat_port_used_by_ports(active, own_ports):
+            return deferred("cat_port_used_by_own_modem")
         if time.time() - float(getattr(self, "_last_tx_ts", 0.0) or 0.0) \
                 < self._RADIO_CHECK_TX_QUIET:
             return deferred("recent_transmission")
@@ -10627,7 +10631,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.log.info("radio check: skipped because profile operation is in progress")
             return
         try:
-            check = radios.background_check(self.cfg)
+            own_ports = radios.own_modem_ptt_ports(
+                self.cfg, getattr(self, "ports", {}).values())
+            check = radios.background_check(self.cfg, busy_ports=own_ports)
             check["ts"] = time.time()
             self._radio_check = check
         except Exception:

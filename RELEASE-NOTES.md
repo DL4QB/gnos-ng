@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.55 – 23.12.2026
+
+- Funkgeräte-Hintergrundprüfung: Hält das eigene Modem (Direwolf/Mercury) den CAT-Port auch als seriellen PTT-Port offen, wird er nicht mehr als CAT geprüft.
+- Die wiederholten „cannot open COMx“-Meldungen entfallen; bestehende Profile und Konfigurationen bleiben unverändert.
+- Windows-Fehler 5 (Zugriff verweigert) beim Öffnen eines COM-Ports gilt als „Port belegt“ statt als fehlende CAT-Antwort; die Probe bricht sofort ab.
+
 ## 0.47.54 – 23.12.2026
 
 - 1:1-Funk-Chat: Die Gegenstelle zeigt beim Tippen "✎ schreibt…" (Web, Terminal, UKW/HAMNET); hoechstens alle 10 s ein kurzes Signal, nur mit typing-Cap.

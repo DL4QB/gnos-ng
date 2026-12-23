@@ -5,6 +5,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.55 – 23.12.2026
+
+- Funkgeräte-Hintergrundprüfung: Hält das eigene Modem (Direwolf/Mercury) den CAT-Port gleichzeitig als seriellen PTT-Port offen, wird dieser Port nicht mehr als CAT geprüft; die wiederholten `cannot open COMx`-Meldungen entfallen. Bestehende Profile und Konfigurationen bleiben unverändert.
+- Windows-Fehler 5 (Zugriff verweigert) beim Öffnen eines COM-Ports gilt als „Port belegt“ statt als fehlende CAT-Antwort; die Probe bricht dann sofort ab, statt alle Baudraten und Protokolle zu wiederholen.
+
 ## 0.47.54 – 23.12.2026
 
 - 1:1-Funk-Chat: Die Gegenstelle zeigt beim Tippen "✎ schreibt…" (Web, Terminal, UKW/HAMNET); hoechstens alle 10 s ein kurzes Signal, nur mit typing-Cap.
@@ -14,9 +19,6 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Postfach: Mails lassen sich im Web und im Terminal-Postfach weiterleiten (Fwd:-Betreff, Kopfzeilen mit Originaltext, Anhang im Web).
 
-## 0.47.52 – 22.12.2026
-
-- HAMNET/UKW: Die Rundruf-Bruecke zeigt ihre TX-Aussendung (z. B. HAMNET -> UKW) jetzt zusaetzlich im Monitor an.
 
 ## 0.47.51 – 22.12.2026
 

@@ -164,12 +164,31 @@ def _menu(radio: rigmode.Civ, high: int, low: int) -> int:
     return reply[4] if len(reply) >= 5 else -1
 
 
-def probe(device: str, baud: int, timeout: float = 0.25) -> Optional[dict]:
+def port_busy_error(exc: BaseException) -> bool:
+    """Windows-Fehler 5 (Zugriff verweigert): COM-Port ist bereits belegt.
+
+    ``_WindowsSerial`` oeffnet COM-Ports exklusiv; haelt ein anderer Prozess
+    den Port (z. B. Direwolf fuer PTT), verweigert Windows den zweiten Zugriff.
+    POSIX-errno 5 ist dagegen EIO und bedeutet hier nicht "belegt".
+    """
+    if getattr(exc, "winerror", None) == 5:
+        return True
+    return os.name == "nt" and getattr(exc, "errno", None) == 5
+
+
+def probe(device: str, baud: int, timeout: float = 0.25,
+          error: Optional[list] = None) -> Optional[dict]:
     try:
         port = rigmode.open_serial(device, baud)
     except (OSError, AttributeError, ImportError, ValueError) as exc:
-        _log.info("radio CAT: protocol=CI-V port=%r baud=%s open failed: %s: %s",
-                  device, baud, type(exc).__name__, exc)
+        if error is not None:
+            error.append(exc)
+        if port_busy_error(exc):
+            _log.debug("radio CAT: protocol=CI-V port=%r baud=%s busy: %s: %s",
+                       device, baud, type(exc).__name__, exc)
+        else:
+            _log.info("radio CAT: protocol=CI-V port=%r baud=%s open failed: %s: %s",
+                      device, baud, type(exc).__name__, exc)
         return None
     try:
         failures = []
@@ -195,13 +214,20 @@ def probe(device: str, baud: int, timeout: float = 0.25) -> Optional[dict]:
         port.close()
 
 
-def probe_yaesu(device: str, baud: int, timeout: float = 0.3) -> Optional[dict]:
+def probe_yaesu(device: str, baud: int, timeout: float = 0.3,
+                error: Optional[list] = None) -> Optional[dict]:
     """Yaesu per ``ID;`` und ``FA;`` fragen (nur lesend)."""
     try:
         port = rigmode.open_serial(device, baud)
     except (OSError, AttributeError, ImportError, ValueError) as exc:
-        _log.info("radio CAT: protocol=Yaesu port=%r baud=%s open failed: %s: %s",
-                  device, baud, type(exc).__name__, exc)
+        if error is not None:
+            error.append(exc)
+        if port_busy_error(exc):
+            _log.debug("radio CAT: protocol=Yaesu port=%r baud=%s busy: %s: %s",
+                       device, baud, type(exc).__name__, exc)
+        else:
+            _log.info("radio CAT: protocol=Yaesu port=%r baud=%s open failed: %s: %s",
+                      device, baud, type(exc).__name__, exc)
         return None
     try:
         radio = rigmode.Yaesu(port, timeout=timeout)
