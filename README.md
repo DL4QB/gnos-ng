@@ -25,7 +25,7 @@
 
 <p>
   <a href="https://github.com/DL4QB/gnos-ng/releases"><b>⬇ Aktuelles Release herunterladen</b></a> ·
-  <a href="https://my.hidrive.com/share/2nyxm4gfpg#$/Videos"><b>🎬 Tutorial-Videos (DE &amp; EN)</b></a> ·
+  <a href="https://www.youtube.com/channel/UCyLGbhcqtbWBfpgxeE38jQg"><b>🎬 Tutorial-Videos (DE &amp; EN)</b></a> ·
   <a href="#-warum-gnos-ng--datenkommunikation-der-nächsten-generation">Warum GNOS-NG?</a> ·
   <a href="#-blick-ins-lagezentrum--menü-rundgang">Oberfläche &amp; Funktionen</a> ·
   <a href="#-schnelleinstieg--in-2-minuten-einsatzbereit">In 2 Minuten starten</a>
@@ -33,7 +33,7 @@
 
 <p>
   🎬 <b>Tutorial-Videos (Deutsch &amp; English):</b>
-  <a href="https://my.hidrive.com/share/2nyxm4gfpg#$/Videos"><b>▶ Alle Video-Tutorials ansehen (HiDrive: Deutsch &amp; Englisch)</b></a>
+  <a href="https://www.youtube.com/channel/UCyLGbhcqtbWBfpgxeE38jQg"><b>▶ Alle Video-Tutorials ansehen (YouTube: Deutsch &amp; Englisch)</b></a>
 </p>
 
 <p>
@@ -360,7 +360,7 @@ Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Stati
 
 <p>
   <a href="https://github.com/DL4QB/gnos-ng/releases"><b>⬇ Download Latest Release</b></a> ·
-  <a href="https://my.hidrive.com/share/2nyxm4gfpg#$/Videos"><b>🎬 Tutorial Videos (DE &amp; EN)</b></a> ·
+  <a href="https://www.youtube.com/channel/UCyLGbhcqtbWBfpgxeE38jQg"><b>🎬 Tutorial Videos (DE &amp; EN)</b></a> ·
   <a href="#-why-gnos-ng--a-new-generation-of-amateur-data-communication">Why GNOS-NG?</a> ·
   <a href="#-inside-the-control-room--sidebar-tour">UI Tour</a> ·
   <a href="#-quick-start--2-minute-install">Install in 2 Minutes</a>
@@ -368,7 +368,7 @@ Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Stati
 
 <p>
   🎬 <b>Tutorial Videos (Deutsch &amp; English):</b>
-  <a href="https://my.hidrive.com/share/2nyxm4gfpg#$/Videos"><b>▶ Watch all Video Tutorials (HiDrive: Deutsch &amp; English)</b></a>
+  <a href="https://www.youtube.com/channel/UCyLGbhcqtbWBfpgxeE38jQg"><b>▶ Watch all Video Tutorials (YouTube: Deutsch &amp; English)</b></a>
 </p>
 
 <p>
