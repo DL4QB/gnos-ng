@@ -50,6 +50,12 @@
 
 </div>
 
+> ## 📬 DB0SEP ist die Mailbox — GNOS-NG ist dafür vorkonfiguriert
+>
+> **DB0SEP ist die zentrale Mailbox und der Mailserver im Netz.** GNOS-NG ist ab Werk auf die Zusammenarbeit mit **DB0SEP** eingestellt: Mail-Forwarder **`DB0SEP-2`**, MeshCom-Knoten **`DB0SEP-12`** und KW-Weg **`DL4QB-2`** (BBS DB0SEP-2) sind bereits voreingestellt.
+>
+> **Fast nichts manuell konfigurieren:** Im Wesentlichen nur das eigene **Rufzeichen** eintragen (Funkgerät/Schnittstelle werden automatisch erkannt bzw. ausgewählt) — **Mailbox, Mail-Abholung, Rundrufe, Medien-Pinnwand und Convers** arbeiten mit **DB0SEP** als eigentlicher Mailbox zusammen.
+
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
