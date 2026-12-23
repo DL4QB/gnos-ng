@@ -735,6 +735,12 @@ class _Handler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.NOT_FOUND, "mail")
                 return
             self._json(HTTPStatus.OK, data)
+        elif path == "/api/mail/forward":
+            data = app.web_forward_target(_int(q.get("id")))
+            if not data:
+                self._error(HTTPStatus.NOT_FOUND, "mail")
+                return
+            self._json(HTTPStatus.OK, data)
         elif path == "/api/search":
             self._json(HTTPStatus.OK, webstate.search(app, str(q.get("q", ""))[:100]))
         elif self._profile_blocked(path):
@@ -1110,6 +1116,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._result(app._web_meshgroups().cancel(idx))
             else:
                 self._result(app.web_window_cancel(idx))
+        elif path == "/api/window/typing":
+            self._result(app.web_window_typing(body.get("index")))
         elif path == "/api/window/seen":
             idx = body.get("index")
             if meshgroups.is_group_index(idx) is not None:

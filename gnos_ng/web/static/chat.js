@@ -187,6 +187,7 @@ export function chatPage(main, mode) {
     if (i >= 0) page.windows[i] = w;
     if (w.unread) markSeen(w.index);
     renderHead(w);
+    armTypingTimer(w);
     renderExtra(w);
     renderForm(w);
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -198,6 +199,15 @@ export function chatPage(main, mode) {
     if (ev) {
       eventLine.className = `chat-event msg msg-${ev.level === "warn" ? "warn" : ev.level === "err" ? "err" : ev.level === "ok" ? "ok" : "info"}`;
       eventLine.textContent = ev.text;
+    }
+  }
+
+  function armTypingTimer(w) {
+    clearTimeout(page.typingTimer);
+    page.typingTimer = null;
+    if (w.kind === "radio" && w.typing && w.typing_until) {
+      const ms = Math.max(200, w.typing_until * 1000 - Date.now() + 150);
+      page.typingTimer = setTimeout(() => { if (!page.destroyed) loadView(); }, ms);
     }
   }
 
@@ -240,6 +250,7 @@ export function chatPage(main, mode) {
     head.replaceChildren(
       el("div", { class: "chat-title" }, el("h2", {}, title),
         w.kind === "radio" || w.kind === "mesh" ? statusBadge(w) : null,
+        w.kind === "radio" && w.typing ? el("span", { class: "typing-indicator", text: t("chat.typing") }) : null,
         w.port ? el("span", { class: "muted mono", text: w.port }) : null),
       actions);
   }
@@ -312,11 +323,22 @@ export function chatPage(main, mode) {
                                    : w.kind === "radio" && w.status !== "connected" ? "chat.placeholder.cmd" : "chat.placeholder") });
     const counter = el("span", { class: "bytes muted", "aria-live": "off" });
     const max = w.max_bytes || 0;
+    const notifyTyping = () => {
+      if (!textIn.value.trim() || w.kind !== "radio" || w.status !== "connected"
+          || w.plain || w.convers) return;
+      const now = Date.now();
+      if (page.typingSentWin === w.index && now - page.typingSentAt < 10000) return;
+      page.typingSentWin = w.index;
+      page.typingSentAt = now;
+      api("/api/window/typing", { index: w.index }).catch(() => {});
+    };
     const update = () => {
-      if (!max) return;
-      const n = utf8len(textIn.value);
-      counter.textContent = t("mesh.bytes", { n, max });
-      counter.classList.toggle("over", n > max);
+      if (max) {
+        const n = utf8len(textIn.value);
+        counter.textContent = t("mesh.bytes", { n, max });
+        counter.classList.toggle("over", n > max);
+      }
+      notifyTyping();
     };
     textIn.addEventListener("input", update);
     const button = el("button", { class: "btn btn-primary", type: "submit", disabled }, icon("send"), el("span", { text: t("chat.send") }));
@@ -433,7 +455,7 @@ export function chatPage(main, mode) {
     if (data.index === page.current) reload();
   };
   page.onStatus = () => renderProgress();
-  page.destroy = () => { page.destroyed = true; document.removeEventListener("visibilitychange", onVisible); };
+  page.destroy = () => { page.destroyed = true; clearTimeout(page.typingTimer); document.removeEventListener("visibilitychange", onVisible); };
   page.reload = () => loadWindows();
   loadWindows();
   return page;

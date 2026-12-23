@@ -5,6 +5,15 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+## 0.47.54 – 23.12.2026
+
+- 1:1-Funk-Chat: Die Gegenstelle zeigt beim Tippen "✎ schreibt…" (Web, Terminal, UKW/HAMNET); hoechstens alle 10 s ein kurzes Signal, nur mit typing-Cap.
+- Postfach: Mails lassen sich im Web und im Terminal-Postfach weiterleiten (Fwd:-Betreff, Kopfzeilen mit Originaltext, Anhang im Web).
+
+## 0.47.53 – 23.12.2026
+
+- Postfach: Mails lassen sich im Web und im Terminal-Postfach weiterleiten (Fwd:-Betreff, Kopfzeilen mit Originaltext, Anhang im Web).
+
 ## 0.47.52 – 22.12.2026
 
 - HAMNET/UKW: Die Rundruf-Bruecke zeigt ihre TX-Aussendung (z. B. HAMNET -> UKW) jetzt zusaetzlich im Monitor an.

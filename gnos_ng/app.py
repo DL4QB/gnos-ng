@@ -133,6 +133,10 @@ class Window:
     mesh_slot: int = 0
     # Portname fuer die Anzeige bei mehreren aktiven Ports (z. B. "vhf").
     port_prefix: str = ""
+    # Schreib-Indikator: Gegenstelle schreibt (bis typing_until) bzw. wann
+    # das eigene Signal zuletzt gesendet wurde.
+    typing_until: float = 0.0
+    typing_sent_at: float = 0.0
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     @property
@@ -303,6 +307,9 @@ class ComposeState:
     return_mode: str = ""
     # Internet-Mail (mi): to_call ist dann die Mailadresse
     internet: bool = False
+    # Weiterleitung: Betreff/Text sind vorbelegt, nach dem Empfaenger geht es
+    # direkt zum Text (ohne erneute Betreffabfrage).
+    prefilled: bool = False
 
 
 def _gnos_version() -> str:
@@ -327,7 +334,9 @@ class MercurySmtpLink:
 MAILQ = "GNOS/1 MAILQ"        # Station -> Mailserver
 MAILQA = "GNOS/1 MAILQA"      # Antwort mit Anzahl
 MAILQ_WAIT = 30.0             # s auf die Antwort
-HELLO_CAPS = "caps=zlib,fbin,box,mailresume1"
+HELLO_CAPS = "caps=zlib,fbin,box,mailresume1,typing"
+TYPING_INTERVAL = 10.0     # s: hoechstens ein Schreib-Signal je 10 s
+TYPING_TTL = 15.0          # s: so lange bleibt "schreibt..." sichtbar
 
 
 class ChatProtocol:
@@ -453,6 +462,8 @@ class ChatProtocol:
                 self.app.on_remote_hello(peer, arg)
             elif cmd == "CHAT":
                 self.app.on_chat_text(peer, arg)
+            elif cmd == "TYPING":
+                self.app.on_chat_typing(peer)
             elif cmd == "NOTICE":
                 self.app.on_chat_text(peer, f"[note] {arg}")
             elif cmd == "FILE":
@@ -3772,6 +3783,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.log.info("bbsync: text from %s ignored: %s", peer, text[:80])
             return
         win = self.ensure_window(peer)
+        win.typing_until = 0.0
         tag = "rx"
         if self._is_room_window(win):
             tag = "info" if text.startswith("***") else "rx"
@@ -3785,6 +3797,49 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.notify(f"Message from {peer}")
         if is_radio_chat:
             self.sound("radio_chat")
+
+    def on_chat_typing(self, peer: str) -> None:
+        """Gegenstelle schreibt (kurzes Signal, kein Chattext)."""
+        if self.link_purpose in ("bbsync", "imgsync"):
+            return
+        try:
+            win = self.find_window(peer)
+        except Exception:
+            win = None
+        if win is None or self._is_box_window(win) or self._is_room_window(win):
+            return
+        win.typing_until = time.time() + TYPING_TTL
+        win.seq += 1
+
+    def notify_local_typing(self, win: Optional[Window] = None) -> bool:
+        """Schreib-Signal an die 1:1-Chat-Gegenstelle (hoechstens alle 10 s).
+
+        Nur bei 1:1-Funk-Chat, wenn die Gegenstelle das Cap ``typing`` im
+        HELLO gemeldet hat.  Alte Stationen bekommen dadurch kein Signal und
+        keine unbekannte Zeile."""
+        win = self.win if win is None else win
+        if win is None or not self._is_radio_window(win) or self._is_box_window(win):
+            return False
+        if win.status != "connected" or self._is_room_window(win):
+            return False
+        try:
+            link = self.window_link(win)
+            session = self.window_session(win)
+        except Exception:
+            return False
+        if not link or not getattr(link, "connected", False) or session is None:
+            return False
+        caps = set(getattr(session, "peer_caps", None) or ())
+        if "typing" not in caps or "room" in caps or "mailbox" in caps:
+            return False
+        now = time.time()
+        if now - getattr(win, "typing_sent_at", 0.0) < TYPING_INTERVAL:
+            return False
+        win.typing_sent_at = now
+        try:
+            return bool(link.send_data(b"GNOS/1 TYPING\n"))
+        except Exception:
+            return False
 
     def send_chat(self, text: str) -> None:
         if not self.link or not self.link.connected or self.mode != "chat":
@@ -7432,6 +7487,21 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                     self.system(f"Invalid callsign: {err}", "warn")
                 return
             c.to_call = line.strip().upper()
+            if c.prefilled and c.subject:
+                c.stage = "body"
+                if in_bbs:
+                    self.win.add(f"Empfaenger: {c.to_call}", "tx")
+                    self.win.add(f"Betreff   : {c.subject}", "warn")
+                    for pref in c.body:
+                        self.win.add(f"  {pref}", "mail")
+                    self.win.add("Text ergaenzen (Ende mit '.' auf einer eigenen Zeile):", "info")
+                else:
+                    self.system(f"To: {c.to_call}")
+                    self.system(f"Subject: {c.subject}")
+                    for pref in c.body:
+                        self.system(f"  {pref}")
+                    self.system("Enter the text, end with '.'.")
+                return
             c.stage = "subject"
             if in_bbs:
                 self.win.add(f"Empfaenger: {c.to_call}", "tx")
@@ -7705,7 +7775,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self.bbs_list = self.store.list_inbox()
         self.win.add("=== BBS / Mailbox ===", "info")
         self.bbs_print_list()
-        self.win.add("l list | r N read | a N answer | m [CALL] mail | mi ADDRESS internet | d N|* delete | q quit", "info")
+        self.win.add("l list | r N read | a N answer | w N forward | m [CALL] mail | mi ADDRESS internet | d N|* delete | q quit", "info")
 
     def bbs_print_list(self) -> None:
         if not self.bbs_list:
@@ -7745,6 +7815,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if cmd in ("a", "answer", "reply") and len(parts) > 1:
             self.bbs_reply(parts[1])
             return
+        if cmd in ("w", "fwd", "forward") and len(parts) > 1:
+            self.bbs_forward(parts[1])
+            return
         if cmd in ("m", "mail", "send", "sp"):
             target = " ".join(parts[1:])
             self.cmd_mail(target)
@@ -7756,9 +7829,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.bbs_delete(parts[1:])
             return
         if cmd in ("h", "help", "?"):
-            self.win.add("l list | r N read | a N answer | m [CALL] mail | mi ADDRESS internet | d N|* delete | q quit", "info")
+            self.win.add("l list | r N read | a N answer | w N forward | m [CALL] mail | mi ADDRESS internet | d N|* delete | q quit", "info")
             return
-        self.win.add("Unknown. l, r N, a N, m [CALL], mi ADDRESS, d N|*, q", "warn")
+        self.win.add("Unknown. l, r N, a N, w N, m [CALL], mi ADDRESS, d N|*, q", "warn")
 
     def _bbs_get(self, index: str) -> Optional[Message]:
         try:
@@ -7837,6 +7910,34 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self.win.add(f"Antwort an: {target}", "tx")
         self.win.add(f"Betreff   : {self.compose.subject}", "warn")
         self.win.add("Text eingeben (Ende mit '.' auf einer eigenen Zeile):", "info")
+
+    def bbs_forward(self, index: str) -> None:
+        """``w N``: Mail an ein anderes Rufzeichen weiterleiten."""
+        msg = self._bbs_get(index)
+        if not msg:
+            return
+        from .mail_attachment import unpack
+        body, attachment = unpack(msg.body or "")
+        subject = (msg.subject or "").strip()
+        if not re.match(r"^(?:fwd|wg)\s*:", subject, re.I):
+            subject = f"Fwd: {subject}" if subject else "Fwd:"
+        when = time.strftime("%d.%m.%Y %H:%M", time.localtime(msg.created))
+        lines = [
+            "", "", "----- Weitergeleitete Nachricht -----",
+            f"Von: {msg.from_call}", f"An: {msg.to_call}",
+            f"Datum: {when}", f"Betreff: {msg.subject or '(kein Betreff)'}", "",
+        ] + body.splitlines()
+        if attachment is not None:
+            lines.append(f"[Anhang nicht uebernommen: {attachment['name']} "
+                         f"({attachment['size']} B)]")
+        self.compose = ComposeState(
+            stage="to", subject=subject[:200], body=lines,
+            prefilled=True, return_mode=self._dialog_origin(),
+        )
+        self.mode = "compose"
+        self.win.clear_view()
+        self.win.add("=== Neue Mail (Abbruch mit Strg-C) ===", "info")
+        self.win.add("Weiterleiten an (Rufzeichen):", "info")
 
     def bbs_delete(self, indexes) -> None:
         """``d N [N ...]`` oder ``d *`` / ``d all`` (alle Mails der Liste)."""

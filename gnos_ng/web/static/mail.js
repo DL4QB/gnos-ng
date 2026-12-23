@@ -143,6 +143,11 @@ export function mailPage(main) {
         }
       } }, icon("reply"), t("mail.reply")));
     }
+    actions.append(el("button", { class: "btn btn-small", type: "button", onclick: async () => {
+      const r = await api(`/api/mail/forward?id=${m.id}`);
+      if (!r.ok) return;
+      composeDialog({ ...r.data, forward: true });
+    } }, icon("forward"), t("mail.forward")));
     if (m.direction === "out" && (m.state === "queued" || m.state === "deferred")) {
       actions.append(
         el("button", { class: "btn btn-small", type: "button", onclick: () => queueAction("kick", m.id) }, icon("refresh"), t("mail.kick")),
@@ -230,7 +235,7 @@ export function confirmDialog(question, okText, onOk) {
   dlg.showModal();
 }
 
-// Mail schreiben; prefill: {to, subject, reply_to}
+// Mail schreiben; prefill: {to, subject, body, reply_to, forward, attachment}
 export function composeDialog(prefill) {
   const dlg = document.getElementById("form-dialog");
   const s = state.status || {};
@@ -251,12 +256,26 @@ export function composeDialog(prefill) {
   });
   const subject = el("input", { type: "text", autocomplete: "off", value: prefill.subject || "" });
   const body = el("textarea", { rows: "10" });
+  body.value = prefill.body || "";
+  let keptAttachment = prefill.attachment
+    ? { name: prefill.attachment.name, size: prefill.attachment.size || 0, data: prefill.attachment.data }
+    : null;
+  const attachmentLabel = el("span", { class: "muted" });
   const file = el("input", { type: "file", onchange: () => {
+    if (file.files[0]) keptAttachment = null;
     file.setCustomValidity(file.files[0] && file.files[0].size > 50000 ? t("mail.attachment.limit") : "");
     file.reportValidity();
+    drawAttachment();
   } });
   const removeFile = el("button", { type: "button", class: "btn btn-small", text: t("mail.remove"),
-    onclick: () => { file.value = ""; file.setCustomValidity(""); } });
+    onclick: () => { file.value = ""; keptAttachment = null; file.setCustomValidity(""); drawAttachment(); } });
+  function drawAttachment() {
+    const selected = file.files[0];
+    attachmentLabel.textContent = selected
+      ? `${selected.name} (${selected.size} B)`
+      : keptAttachment ? `${keptAttachment.name} (${keptAttachment.size} B)` : "";
+  }
+  drawAttachment();
   const out = el("div", { class: "form-out" });
   const submit = el("button", { class: "btn btn-primary", type: "submit" }, icon("send"), el("span", { text: t("mail.send") }));
   const hint = s.meshcom && s.meshcom.enabled ? t("mail.hint.mesh") : "";
@@ -273,6 +292,8 @@ export function composeDialog(prefill) {
         let binary = "";
         for (const byte of bytes) binary += String.fromCharCode(byte);
         attachment = { name: selected.name, data: btoa(binary) };
+      } else if (keptAttachment) {
+        attachment = { name: keptAttachment.name, data: keptAttachment.data };
       }
       const recipients = to.value.split(/[,;\s]+/).map((call) => call.trim()).filter(Boolean);
       const res = await api("/api/mail/send", { recipients, subject: subject.value, body: body.value,
@@ -290,10 +311,11 @@ export function composeDialog(prefill) {
     } finally {
       submit.disabled = false;
     }
-  } }, el("h2", { text: t(prefill.reply_to ? "mail.reply.title" : "mail.new.title") }),
+  } }, el("h2", { text: t(prefill.forward ? "mail.forward.title"
+    : prefill.reply_to ? "mail.reply.title" : "mail.new.title") }),
     field(t("mail.to"), el("div", { class: "stack" }, chooser, to), t("mail.to.hint")),
     field(t("mail.subject"), subject), field(t("mail.body"), body, hint),
-    field(t("mail.attachment"), el("div", {}, file, removeFile), t("mail.attachment.limit")), out,
+    field(t("mail.attachment"), el("div", {}, file, removeFile, attachmentLabel), t("mail.attachment.limit")), out,
     el("div", { class: "dialog-actions" },
       el("button", { class: "btn", type: "button", onclick: () => dlg.close(), text: t("common.cancel") }), submit));
   dlg.replaceChildren(form);

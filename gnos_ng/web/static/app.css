@@ -375,6 +375,7 @@ textarea { min-height: 160px; padding: 10px 12px; resize: vertical; line-height:
 .chat { display: grid; gap: 12px; }
 .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .chat-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.typing-indicator { font-style: italic; color: var(--accent); white-space: nowrap; }
 .chat-extra:empty { display: none; }
 .chat-extra { display: grid; gap: 10px; }
 .chat-log {

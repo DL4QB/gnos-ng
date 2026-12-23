@@ -399,6 +399,10 @@ class WebMixin:
             data["port"] = self.window_port(win).name
             data["plain"] = self._web_plain_window(win)
             data["convers"] = self._web_is_convers(win, data)
+            typing_until = getattr(win, "typing_until", 0.0)
+            typing = bool(win.status == "connected" and time.time() < typing_until)
+            data["typing"] = typing
+            data["typing_until"] = typing_until if typing else 0.0
         if kind == "room":
             data["convers"] = True
         if kind.startswith("mesh"):
@@ -566,6 +570,13 @@ class WebMixin:
         win = self.web_find_window(index)
         if win is not None:
             win.unread = 0
+
+    def web_window_typing(self, index) -> dict:
+        """Tippen im Web-Chat: kurzes Schreib-Signal an die Gegenstelle."""
+        win = self.web_find_window(index)
+        if win is None:
+            return {"ok": False, "error": "window", "lines": []}
+        return {"ok": True, "sent": bool(self.notify_local_typing(win))}
 
     def web_connect(self, call: str, port: str = "", via: str = "") -> dict:
         """Funkverbindung aus dem Browser: ``c [port:]CALL [via DIGI[,DIGI]]``
@@ -751,6 +762,41 @@ class WebMixin:
             return internet_reply
         subject = msg.subject if msg.subject.lower().startswith("re:") else f"Re: {msg.subject}"
         return {"to": self.reply_target(msg), "subject": subject, "reply_to": msg.id}
+
+    def web_forward_target(self, msg_id: int) -> dict:
+        """Vorlage fuer eine Weiterleitung: Betreff und Text der Mail.
+
+        Der Anhang wird nicht in den Text kopiert, sondern als Base64-Daten
+        mitgegeben, damit der Verfassen-Dialog ihn unveraendert beilegen kann."""
+        import base64
+        from ..mail_attachment import unpack
+        msg = self.store.get(msg_id)
+        if msg is None:
+            return {}
+        body, attachment = unpack(msg.body or "")
+        subject = (msg.subject or "").strip()
+        if not re.match(r"^(?:fwd|wg)\s*:", subject, re.I):
+            subject = f"Fwd: {subject}" if subject else "Fwd:"
+        when = time.strftime("%d.%m.%Y %H:%M", time.localtime(msg.created))
+        forwarded = "\n".join([
+            "",
+            "",
+            "----- Weitergeleitete Nachricht -----",
+            f"Von: {msg.from_call}",
+            f"An: {msg.to_call}",
+            f"Datum: {when}",
+            f"Betreff: {msg.subject or '(kein Betreff)'}",
+            "",
+            body,
+        ])
+        data = {"subject": subject[:200], "body": forwarded}
+        if attachment is not None:
+            data["attachment"] = {
+                "name": attachment["name"],
+                "size": attachment["size"],
+                "data": base64.b64encode(attachment["data"]).decode("ascii"),
+            }
+        return data
 
 
 def _clean(text, keep_space: bool = False) -> str:

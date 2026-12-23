@@ -311,6 +311,9 @@ class TextualUI(App):
             self.gnos.bell_pending = 0
             self.bell()
         self._keep_input_focus()
+        inp = self.query_one("#cmd", Input)
+        if inp.value.strip() and self.gnos.mode == "chat":
+            self.gnos.notify_local_typing(self.gnos.win)
         if self.query_one("#monitor", RichLog).display == self.gnos.monitor_hidden():
             self._apply_monitor_height()          # "monitor on|off" im Betrieb
         self._refresh_all()

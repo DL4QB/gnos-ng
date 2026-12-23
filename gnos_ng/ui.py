@@ -465,6 +465,8 @@ class UI:
         if isinstance(ch, str) and ch.isprintable():
             self.input = self.input[: self.cursor] + ch + self.input[self.cursor :]
             self.cursor += 1
+            if app.mode == "chat":
+                app.notify_local_typing(app.win)
 
     def handle_mouse(self) -> None:
         """Klick auf einen Reiter waehlt das Fenster (wie in Textual)."""

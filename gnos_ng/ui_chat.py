@@ -114,7 +114,8 @@ def header_text(win: Window) -> str:
         return f"{label}{call} is calling"
     if win.status == "connected" and call:
         since = time.strftime("%H:%M", time.localtime(win.connected_at or time.time()))
-        return f"{label}{call} · connected since {since}"
+        typing = " · ✎ schreibt…" if time.time() < getattr(win, "typing_until", 0.0) else ""
+        return f"{label}{call} · connected since {since}{typing}"
     if win.status == "disconnected" and call:
         return f"{label}{call} · disconnected"
     if call:
