@@ -63,7 +63,7 @@
   </tr>
 </table>
 
-> **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **[dl4qb@darc.de](mailto:dl4qb@darc.de)** beantragen.
+> **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **dl4qb (ät) darc (punkt) de** beantragen.
 >
 > **🌐 HAMNET per VPN nutzen:** Du kannst das HAMNET auch ganz simpel per VPN nutzen — ohne eigene HAMNET-Richtfunkanbindung. Die Einrichtung unter **[vpn.hamnet.network/w/](https://vpn.hamnet.network/w/)** funktioniert ganz unkompliziert über deinen **DARC-Login**.
 
@@ -320,7 +320,7 @@ Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Stati
 
 - **Fragen, Ideen & Fehlerberichte:** Bitte über **[GitHub Issues](https://github.com/DL4QB/gnos-ng/issues)** melden (inkl. Betriebssystem, Version aus `CHANGELOG.md` und anonymisierten Logs — niemals `gnos.ini`, HAMNET-Schlüssel oder Passwörter hochladen).
 - **Änderungsprotokoll:** [`RELEASE-NOTES.md`](RELEASE-NOTES.md) · [`CHANGELOG.md`](CHANGELOG.md)
-- **Kontakt:** **DL4QB** (`dl4qb@darc.de`)
+- **Kontakt:** **DL4QB** (dl4qb (ät) darc (punkt) de)
 - **Lizenz:** **GPL-2.0-or-later** — siehe [`LICENSE`](LICENSE) und [`pyproject.toml`](pyproject.toml). Mitgelieferte Drittkomponenten wie Mercury unter `vendor/mercury/` unterliegen ihrer jeweiligen eigenen Lizenz.
 
 ---
