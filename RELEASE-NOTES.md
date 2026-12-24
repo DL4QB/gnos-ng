@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.58 – 24.12.2026
+
+- Weboberflaeche: Der Knopf „gnos beenden“ ist auch als systemd-Dienst sichtbar; ein Klick meldet dann den Dienst-Hinweis.
+- Media/Sprachnachrichten: Nur noch Codec2 3200 bps (1600/2400 entfallen); Live-Anzeige von Restzeit und Restgroesse mit Autostopp am Limit.
+- Rundruf: Prio bleibt 8 Stunden gueltig und verschwindet danach von selbst; das gilt fuer Anzeige, Abgleich und lokale Liste.
+
 ## 0.47.55 – 23.12.2026
 
 - Funkgeräte-Hintergrundprüfung: Hält das eigene Modem (Direwolf/Mercury) den CAT-Port auch als seriellen PTT-Port offen, wird er nicht mehr als CAT geprüft.

@@ -1263,8 +1263,9 @@ export function broadcastPage(main) {
     }
     if (page.pinTimer) { clearTimeout(page.pinTimer); page.pinTimer = null; }
     const nowSec = Date.now() / 1000;
+    const prioTtl = 8 * 3600;
     const nextExp = d.broadcasts.filter((b) => b.pinned && b.ts)
-      .map((b) => (b.ts + 3600) - nowSec)
+      .map((b) => (b.ts + prioTtl) - nowSec)
       .filter((s) => s > 0)
       .sort((a, b) => a - b)[0];
     if (nextExp !== undefined) {

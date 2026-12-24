@@ -50,7 +50,8 @@ from .mail_transfer import SendProgress, send_blocks
 from .mailmonitor import MailMonitorLog
 from .mheard import MheardEntry, MheardTable
 from .convers_room import ConversRoomMixin
-from .bcsync import MAX_KEEP as BROADCAST_KEEP, SYNC_MARK, BroadcastSyncMixin
+from .bcsync import (MAX_KEEP as BROADCAST_KEEP, SYNC_MARK,
+                     BroadcastSyncMixin, prio_expired)
 from .mheard_sync import MheardSyncMixin
 from .imagesync import ImageSyncMixin
 from .meshsync import MAX_KEEP as MESH_LIVE_KEEP, MeshSyncMixin
@@ -8759,12 +8760,17 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         if not isinstance(data, list):
             return
+        skipped = 0
         for item in data[-BROADCAST_KEEP:]:
             if not isinstance(item, dict):
                 continue
             call = str(item.get("call", "")).strip()
             text = str(item.get("text", ""))
             if not call:
+                continue
+            if prio_expired({"ts": item.get("ts", 0.0),
+                             "prio": bool(item.get("prio", False))}):
+                skipped += 1
                 continue
             self.broadcasts.append({
                 "ts": float(item.get("ts", 0.0) or 0.0),
@@ -8781,8 +8787,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self.broadcasts[-1]["uv"] = True
             if item.get("wire"):
                 self.broadcasts[-1]["wire"] = str(item["wire"])[:400]
-        if self.broadcasts:
+        if self.broadcasts or skipped:
             self._rebuild_broadcasts()
+        if skipped:
+            self._save_broadcasts()
 
     def _save_broadcasts(self) -> None:
         try:
@@ -8803,6 +8811,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                        wire: str = "") -> None:
         self._stats_daily("bc_tx" if direction == "TX" else "bc_rx")
         seen = direction == "TX" or self.active == 2
+        self._prune_broadcasts()
         with self._bc_lock:
             self.broadcasts.append({
                 "ts": time.time(),
@@ -10439,6 +10448,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self._tick_bcsync(now)
             except Exception:
                 self.log.exception("broadcast sync tick")
+            try:
+                self._prune_broadcasts(now)
+            except Exception:
+                self.log.exception("broadcast expiry")
             try:
                 self._tick_meshsync(now)
             except Exception:

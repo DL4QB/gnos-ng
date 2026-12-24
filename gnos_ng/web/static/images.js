@@ -19,7 +19,10 @@ const UKW_BPS = 200;                   // ~200 B/s netto bei 2400 Baud
 const DEFAULT_MAX_BYTES = 6144;
 const DEFAULT_MAX_THUMB_BYTES = 4096;  // Rueckfall, wenn der Server nichts meldet
 const VOICE_RATE = 8000;               // Codec2-Abtastrate (Mono)
-const VOICE_MODES = [1600, 2400];      // Codec2-Bitraten (bps) – 1600 als Standard
+const VOICE_BITRATE = 3200;            // Codec2-Bitrate (bps), nur 3200
+const VOICE_HEADER_BYTES = 4;          // "C2" + 2 Byte Bitrate
+const VOICE_SAMPLES_PER_FRAME = 160;   // 20-ms-Frame bei 8 kHz
+const VOICE_BYTES_PER_FRAME = 8;       // 64 Bit je Frame
 const DEFAULT_MAX_BODY_BYTES = 32768;  // Rueckfall, wenn der Server nichts meldet
 
 // Notfunk-Dringend: schaerfer/rauschaermer fuer Kamerabilder
@@ -43,6 +46,19 @@ function ukwSeconds(bytes) {
 // Dauer in Sekunden (eine Nachkommastelle, ohne fuehrende ".0").
 function fmtSec(sec) {
   return String(Math.round((Number(sec) || 0) * 10) / 10);
+}
+
+// Codec2 3200 bps: 8 Byte je 20-ms-Frame (160 Samples bei 8 kHz).
+function voiceFrameSec() {
+  return VOICE_SAMPLES_PER_FRAME / VOICE_RATE;
+}
+
+function voiceMaxFrames(maxBytes) {
+  return Math.max(0, Math.floor((maxBytes - VOICE_HEADER_BYTES) / VOICE_BYTES_PER_FRAME));
+}
+
+function voiceMaxSec(maxBytes) {
+  return voiceMaxFrames(maxBytes) * voiceFrameSec();
 }
 
 // Audiopuffer auf Zielrate (Mono) mischen bzw. neu abtasten.
@@ -222,7 +238,9 @@ export function imagesPage(main) {
   let voiceStream = null;     // aktives Mikrofon (MediaRecorder)
   let mediaRecorder = null;   // laufende Sprachnachricht-Aufnahme
   let voiceChunks = [];       // rohe Audio-Chunks der laufenden Aufnahme
-  let voicePending = null;    // { bytes, duration, mode, url, int16 } vor dem Senden
+  let voicePending = null;    // { bytes, duration, mode, url } vor dem Senden
+  let voiceTimer = null;      // Live-Anzeige (Restzeit/Restgroesse) waehrend der Aufnahme
+  let voiceUi = null;         // { remainingEl, freeEl, bar, maxBytes, maxSec, started }
   const wavCache = new Map(); // item.id -> Blob-URL der dekodierten WAV
 
   const fileInput = el("input", { type: "file", accept: "image/*", hidden: true });
@@ -317,10 +335,26 @@ export function imagesPage(main) {
     voiceChunks = [];
     mediaRecorder = rec;
     rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) voiceChunks.push(ev.data); };
+    const maxBytes = maxBodyBytes();
+    const maxSec = voiceMaxSec(maxBytes);
+    if (maxSec <= 0) {
+      abortVoiceRecording();
+      toast(t("img.voice.error"), "warn");
+      return;
+    }
     rec.onstop = () => { mediaRecorder = null; processVoice(); };
     rec.start();
+    const remainingEl = el("p", { class: "img-voice-remaining" });
+    const freeEl = el("p", { class: "img-status muted" });
+    const bar = el("progress", { class: "img-progress-bar img-voice-bar", max: "1", value: "0" });
+    voiceUi = {
+      remainingEl, freeEl, bar, maxBytes, maxSec, started: performance.now(),
+    };
+    updateVoiceProgress();
+    voiceTimer = setInterval(updateVoiceProgress, 100);
     setComposer(
       el("div", { class: "img-media img-media-voice" }, icon("mic")),
+      remainingEl, freeEl, bar,
       el("p", { class: "img-status muted", text: t("img.voice.recording") }),
       el("div", { class: "dialog-actions" },
         el("button", { class: "btn", type: "button", onclick: () => cancelVoice() }, t("img.cancel")),
@@ -328,8 +362,33 @@ export function imagesPage(main) {
           icon("block"), el("span", { text: t("img.voice.stop") }))));
   }
 
+  // Live-Anzeige der Aufnahme: Restzeit, freie Bytes und Fortschrittsbalken;
+  // am Zeitlimit (aus max_body_bytes) stoppt die Aufnahme selbsttaetig.
+  function updateVoiceProgress() {
+    const ui = voiceUi;
+    if (!ui) return;
+    const elapsed = Math.max(0, (performance.now() - ui.started) / 1000);
+    const remaining = Math.max(0, ui.maxSec - elapsed);
+    const maxFrames = voiceMaxFrames(ui.maxBytes);
+    const frames = Math.min(maxFrames, Math.floor(elapsed / voiceFrameSec()));
+    const used = VOICE_HEADER_BYTES + frames * VOICE_BYTES_PER_FRAME;
+    const free = Math.max(0, ui.maxBytes - used);
+    ui.remainingEl.textContent = t("img.voice.remaining", { sec: fmtSec(remaining) });
+    ui.freeEl.textContent = t("img.voice.free", {
+      kb: (free / 1024).toFixed(1), max: sizeKB(ui.maxBytes),
+    });
+    ui.bar.value = ui.maxSec > 0 ? Math.min(1, elapsed / ui.maxSec) : 1;
+    if (remaining <= 0) stopVoice();
+  }
+
+  function clearVoiceTimer() {
+    if (voiceTimer) { clearInterval(voiceTimer); voiceTimer = null; }
+    voiceUi = null;
+  }
+
   // Beendet die Aufnahme normal und kodiert danach (onstop -> processVoice).
   function stopVoice() {
+    clearVoiceTimer();
     if (mediaRecorder && mediaRecorder.state !== "inactive") {
       try { mediaRecorder.stop(); } catch (err) { /* bereits gestoppt */ }
     } else {
@@ -347,6 +406,7 @@ export function imagesPage(main) {
 
   // Mikrofon und MediaRecorder komplett beenden, ohne zu kodieren.
   function abortVoiceRecording() {
+    clearVoiceTimer();
     if (mediaRecorder) {
       mediaRecorder.onstop = null;
       try { mediaRecorder.stop(); } catch (err) { /* bereits gestoppt */ }
@@ -357,6 +417,7 @@ export function imagesPage(main) {
   }
 
   async function processVoice() {
+    clearVoiceTimer();
     const micStream = voiceStream;
     const chunks = voiceChunks;
     voiceStream = null;
@@ -376,16 +437,18 @@ export function imagesPage(main) {
       const buf = await actx.decodeAudioData(ab);
       await actx.close();
       const rendered = await resampleToMono(buf, VOICE_RATE);
-      const int16 = floatToInt16(rendered.getChannelData(0));
+      let int16 = floatToInt16(rendered.getChannelData(0));
+      const maxSamples = voiceMaxFrames(maxBodyBytes()) * VOICE_SAMPLES_PER_FRAME;
+      if (int16.length > maxSamples) int16 = int16.subarray(0, maxSamples);
       if (!int16.length) throw new Error("no samples");
-      const mode = VOICE_MODES[0];
+      const mode = VOICE_BITRATE;
       const c2 = await encodeCodec2(int16, mode);
       if (page.destroyed) return;
       const wav = await decodeCodec2ToWav(c2);
       if (page.destroyed) return;
       const url = URL.createObjectURL(wav);
       if (voicePending && voicePending.url) { URL.revokeObjectURL(voicePending.url); }
-      voicePending = { bytes: c2, duration: int16.length / VOICE_RATE, mode, url, int16 };
+      voicePending = { bytes: c2, duration: int16.length / VOICE_RATE, mode, url };
       renderVoicePreview();
     } catch (err) {
       hideComposer();
@@ -396,12 +459,6 @@ export function imagesPage(main) {
   function renderVoicePreview() {
     const vp = voicePending;
     const audio = el("audio", { controls: true, src: vp.url, preload: "metadata" });
-    const modeSel = el("select", { "aria-label": t("img.voice.mode") },
-      VOICE_MODES.map((m) => el("option", { value: String(m), selected: m === vp.mode ? true : null },
-        `Codec2 ${m} bps`)));
-    modeSel.addEventListener("change", () => {
-      if (Number(modeSel.value) !== vp.mode) reEncodeVoice(Number(modeSel.value));
-    });
     const captionIn = el("input", { type: "text", maxlength: "240",
       placeholder: t("img.caption"), "aria-label": t("img.caption") });
     const urgentCheck = el("input", { type: "checkbox" });
@@ -415,7 +472,7 @@ export function imagesPage(main) {
     const meta = el("p", { class: "img-meta" },
       imgFact(t("img.voice.duration"), t("img.voice.seconds", { sec: fmtSec(vp.duration) })),
       imgFact(t("img.size"), sizeKB(vp.bytes.length)),
-      imgFact(t("img.codec"), `FreeDV / Codec2 ${vp.mode}`),
+      imgFact(t("img.codec"), `FreeDV / Codec2 ${vp.mode} bps`),
       imgFact(t("img.ukw.label"), t("img.ukw", { sec: ukwSeconds(vp.bytes.length) })));
     const send = el("button", { class: "btn btn-primary", type: "button",
       onclick: () => doSendVoice(captionIn.value, urgentCheck.checked, send) },
@@ -424,32 +481,10 @@ export function imagesPage(main) {
     setComposer(
       el("div", { class: "img-media" }, audio),
       meta,
-      el("label", { class: "img-voice-mode" },
-        el("span", { class: "muted", text: t("img.voice.mode") }), modeSel),
       captionIn, urgentIn, warn,
       el("div", { class: "dialog-actions" },
         el("button", { class: "btn", type: "button", onclick: () => discardVoice() }, t("img.discard")),
         send));
-  }
-
-  async function reEncodeVoice(mode) {
-    const vp = voicePending;
-    if (!vp || !vp.int16) return;
-    setComposer(el("p", { class: "img-status muted", text: t("img.voice.encoding") }));
-    try {
-      const c2 = await encodeCodec2(vp.int16, mode);
-      if (page.destroyed || voicePending !== vp) return;
-      const wav = await decodeCodec2ToWav(c2);
-      if (page.destroyed || voicePending !== vp) return;
-      const url = URL.createObjectURL(wav);
-      if (vp.url) { URL.revokeObjectURL(vp.url); }
-      vp.bytes = c2;
-      vp.mode = mode;
-      vp.url = url;
-      renderVoicePreview();
-    } catch (err) {
-      if (!page.destroyed) { toast(t("img.voice.error"), "warn"); renderVoicePreview(); }
-    }
   }
 
   function discardVoice() {
@@ -501,6 +536,7 @@ export function imagesPage(main) {
   }
 
   function hideComposer() {
+    clearVoiceTimer();
     stopCamera();
     if (pending && pending.url) { URL.revokeObjectURL(pending.url); pending.url = null; }
     pending = null;

@@ -23,6 +23,7 @@ from typing import Optional
 
 from . import state as webstate
 from .. import ukw
+from ..bcsync import PRIO_TTL, prio_expired
 
 # Werte dieser Schluessel zeigt die Oberflaeche nie
 SECRET_WORDS = ("password", "passwd", "secret", "token", "hash")
@@ -477,7 +478,7 @@ def convers_leave(app) -> dict:
 
 
 # -- Rundruf & Bake ------------------------------------------------------------------
-PRIO_PIN_SECONDS = 3600
+PRIO_PIN_SECONDS = int(PRIO_TTL)
 CALL_FILTER_RE = re.compile(r"[A-Z0-9*-]{1,20}\Z")
 DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
@@ -600,8 +601,12 @@ def broadcasts(app, limit: int = 300, call: str = "", from_day: str = "",
     words = [w.casefold() for w in query.split()]
     from_day = str(from_day or "").strip()
     to_day = str(to_day or "").strip()
+    prune = getattr(app, "_prune_broadcasts", None)
+    if callable(prune):
+        prune(now)
     with app._bc_lock:
         entries = list(app.broadcasts)
+    entries = [b for b in entries if not prio_expired(b, now)]
     total = len(entries)
     items = entries[-limit:]
     from_t = _day_tuple(from_day) if from_day else None
@@ -623,11 +628,13 @@ def broadcasts(app, limit: int = 300, call: str = "", from_day: str = "",
         if text.upper().startswith("[PRIO] "):
             prio = True
             text = text[7:].lstrip()
+        if prio and prio_expired({"ts": ts, "prio": True}, now):
+            continue
         if words:
             text_cf = text.casefold()
             if not all(w in text_cf for w in words):
                 continue
-        pinned = prio and ((now - ts) <= PRIO_PIN_SECONDS)
+        pinned = prio
         out.append({
             "ts": b.get("ts", 0.0),
             "call": b.get("call", ""),

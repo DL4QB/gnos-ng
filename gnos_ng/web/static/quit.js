@@ -76,14 +76,14 @@ export function quitGnos() {
   dlg.showModal();
 }
 
-// Menueknopf unten im Seitenmenue sichtbar schalten (nur bei can_quit).
+// Menueknopf unten im Seitenmenue sichtbar schalten (auch als Dienst, mit Hinweis).
 export function syncQuitButton() {
   const btn = document.getElementById("quit-gnos");
   if (!btn) return;
   btn.hidden = !(state.status && state.status.can_quit);
 }
 
-// Karte "gnos beenden" fuer die Seite Einstellungen (null ohne can_quit).
+// Karte "gnos beenden" fuer die Seite Einstellungen.
 export function quitCard() {
   if (!state.status || !state.status.can_quit) return null;
   return el("section", { class: "card stack" },

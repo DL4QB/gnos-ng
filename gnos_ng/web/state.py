@@ -186,8 +186,16 @@ def _runs_as_gnos_service() -> bool:
 
 
 def can_quit(app) -> bool:
-    """gnos laesst sich aus der Weboberflaeche beenden (nicht als systemd-Dienst)."""
-    return not _runs_as_gnos_service()
+    """Knopf "gnos beenden" in der Weboberflaeche anzeigen.
+
+    Immer sichtbar, auch wenn gnos als systemd-Dienst laeuft; der Dienst-Hinweis
+    kommt dann beim Klick ueber ``quit_blocked_by_service``/``/api/quit``."""
+    return True
+
+
+def quit_blocked_by_service() -> bool:
+    """True, wenn gnos als systemd-Dienst laeuft und /api/quit ablehnen muss."""
+    return _runs_as_gnos_service()
 
 
 def _radio_trial(app):

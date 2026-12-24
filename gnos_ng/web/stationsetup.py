@@ -158,7 +158,7 @@ def _quit_worker(app) -> None:
 
 def request_quit(app) -> tuple[int, dict[str, Any]]:
     """Akzeptiert das Bestaetigen des sofortigen Stopps im Browser."""
-    if not webstate.can_quit(app):
+    if webstate.quit_blocked_by_service():
         return 409, {"ok": False, "service": True}
     return 200, {"ok": True, "quitting": True}
 

@@ -31,6 +31,7 @@ from typing import Iterable, Optional
 from .config import is_valid_callsign
 
 SYNC_HOURS = 24            # so weit zurueck wird gefragt
+PRIO_TTL = 8 * 3600.0      # s: Prio-Rundruf bleibt 8 Stunden gueltig
 TOLERANCE = 600.0          # s: gleicher Broadcast trotz abweichender Uhrzeit
 MAX_KEEP = 300             # Eintraege im Broadcast-Fenster (vorher 100)
 MAX_ITEMS = 500            # hoechstens so viele Eintraege je Antwort
@@ -57,12 +58,32 @@ def _norm(text: str) -> str:
     return " ".join(str(text or "").split())
 
 
-def export_entries(entries: Iterable[dict], since: float) -> list[dict]:
+def prio_expired(entry: dict, now: Optional[float] = None) -> bool:
+    """True, wenn ein Prio-Rundruf aelter als ``PRIO_TTL`` (8 h) ist."""
+    if not isinstance(entry, dict):
+        return False
+    is_prio = (bool(entry.get("prio"))
+               or str(entry.get("text", "")).strip().upper().startswith("[PRIO] "))
+    if not is_prio:
+        return False
+    now = time.time() if now is None else now
+    try:
+        ts = float(entry.get("ts") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return (now - ts) >= PRIO_TTL
+
+
+def export_entries(entries: Iterable[dict], since: float,
+                   now: Optional[float] = None) -> list[dict]:
     """Broadcasts ab ``since`` fuer die Antwort des Servers."""
+    now = time.time() if now is None else now
     out = []
     for e in entries:
         ts = float(e.get("ts") or 0.0)
         if ts < since:
+            continue
+        if prio_expired(e, now):
             continue
         out.append({"ts": round(ts, 1), "call": str(e.get("call", "")),
                     "text": str(e.get("text", "")),
@@ -126,16 +147,20 @@ def clean_remote(items: list, since: float, now: Optional[float] = None) -> list
         if (not text or not is_valid_callsign(call)
                 or ts < since - TOLERANCE or ts > now + TOLERANCE):
             continue
+        prio = bool(item.get("prio", False))
+        if prio and ts < now - PRIO_TTL:
+            continue                    # abgelaufener Prio-Rundruf
         out.append({"ts": ts, "call": call, "text": text,
                     "rep": bool(item.get("rep", False)),
-                    "prio": bool(item.get("prio", False)),
+                    "prio": prio,
                     "uv": bool(item.get("uv", False))})
     out.sort(key=lambda e: e["ts"])
     return out
 
 
 def merge(local: Iterable[dict], remote: list[dict],
-          tolerance: float = TOLERANCE) -> list[dict]:
+          tolerance: float = TOLERANCE,
+          now: Optional[float] = None) -> list[dict]:
     """Die Eintraege aus ``remote``, die lokal fehlen.
 
     Gleich ist: gleiches Grundrufzeichen, gleicher Text, Zeitabstand
@@ -147,7 +172,10 @@ def merge(local: Iterable[dict], remote: list[dict],
         key = (_base(e.get("call", "")), _norm(e.get("text", "")))
         pool.setdefault(key, []).append(float(e.get("ts") or 0.0))
     missing = []
+    now = time.time() if now is None else now
     for r in remote:
+        if prio_expired(r, now):
+            continue
         key = (_base(r["call"]), _norm(r["text"]))
         times = pool.get(key) or []
         best = None
@@ -169,6 +197,25 @@ class BroadcastSyncMixin:
     def bcsync_export(self, since: float) -> list[dict]:
         with self._bc_lock:
             return export_entries(list(self.broadcasts), since)
+
+    def _prune_broadcasts(self, now: Optional[float] = None) -> int:
+        """Abgelaufene Prio-Rundrufe (aelter als 8 h) entfernen."""
+        now = time.time() if now is None else now
+        removed = 0
+        with self._bc_lock:
+            keep = []
+            for b in self.broadcasts:
+                if prio_expired(b, now):
+                    removed += 1
+                else:
+                    keep.append(b)
+            if removed:
+                self.broadcasts.clear()
+                self.broadcasts.extend(keep)
+        if removed:
+            self._rebuild_broadcasts()
+            self._save_broadcasts()
+        return removed
 
     # -- Client --------------------------------------------------------
     def _bcsync_setup(self) -> None:
@@ -398,8 +445,10 @@ class BroadcastSyncMixin:
 
     def bcsync_merge(self, remote: list[dict], source: str) -> int:
         """Fehlende Broadcasts einfuegen; vorhandene bleiben unveraendert."""
+        now = time.time()
+        self._prune_broadcasts(now)
         with self._bc_lock:
-            missing = merge(list(self.broadcasts), remote)
+            missing = merge(list(self.broadcasts), remote, now=now)
             if missing:
                 missing = [r for r in missing
                            if not self._bcadmin_revoked(r["call"], r["text"])
@@ -429,4 +478,4 @@ class BroadcastSyncMixin:
 
 
 __all__ = ["BroadcastSyncMixin", "merge", "clean_remote", "export_entries",
-           "encode_parts", "decode_parts"]
+           "encode_parts", "decode_parts", "prio_expired", "PRIO_TTL"]

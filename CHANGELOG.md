@@ -5,6 +5,22 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 ## Unveröffentlicht
 
+- Interne VM-Sicherung erstellt taeglich sieben rollierende Staende mit konsistenten SQLite-Abzuegen und geschuetzter Betriebskonfiguration.
+
+- Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
+
+## 0.47.58 – 24.12.2026
+
+- Rundruf: Die Option Prio bleibt 8 Stunden gueltig und verschwindet danach selbsttaetig (Anzeige, lokale Liste, Speicherung und Mailbox-Abgleich); normale Rundrufe bleiben unveraendert.
+
+## 0.47.57 – 24.12.2026
+
+- Media/Sprachnachrichten: nur noch FreeDV/Codec2 3200 bps (1600/2400 entfallen); waehrend der Aufnahme zeigen Restzeit, freie Bytes und Fortschrittsbalken den verbleibenden Platz, am Limit (aus `[images] max_body_bytes`) stoppt die Aufnahme selbsttaetig; Modusauswahl entfaellt.
+
+## 0.47.56 – 24.12.2026
+
+- Weboberflaeche: Der Knopf „gnos beenden“ ist auf allen Stationen sichtbar, auch wenn gnos als systemd-Dienst laeuft; als Dienst meldet der Klick den Hinweis, statt den Knopf zu verstecken.
+
 ## 0.47.55 – 23.12.2026
 
 - Funkgeräte-Hintergrundprüfung: Hält das eigene Modem (Direwolf/Mercury) den CAT-Port gleichzeitig als seriellen PTT-Port offen, wird dieser Port nicht mehr als CAT geprüft; die wiederholten `cannot open COMx`-Meldungen entfallen. Bestehende Profile und Konfigurationen bleiben unverändert.
