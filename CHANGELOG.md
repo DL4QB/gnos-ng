@@ -9,6 +9,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.62 – 25.12.2026
+
+- MeshCom DM (Web): Im DM-Fenster gibt es wieder ein sichtbares Rufzeichen-Feld fuer ein beliebiges Ziel (vorbefuellt mit dem aktuellen Ziel). Nachricht absenden sendet an das eingetragene Rufzeichen und wechselt das Ziel; Enter mit leerem Text setzt nur das Ziel. Die Schaltflaechen „Zuletzt“ bleiben.
+- MeshCom DM: Ein gespeichertes Ziel, das in keinem echten DM-Eintrag vorkommt (z. B. aus frueherem Mail-Verkehr), wird beim Laden verworfen und die Verlaufsdatei bereinigt; echte DM-Ziele bleiben erhalten.
+
 ## 0.47.61 – 25.12.2026
 
 - Mail-Anhang: Neue Anhaenge im Postfach und bei Internet-Mail sind auf maximal 20 kB (20.000 Bytes) begrenzt; der Hinweis in der Weboberflaeche, die Browser-Pruefung und die serverseitige Pruefung (`mail_attachment.py`) nennen 20 kB. Eingehende Anhaenge frueherer Staende bis 50 kB bleiben lesbar; das Transportlimit bleibt unveraendert.

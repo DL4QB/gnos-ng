@@ -309,13 +309,18 @@ export function chatPage(main, mode) {
   function renderForm(w) {
     // gleiches Fenster: angefangene Eingabe behalten
     const snap = page.formWin === w.index ? snapshotInputs(form) : null;
+    const prevDmTarget = page.formWin === w.index ? page.formDmTarget : undefined;
     page.formWin = w.index;
     const needsCall = w.kind === "mesh" && !w.target;
+    const isDm = w.kind === "mesh_dm";
+    const dmTarget = isDm ? (w.dm_target || "") : "";
     const noGroup = w.kind === "mesh_group" && !w.group;
     const ro = (w.kind === "mesh_live" || w.kind === "mesh_group") && Boolean(w.readonly);
     const disabled = noGroup || ro;
     const callIn = el("input", { type: "text", autocomplete: "off", spellcheck: "false", class: "mono input-call",
-                                 placeholder: t("mesh.call"), "aria-label": t("mesh.call") });
+                                 placeholder: isDm ? t("mesh.dm.call") : t("mesh.call"),
+                                 "aria-label": isDm ? t("mesh.dm.call") : t("mesh.call"),
+                                 value: isDm && dmTarget ? dmTarget : undefined });
     const textIn = el("input", { type: "text", autocomplete: "off", "aria-label": t("chat.text"),
                                  disabled,
                                  placeholder: ro ? t("mesh.live.readonly", { server: w.sync_server || "server" })
@@ -343,17 +348,34 @@ export function chatPage(main, mode) {
     textIn.addEventListener("input", update);
     const button = el("button", { class: "btn btn-primary", type: "submit", disabled }, icon("send"), el("span", { text: t("chat.send") }));
     const prevFocus = document.activeElement && form.contains(document.activeElement);
-    form.replaceChildren(...[needsCall ? callIn : null, textIn, max ? counter : null, button].filter(Boolean));
+    form.replaceChildren(...[needsCall || isDm ? callIn : null, textIn, max ? counter : null, button].filter(Boolean));
     const kept = restoreInputs(form, snap);
+    // Das Ziel-Feld folgt einem tatsaechlichen Zielwechsel (Chip, :dm,
+    // gesendete DM); eine laufende Eingabe bleibt sonst erhalten.
+    if (isDm && prevDmTarget !== dmTarget) callIn.value = dmTarget;
+    if (isDm) page.formDmTarget = dmTarget;
     update();
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       if (disabled) return;
       let text = textIn.value;
-      if (!text.trim()) return;
       if (needsCall) {
         if (!callIn.value.trim()) { callIn.focus(); return; }
+        if (!text.trim()) return;
         text = `${callIn.value.trim()} ${text}`;
+      } else if (isDm) {
+        const target = callIn.value.trim().toUpperCase();
+        if (!target) { callIn.focus(); return; }
+        callIn.value = target;
+        if (!text.trim()) {
+          if (target === dmTarget) return;
+          text = `:dm ${target}`;
+        } else if (target !== dmTarget) {
+          // Ziel setzen und in einem Schritt senden
+          text = `@${target} ${text}`;
+        }
+      } else if (!text.trim()) {
+        return;
       }
       // vor dem Senden leeren: ein Neuaufbau waehrend des Sendens soll den
       // gesendeten Text nicht als angefangene Eingabe zurueckholen
@@ -365,7 +387,7 @@ export function chatPage(main, mode) {
       if (textIn.isConnected) textIn.focus();
       else { const cur = form.querySelector("input[aria-label]:not(.input-call)"); if (cur) cur.focus(); }
     };
-    if (prevFocus && !kept && !noGroup) (needsCall && !callIn.value ? callIn : textIn).focus();
+    if (prevFocus && !kept && !noGroup) ((needsCall || isDm) && !callIn.value ? callIn : textIn).focus();
   }
 
   async function send(text) {

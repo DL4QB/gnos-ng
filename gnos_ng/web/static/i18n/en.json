@@ -181,6 +181,7 @@
   "mesh.dm": "Mesh DM",
   "mesh.dm.title": "Mesh DM · Target {target}",
   "mesh.dm.partners": "Recent:",
+  "mesh.dm.call": "Callsign (target)",
   "mesh.st.waiting": "in send queue",
   "mesh.nofree": "No free mesh channel – close a channel first.",
   "mesh.sent": "Sent.",

@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.62 – 25.12.2026
+
+- MeshCom DM (Web): sichtbares Rufzeichen-Feld fuer ein beliebiges Ziel; Senden wechselt das Ziel, Enter mit leerem Text setzt nur das Ziel.
+- MeshCom DM: Geisterziel aus Mail-Verkehr (ohne echten DM-Eintrag) wird beim Laden verworfen; Verlaufsdatei wird bereinigt.
+
 ## 0.47.61 – 25.12.2026
 
 - Mail-Anhang: maximal 20 kB (20.000 Bytes) im Postfach und bei Internet-Mail; eingehende aeltere Anhaenge bis 50 kB bleiben lesbar.

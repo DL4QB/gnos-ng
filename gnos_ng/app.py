@@ -10887,6 +10887,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self._mesh_dm_target = target
         win.full_call = target
         entries = list(data.get("entries") or [])[-self.MESH_DM_KEEP:]
+        dropped = False
         for item in entries:
             if not (isinstance(item, list) and len(item) in (5, 6)):
                 continue
@@ -10902,12 +10903,28 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             if not own and self._is_mesh_mail_traffic(src, text):
                 # Mail-/Systemverkehr (auch ueber APRS-FI, z. B. "m?") ist
                 # keine Direct Message und belegt keinen DM-Platz.
+                dropped = True
                 continue
             self._mesh_dm_entries.append([ts, src, partner, text, own, acked])
             if not own and src:
                 self._mesh_dm_last_rx = src
+        # Ein gespeichertes Ziel ohne jeden echten DM-Kontakt stammt aus
+        # gefiltertem Mail-/Systemverkehr oder einem alten Geisterzustand;
+        # es wird verworfen, damit kein fremdes Rufzeichen als Ziel stehen
+        # bleibt. Ein Ziel in den echten Eintraegen bleibt erhalten.
+        cleared = False
+        if target and not any(
+            self._mesh_dm_match(str(rec[2] or "").strip().upper(), target)
+            or self._mesh_dm_match(target, str(rec[2] or "").strip().upper())
+            for rec in self._mesh_dm_entries
+        ):
+            self._mesh_dm_target = ""
+            win.full_call = ""
+            cleared = True
         self._sync_mesh_dm_partners()
         self._rebuild_mesh_dm()
+        if dropped or cleared:
+            self._save_mesh_dm_history()
 
     def _save_mesh_dm_history(self) -> None:
         if self._mesh_dm_window() is None:

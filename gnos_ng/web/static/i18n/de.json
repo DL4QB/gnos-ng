@@ -181,6 +181,7 @@
   "mesh.dm": "Mesh DM",
   "mesh.dm.title": "Mesh DM · Ziel {target}",
   "mesh.dm.partners": "Zuletzt:",
+  "mesh.dm.call": "Rufzeichen (Ziel)",
   "mesh.st.waiting": "in der Sendeschlange",
   "mesh.nofree": "Kein freier Mesh-Kanal – erst einen Kanal schließen.",
   "mesh.sent": "Gesendet.",
