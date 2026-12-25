@@ -137,6 +137,20 @@ def _parse_img_bundle(key: str, total_s: str, sha: str) -> Optional[tuple[str, i
     return key, total, sha.lower()
 
 
+def expired_ids_from_ack(message: str) -> list[str]:
+    """Liest abgelehnte/abgelaufene IDs aus ``ACK push OK expired=...``.
+
+    Der Server meldet beim Push IDs, die ausserhalb seiner Aufbewahrungsfrist
+    liegen und deshalb nicht angenommen wurden (Format ``expired=id,id``).
+    Alte Clients ignorieren den Zusatz; neue entfernen die Eintraege lokal.
+    """
+    for part in (message or "").split():
+        if part.lower().startswith("expired="):
+            raw = part.split("=", 1)[1]
+            return [i for i in (_clean_id(x) for x in raw.split(",")) if i]
+    return []
+
+
 class ImageBoardStore:
     """Persistenter Speicher fuer Bild-Koepfe, Mini-Vorschauen, Ruempfe und Tombstones."""
 
@@ -777,6 +791,32 @@ class ImageBoardStore:
                 self._save_locked()
             return changed
 
+    def drop_expired(self, ids) -> int:
+        """Entfernt Eintraege, die der Server als abgelaufen abgelehnt hat.
+
+        Dazu zaehlen Bilder (samt Rumpf und Sync-Log) und eigene Tombstones.
+        So laufen abgelaufene Eintraege nicht endlos in jedem Push mit und
+        der Pruef-Hash (CHECK) stimmt wieder mit dem Server ueberein.
+        Liefert die Zahl entfernter Eintraege."""
+        clean = [iid for iid in (_clean_id(x) for x in (ids or ())) if iid]
+        if not clean:
+            return 0
+        removed = 0
+        with self._lock:
+            for iid in clean:
+                if iid in self._images:
+                    self._images.pop(iid, None)
+                    self._remove_body_file(iid)
+                    removed += 1
+                if iid in self._tombstones:
+                    self._tombstones.pop(iid, None)
+                    removed += 1
+            if removed:
+                self._delete_sync_log_locked(clean)
+                self._seq += 1
+                self._save_locked()
+        return removed
+
     def delete_image(
         self,
         img_id: str,
@@ -1336,6 +1376,11 @@ class ImageSyncMixin:
                 )
                 if not ok:
                     return False, f"delta push headers: {err}"
+                expired = set(expired_ids_from_ack(err))
+                if expired:
+                    self.image_store.drop_expired(expired)
+                    local_delta = [h for h in local_delta if h.get("id") not in expired]
+                    local_tombs = [t for t in local_tombs if t.get("id") not in expired]
                 for header in local_delta:
                     body, _mime = self.image_store.get_body_bytes(header["id"])
                     if body is None:
@@ -1347,11 +1392,12 @@ class ImageSyncMixin:
                     )
                     if not ok:
                         return False, f"delta push body: {err}"
-                max_seq = max(
-                    [int(h.get("radio_seq") or 0) for h in local_delta]
-                    + [int(t.get("radio_seq") or 0) for t in local_tombs]
-                )
-                self.image_store.set_last_delta_push_cursor(target, max_seq)
+                if local_delta or local_tombs:
+                    max_seq = max(
+                        [int(h.get("radio_seq") or 0) for h in local_delta]
+                        + [int(t.get("radio_seq") or 0) for t in local_tombs]
+                    )
+                    self.image_store.set_last_delta_push_cursor(target, max_seq)
             cursor = self.image_store.last_delta_cursor(target)
             cmd = f"GNOS/1 IMGSYNC DELTA {cursor}\n"
         elif use_check:
@@ -1406,12 +1452,21 @@ class ImageSyncMixin:
         pending_fn = self._img_pending
         if not delta_mode and (push_headers or push_tombs):
             push_payload = boxsync.pack_json({"items": push_headers, "tombstones": push_tombs})
-            self._send_img_bundle(
+            _ok, ack_msg = self._send_img_bundle(
                 self._imgsync_send_bytes, "push", push_payload,
                 rx["resume_q"], rx["ack_q"], alive_fn,
                 fbin=use_fbin, pending=pending_fn,
                 timeout=self._hf_data_timeout(ANSWER_WAIT),
             )
+            # Vom Server als abgelaufen abgelehnte Eintraege lokal entfernen:
+            # sonst laufen sie bei jedem Abgleich erneut mit und der
+            # Pruef-Hash (CHECK) bleibt leer.
+            expired = set(expired_ids_from_ack(ack_msg))
+            if expired:
+                self.image_store.drop_expired(expired)
+                push_headers = [h for h in push_headers if h.get("id") not in expired]
+                push_tombs = [t for t in push_tombs if t.get("id") not in expired]
+                push_bodies = [b for b in push_bodies if b[0] not in expired]
             # Ruempfe roh (ohne Base64/zlib) senden, urgent zuerst
             push_bodies.sort(key=lambda x: (1 if x[2] else 0, x[3]), reverse=True)
             for iid, body_b, _, _ in push_bodies:
@@ -1538,7 +1593,7 @@ class ImageSyncMixin:
             try:
                 akey, aok, msg = ack_q.get(timeout=0.1)
                 if akey == key:
-                    return (True, "") if aok else (False, msg or "ack error")
+                    return (True, msg) if aok else (False, msg or "ack error")
             except queue.Empty:
                 if pending():
                     deadline = time.time() + timeout
@@ -1847,11 +1902,23 @@ class ImageSyncMixin:
                 if key == "push":
                     obj = boxsync.unpack_json(result)
                     peer_base = _base_call(peer)
+                    now = time.time()
+                    max_age = self.image_store.retention_days * 86400.0
+                    expired: list[str] = []
                     for tb in obj.get("tombstones") or []:
                         if not isinstance(tb, dict):
                             continue
                         tid = _clean_id(tb.get("id", ""))
                         if not tid or not peer_base or peer_base == "?":
+                            continue
+                        try:
+                            deleted_at = float(tb.get("deleted_at", now))
+                        except (OverflowError, TypeError, ValueError):
+                            deleted_at = now
+                        if deleted_at < now - max_age:
+                            # ausserhalb der Aufbewahrungsfrist: nicht annehmen,
+                            # aber dem Client ausdruecklich als abgelaufen melden
+                            expired.append(tid)
                             continue
                         deleted_by = str(tb.get("deleted_by") or "").strip().upper()
                         if deleted_by and _base_call(deleted_by) != peer_base:
@@ -1864,6 +1931,19 @@ class ImageSyncMixin:
                         self.image_store.apply_tombstone(tb)
                     max_body = self.cfg.getint("images", "max_body_bytes", DEFAULT_MAX_BODY_BYTES)
                     for item in obj.get("items") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        iid = _clean_id(item.get("id", ""))
+                        if iid:
+                            try:
+                                created = float(item.get("created", now))
+                            except (OverflowError, TypeError, ValueError):
+                                created = now
+                            if created < now - max_age:
+                                # zu alt fuer die eigene Aufbewahrung (Prune hat
+                                # das Bild beim Server bereits entfernt)
+                                expired.append(iid)
+                                continue
                         self.image_store.apply_remote_header(item)
                         if item.get("body_b64"):
                             try:
@@ -1875,11 +1955,16 @@ class ImageSyncMixin:
                                     self.image_store.record_sync_event(
                                         item.get("id", ""), peer, "complete", way=way, detail=f"{len(bb)} B"
                                     )
-                    slog("imgsync server: %s pushed %d entries (%s), %d tombstones", peer,
+                    expired = sorted(set(expired))
+                    slog("imgsync server: %s pushed %d entries (%s), %d tombstones%s", peer,
                          len(obj.get("items") or []),
                          ", ".join(str(i.get("id", ""))[:12] for i in (obj.get("items") or [])[:10]) or "-",
-                         len(obj.get("tombstones") or []))
-                    conn.link.send(b"GNOS/1 IMGSYNC ACK push OK\n")
+                         len(obj.get("tombstones") or []),
+                         f", {len(expired)} expired" if expired else "")
+                    ack = "GNOS/1 IMGSYNC ACK push OK"
+                    if expired:
+                        ack += " expired=" + ",".join(expired)
+                    conn.link.send((ack + "\n").encode("ascii"))
                 elif key.startswith("img:"):
                     iid = _clean_id(key[4:])
                     max_body = self.cfg.getint("images", "max_body_bytes", DEFAULT_MAX_BODY_BYTES)

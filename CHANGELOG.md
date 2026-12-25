@@ -9,6 +9,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.60 – 25.12.2026
+
+- Bild-Sync (IMGSYNC): Der Server meldet im Push-ACK Eintraege ausserhalb seiner Aufbewahrungsfrist (Standard 7 Tage) als `expired=...` und weist sie im Log aus; angenommene Eintraege bleiben unveraendert.
+- Bild-Sync-Client: Vom Server als abgelaufen gemeldete Bilder und Tombstones werden lokal entfernt, nicht mehr bei jedem Abgleich erneut gepusht und kein Bildrumpf mehr dafuer gesendet; danach greift der schnelle CHECK/NOOP-Abgleich wieder. Alte Clients ignorieren den Zusatz und bleiben kompatibel.
+
 ## 0.47.59 – 25.12.2026
 
 - MeshCom/APRS-IS: Textmeldungen mit vorangestelltem `APRS-FI:` (auch mehrfach, z. B. `APRS-FI:APRS-FI:m?`) werden vor der Auswertung bereinigt; `m?`, `m:...`, `mi:...`, `hf:...` und alte BBS-Befehle wirken damit wieder wie ohne Praefix. Der bisherige Weg ohne Praefix bleibt unveraendert.

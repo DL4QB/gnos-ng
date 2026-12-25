@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.60 – 25.12.2026
+
+- Bild-Sync: Die Zentrale meldet beim Push abgelaufene Bilder/Tombstones (ausserhalb der 7-Tage-Aufbewahrung) als expired; alte Clients bleiben kompatibel.
+- Bild-Sync-Client: abgelaufene Eintraege werden lokal entfernt und nicht endlos erneut gepusht; der schnelle Abgleich per Pruef-Hash greift wieder.
+
 ## 0.47.59 – 25.12.2026
 
 - MeshCom/APRS-IS: Textmeldungen mit APRS-FI:-Praefix (auch mehrfach) werden bereinigt; m?, m:... und mi:... wirken wieder wie ohne Praefix.
