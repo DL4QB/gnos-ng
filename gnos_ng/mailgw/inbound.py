@@ -22,6 +22,7 @@ from .config import GatewayConfig, Users
 _AUTO_SENDERS = re.compile(r"^(mailer-daemon|postmaster|no-?reply|bounce[s]?)@", re.I)
 _SUBJECT_CALL = re.compile(r"\[([A-Z0-9]{1,7}(?:-\d{1,2})?)\]", re.I)
 _MSGID = re.compile(r"<[^<>\s]+>")
+_DMARC = re.compile(r"(?:^|[;\s])dmarc=([a-z]+)\b", re.I)
 # Beginn einer zitierten Vorgaenger-Mail
 _QUOTE_HEAD = re.compile(
     r"^\s*(?:Am .{3,120}schrieb.{0,120}:|On .{3,160}wrote:|"
@@ -39,6 +40,8 @@ class InboundResult:
     body: str = ""
     message_id: str = ""
     size: int = 0
+    sender_domain: str = ""
+    trusted: bool = False  # bekannte Adresse, Freigabe oder Antwort (DMARC ok)
 
 
 class _HtmlText(HTMLParser):
@@ -150,6 +153,31 @@ def is_automatic(msg) -> str:
     return ""
 
 
+def dmarc_result(msg) -> str:
+    """DMARC-Ergebnis aus dem Gmail-Kopfzeilenblock: pass, fail oder "".
+
+    Nur der erste ``Authentication-Results``-Header zaehlt (Gmail fuegt ihn
+    beim Empfang oben ein); spaetere koennte der Absender selbst gesetzt
+    haben.  Kein DMARC-Eintrag (z. B. Domain ohne DMARC) ergibt "".
+    """
+    headers = msg.get_all("Authentication-Results") or []
+    if not headers:
+        return ""
+    first = str(headers[0])
+    low = first.lower()
+    if "mx.google.com" not in low and "google.com" not in low:
+        return ""
+    m = _DMARC.search(first)
+    if not m:
+        return ""
+    value = m.group(1).lower()
+    if value in ("pass", "bestguesspass"):
+        return "pass"
+    if value == "fail":
+        return "fail"
+    return ""
+
+
 def find_call(msg, cfg: GatewayConfig) -> Optional[str]:
     """Rufzeichen aus Delivered-To/X-Original-To/To/Cc, sonst [CALL] im Betreff."""
     for header in ("Delivered-To", "X-Original-To", "To", "Cc"):
@@ -178,8 +206,10 @@ def process_message(raw: bytes, cfg: GatewayConfig, users: Users,
     (mit ``.call``) oder None."""
     msg = email.message_from_bytes(raw, policy=email.policy.default)
     sender = parseaddr(str(msg.get("From", "")))[1].strip().lower()
+    sender_domain = sender.rpartition("@")[2] if sender else ""
     message_id = str(msg.get("Message-ID", "")).strip()
-    res = InboundResult("rejected", sender=sender, message_id=message_id, size=len(raw))
+    res = InboundResult("rejected", sender=sender, message_id=message_id, size=len(raw),
+                        sender_domain=sender_domain)
     auto = is_automatic(msg)
     if auto:
         res.reason = auto
@@ -200,11 +230,20 @@ def process_message(raw: bytes, cfg: GatewayConfig, users: Users,
     mode = cfg.inbound_mode
     # offene Domains (z. B. darc.de): Absender immer willkommen
     open_sender = in_domains(sender, cfg.open_domains)
-    if not (mode == "open" or replied or known or open_sender
-            or (mode == "whitelist" and allowed)):
+    # allowed_senders gilt in jedem Modus (mi allow/deny wirkt auch bei reply_only)
+    if not (mode == "open" or replied or known or open_sender or allowed):
         res.reason = (f"sender {sender} not allowed for {base} "
                       f"(inbound_mode = {mode})")
         return res
+    # DMARC-Faelschung abweisen (nur wenn Gmail ausdruecklich fail meldet)
+    dmarc = dmarc_result(msg)
+    if cfg.inbound_dmarc and dmarc == "fail":
+        res.reason = f"sender {sender} fails DMARC check"
+        return res
+    # Vertrauenswuerdig: bekannter Briefpartner, freigegebener Absender oder
+    # Antwort auf eine eigene Mail mit bestandener DMARC-Pruefung.  Offene
+    # Domains allein sind erlaubt, aber unaufgefordert (Tageslimit).
+    res.trusted = bool(known or allowed or (replied and dmarc == "pass"))
     text, dropped = _body(msg)
     if cfg.strip_quotes:
         text = strip_quotes(text)

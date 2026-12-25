@@ -2,6 +2,13 @@
 
 ## Unveröffentlicht
 
+## 0.47.63 – 25.12.2026
+
+- Mail-Gateway: unaufgeforderte Internet-Mails je Rufzeichen und Absenderdomain auf 2/Tag begrenzt (Ablehnung, Log/Monitor).
+- Bekannte, freigegebene und DMARC-gepruefte Antworten bleiben unbegrenzt; mi allow/deny wirkt auch bei reply_only.
+- DMARC-Faelschungen (Gmail-Kopf dmarc=fail) werden abgewiesen; Schalter inbound_dmarc (Standard an).
+- MeshCom-Ausgang an offene Domains: 3/Tag fuer nicht freigeschaltete Rufzeichen; HAMNET/UKW/Mailbox unveraendert.
+
 ## 0.47.62 – 25.12.2026
 
 - MeshCom DM (Web): sichtbares Rufzeichen-Feld fuer ein beliebiges Ziel; Senden wechselt das Ziel, Enter mit leerem Text setzt nur das Ziel.

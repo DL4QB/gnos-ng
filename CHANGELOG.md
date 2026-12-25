@@ -9,6 +9,13 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.63 – 25.12.2026
+
+- Mail-Gateway: Unaufgeforderte eingehende Internet-Mails (nicht Antwort, nicht bekannter Briefpartner, nicht freigegebener Absender) sind auf `inbound_unsolicited_daily` je Zielrufzeichen und Tag begrenzt (Standard 2), zusaetzlich `inbound_unsolicited_domain_daily` je Absenderdomain (Standard 2); weitere werden abgewiesen (`gnos-unzustellbar`, Log/Monitor, kein Abholhinweis). Vertrauenswuerdige Absender (bekannt, freigegeben, Antwort mit DMARC-Pass) bleiben unbegrenzt.
+- `allowed_senders` aus `mailgw_users.ini` (`mi allow`/`mi deny`) wirkt jetzt in jedem `inbound_mode`, auch bei `reply_only`.
+- DMARC-Schutz: `inbound_dmarc = true` (Standard) wertet den Gmail-`Authentication-Results`-Kopf aus; ausdrueckliches `dmarc=fail` wird abgewiesen (Spoofing), fehlender DMARC-Eintrag bleibt wie bisher zugelassen.
+- MeshCom-Ausgang an offene Domains (`open_domains`) ist fuer nicht freigeschaltete Rufzeichen auf `meshcom_open_daily_limit` je Tag begrenzt (Standard 3); HAMNET/UKW/Mailbox (`origin=bbs`) und freigeschaltete Rufzeichen bleiben beim allgemeinen Limit.
+
 ## 0.47.62 – 25.12.2026
 
 - MeshCom DM (Web): Im DM-Fenster gibt es wieder ein sichtbares Rufzeichen-Feld fuer ein beliebiges Ziel (vorbefuellt mit dem aktuellen Ziel). Nachricht absenden sendet an das eingetragene Rufzeichen und wechselt das Ziel; Enter mit leerem Text setzt nur das Ziel. Die Schaltflaechen „Zuletzt“ bleiben.

@@ -44,6 +44,8 @@ TEXTS = {
                "{call} darf keine Internet-Mail senden (nicht freigeschaltet)."),
     "limit": ("Daily limit reached: {limit} internet mails per day.",
               "Tageslimit erreicht: {limit} Internet-Mails pro Tag."),
+    "limit_open": ("Daily limit for open domains via MeshCom reached: {limit} mails per day.",
+                   "Tageslimit fuer offene Domains ueber MeshCom erreicht: {limit} Mails pro Tag."),
     "size": ("Mail too large: {size} bytes, at most {limit}.",
              "Mail zu gross: {size} Byte, hoechstens {limit}."),
 }
@@ -155,7 +157,7 @@ class MailGateway:
 
     # -- Einreichen ---------------------------------------------------------------
     def precheck(self, call: str, recipient: str, sysop: bool = False,
-                 now: Optional[float] = None) -> Optional[SubmitResult]:
+                 now: Optional[float] = None, origin: str = "") -> Optional[SubmitResult]:
         """Alles ausser der Groesse pruefen; None = darf schreiben."""
         if self._stop.is_set():
             return SubmitResult(False, "off")
@@ -172,6 +174,15 @@ class MailGateway:
         if (self.cfg.access == "list" and not sysop and not self.users.may_send(call)
                 and not in_domains(recipient, self.cfg.open_domains)):
             return SubmitResult(False, "denied", params={"call": call})
+        # MeshCom an offene Domains: eigenes Tageslimit fuer nicht
+        # freigeschaltete Rufzeichen (HAMNET/UKW/Mailbox bleiben unveraendert)
+        mesh_limit = self.cfg.meshcom_open_daily_limit
+        if (origin == "meshcom" and not sysop and mesh_limit
+                and not self.users.may_send(call)
+                and in_domains(recipient, self.cfg.open_domains)
+                and self.queue.count_today_open_meshcom(
+                    call, self.cfg.open_domains, now) >= mesh_limit):
+            return SubmitResult(False, "limit_open", params={"limit": mesh_limit})
         limit = self._daily_limit(call)
         if limit and not sysop and self.queue.count_today(call, now) >= limit:
             return SubmitResult(False, "limit", params={"limit": limit})
@@ -190,7 +201,7 @@ class MailGateway:
         now = time.time() if now is None else now
         call = clean_header(call, 20).upper()
         recipient = (recipient or "").strip()
-        refused = self.precheck(call, recipient, sysop, now)
+        refused = self.precheck(call, recipient, sysop, now, origin)
         if refused is not None:
             return refused
         subject = clean_header(subject) or "-"
@@ -381,6 +392,30 @@ class MailGateway:
             self._mon(f"Mail IMAP: {res.action} message{target} from {res.sender or '?'}: "
                       f"{res.reason}")
             return cfg.undeliverable_folder
+        # Unaufgeforderte Mail (erlaubt, aber weder bekannter Briefpartner noch
+        # Freigabe noch Antwort mit DMARC-Pass): Tageslimit je Zielrufzeichen
+        # und je Absenderdomain.
+        if not res.trusted:
+            limit = cfg.inbound_unsolicited_daily
+            dom_limit = cfg.inbound_unsolicited_domain_daily
+            if limit or dom_limit:
+                n_base, n_dom = self.queue.count_unsolicited(
+                    res.call, res.sender_domain, now)
+                why = ""
+                if limit and n_base >= limit:
+                    why = (f"unsolicited daily limit reached for {res.call} "
+                           f"({n_base}/{limit})")
+                elif dom_limit and res.sender_domain and n_dom >= dom_limit:
+                    why = (f"unsolicited daily limit reached for domain "
+                           f"{res.sender_domain} ({n_dom}/{dom_limit})")
+                if why:
+                    self._log("warning", "mailgw: inbound from %s to %s %s: %s",
+                              res.sender or "?", res.call, res.action, why)
+                    self._mon(f"Mail IMAP: rejected message for {res.call} from "
+                              f"{res.sender or '?'}: {why}")
+                    self.queue.note_inbound(res.message_id, res.call, res.sender,
+                                            "rejected", now)
+                    return cfg.undeliverable_folder
         subject = f"{TAG} {res.sender}: {res.subject}"[:160]
         hint = (self.reply_hint(res.call, res.sender) if self.reply_hint
                 else [f"Antwort mit: mi {res.sender} <Titel>"])
@@ -394,6 +429,8 @@ class MailGateway:
             self._deliver_inbound(res.call, subject, body, stable_id)
         elif self.notify is not None:
             self.notify(res.call, subject, body)
+        if not res.trusted:
+            self.queue.note_unsolicited(res.call, res.sender, res.sender_domain, now)
         # Erst nach dauerhaft bestaetigter Uebergabe als bearbeitet vormerken;
         # die IMAP-Ablage (Seen/COPY) erfolgt danach im Abrufer.
         self.queue.note_inbound(res.message_id, res.call, res.sender, "delivered", now)
@@ -462,6 +499,19 @@ class MailGateway:
             if cfg.open_domains:
                 lines.append("Open for everyone: addresses at "
                              + ", ".join(cfg.open_domains) + " (both directions)")
+            if cfg.inbound_unsolicited_daily:
+                line = (f"Unsolicited inbound mails: max "
+                        f"{cfg.inbound_unsolicited_daily}/day per callsign")
+                if cfg.inbound_unsolicited_domain_daily:
+                    line += f", {cfg.inbound_unsolicited_domain_daily}/day per sender domain"
+                line += "; DMARC " + ("enforced" if cfg.inbound_dmarc else "off")
+                lines.append(line)
+            elif cfg.inbound_dmarc:
+                lines.append("Unsolicited inbound mails: unlimited; DMARC enforced")
+            if cfg.meshcom_open_daily_limit:
+                lines.append(f"MeshCom to open domains: max "
+                             f"{cfg.meshcom_open_daily_limit}/day for calls not in "
+                             f"mailgw_users.ini")
             if not cfg.imap_enabled:
                 lines.append("IMAP (replies): off")
             else:

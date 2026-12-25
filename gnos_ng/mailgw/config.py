@@ -34,6 +34,10 @@ DEFAULTS = {
         "gateway_call": "",
         "max_message_size": "8000",
         "daily_limit_per_call": "20",
+        "inbound_unsolicited_daily": "2",
+        "inbound_unsolicited_domain_daily": "2",
+        "inbound_dmarc": "true",
+        "meshcom_open_daily_limit": "3",
         "max_retries": "5",
         "retry_backoff_s": "60, 300, 900, 3600",
         "gateway_fail_limit": "10",
@@ -97,6 +101,10 @@ class GatewayConfig:
     gateway_call: str = ""
     max_message_size: int = 8000
     daily_limit_per_call: int = 20
+    inbound_unsolicited_daily: int = 2
+    inbound_unsolicited_domain_daily: int = 2
+    inbound_dmarc: bool = True
+    meshcom_open_daily_limit: int = 3
     max_retries: int = 5
     retry_backoff_s: list = field(default_factory=lambda: [60, 300, 900, 3600])
     gateway_fail_limit: int = 10
@@ -245,6 +253,11 @@ def load_config(path: Path, station_call: str) -> GatewayConfig:
     cfg.gateway_call = (r.raw("gateway", "gateway_call") or station_call).upper()
     cfg.max_message_size = r.int("gateway", "max_message_size", 100, 10 ** 7)
     cfg.daily_limit_per_call = r.int("gateway", "daily_limit_per_call", 0)
+    cfg.inbound_unsolicited_daily = r.int("gateway", "inbound_unsolicited_daily", 0)
+    cfg.inbound_unsolicited_domain_daily = r.int(
+        "gateway", "inbound_unsolicited_domain_daily", 0)
+    cfg.inbound_dmarc = r.bool("gateway", "inbound_dmarc")
+    cfg.meshcom_open_daily_limit = r.int("gateway", "meshcom_open_daily_limit", 0)
     cfg.max_retries = r.int("gateway", "max_retries", 0, 100)
     cfg.gateway_fail_limit = r.int("gateway", "gateway_fail_limit", 1, 10000)
     raw_backoff = r.raw("gateway", "retry_backoff_s")

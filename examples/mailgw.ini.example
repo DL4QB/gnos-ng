@@ -17,6 +17,16 @@ gateway_call =
 max_message_size = 8000
 ; Mails je Rufzeichen und Tag (0 = unbegrenzt)
 daily_limit_per_call = 20
+; Unaufgeforderte Internet-Mails (nicht Antwort, nicht bekannter Briefpartner,
+; nicht in allowed_senders) je Zielrufzeichen und Tag; 0 = aus
+inbound_unsolicited_daily = 2
+; dasselbe zusaetzlich je Absenderdomain und Tag; 0 = aus
+inbound_unsolicited_domain_daily = 2
+; Gmail-DMARC-Ergebnis beachten: dmarc=fail wird abgewiesen (true/false)
+inbound_dmarc = true
+; MeshCom-Ausgang an offene Domains fuer nicht freigeschaltete Rufzeichen
+; je Rufzeichen und Tag; 0 = aus
+meshcom_open_daily_limit = 3
 ; Wiederholungen bei voruebergehendem Fehler (4xx, Netz weg)
 max_retries = 5
 ; Wartezeiten in Sekunden vor der 1., 2., ... Wiederholung (letzte gilt weiter)

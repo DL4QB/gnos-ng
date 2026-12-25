@@ -43,6 +43,16 @@ CREATE TABLE IF NOT EXISTS inbound (
     result      TEXT NOT NULL DEFAULT '',
     at          REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS inbound_unsolicited (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts      REAL NOT NULL,
+    base    TEXT NOT NULL,
+    sender  TEXT NOT NULL DEFAULT '',
+    domain  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_inbound_unsolicited_base ON inbound_unsolicited(base, ts);
+CREATE INDEX IF NOT EXISTS idx_inbound_unsolicited_domain
+    ON inbound_unsolicited(domain, ts);
 CREATE TABLE IF NOT EXISTS requests (
     base    TEXT PRIMARY KEY,
     call    TEXT NOT NULL DEFAULT '',
@@ -157,6 +167,50 @@ class GatewayQueue:
         return self._conn.execute(
             "SELECT COUNT(*) FROM outbox WHERE base=? AND created>=?",
             (base, local_midnight(now))).fetchone()[0]
+
+    def count_today_open_meshcom(self, call: str, domains, now: Optional[float] = None) -> int:
+        """Heute per MeshCom an offene Domains angenommene Einlieferungen."""
+        from .address import in_domains
+        now = time.time() if now is None else now
+        base = call.strip().upper().split("-", 1)[0]
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT recipient FROM outbox WHERE base=? AND origin='meshcom' "
+                "AND created>=?", (base, local_midnight(now))).fetchall()
+        return sum(1 for row in rows if in_domains(row["recipient"], domains))
+
+    def count_unsolicited(self, base: str, domain: str,
+                          now: Optional[float] = None) -> tuple[int, int]:
+        """Heute zugestellte unaufgeforderte Mails: (je Grundrufzeichen, je Domain)."""
+        now = time.time() if now is None else now
+        base = base.strip().upper().split("-", 1)[0]
+        domain = (domain or "").strip().lower()
+        day = local_midnight(now)
+        with self._lock:
+            n_base = self._conn.execute(
+                "SELECT COUNT(*) FROM inbound_unsolicited WHERE base=? AND ts>=?",
+                (base, day)).fetchone()[0]
+            n_dom = 0
+            if domain:
+                n_dom = self._conn.execute(
+                    "SELECT COUNT(*) FROM inbound_unsolicited WHERE domain=? AND ts>=?",
+                    (domain, day)).fetchone()[0]
+        return int(n_base), int(n_dom)
+
+    def note_unsolicited(self, base: str, sender: str, domain: str,
+                         now: Optional[float] = None) -> None:
+        """Eine zugestellte unaufgeforderte Mail zaehlen (alte Eintraege raeumen)."""
+        now = time.time() if now is None else now
+        base = base.strip().upper().split("-", 1)[0]
+        domain = (domain or "").strip().lower()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO inbound_unsolicited (ts, base, sender, domain) "
+                "VALUES (?, ?, ?, ?)",
+                (now, base, (sender or "").strip().lower(), domain))
+            self._conn.execute("DELETE FROM inbound_unsolicited WHERE ts < ?",
+                               (now - 3 * 86400.0,))
+            self._conn.commit()
 
     def pending(self, call: str = "") -> list[QueueItem]:
         sql, args = "SELECT * FROM outbox WHERE state='queued'", []
