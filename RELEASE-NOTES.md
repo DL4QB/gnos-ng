@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.64 – 25.12.2026
+
+- MeshCom-Ausgang an offene Domains: 4 Mails pro Tag fuer nicht freigeschaltete Rufzeichen (statt 3); bei Limit Hinweis auf mi:antrag.
+
 ## 0.47.63 – 25.12.2026
 
 - Mail-Gateway: unaufgeforderte Internet-Mails je Rufzeichen und Absenderdomain auf 2/Tag begrenzt (Ablehnung, Log/Monitor).

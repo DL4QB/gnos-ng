@@ -26,7 +26,7 @@ inbound_unsolicited_domain_daily = 2
 inbound_dmarc = true
 ; MeshCom-Ausgang an offene Domains fuer nicht freigeschaltete Rufzeichen
 ; je Rufzeichen und Tag; 0 = aus
-meshcom_open_daily_limit = 3
+meshcom_open_daily_limit = 4
 ; Wiederholungen bei voruebergehendem Fehler (4xx, Netz weg)
 max_retries = 5
 ; Wartezeiten in Sekunden vor der 1., 2., ... Wiederholung (letzte gilt weiter)

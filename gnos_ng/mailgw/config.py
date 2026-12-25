@@ -37,7 +37,7 @@ DEFAULTS = {
         "inbound_unsolicited_daily": "2",
         "inbound_unsolicited_domain_daily": "2",
         "inbound_dmarc": "true",
-        "meshcom_open_daily_limit": "3",
+        "meshcom_open_daily_limit": "4",
         "max_retries": "5",
         "retry_backoff_s": "60, 300, 900, 3600",
         "gateway_fail_limit": "10",
@@ -104,7 +104,7 @@ class GatewayConfig:
     inbound_unsolicited_daily: int = 2
     inbound_unsolicited_domain_daily: int = 2
     inbound_dmarc: bool = True
-    meshcom_open_daily_limit: int = 3
+    meshcom_open_daily_limit: int = 4
     max_retries: int = 5
     retry_backoff_s: list = field(default_factory=lambda: [60, 300, 900, 3600])
     gateway_fail_limit: int = 10

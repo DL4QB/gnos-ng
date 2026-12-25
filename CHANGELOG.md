@@ -9,6 +9,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.64 – 25.12.2026
+
+- MeshCom-Ausgang an offene Domains: Standard-Tageslimit fuer nicht freigeschaltete Rufzeichen von 3 auf 4 erhoeht (`meshcom_open_daily_limit = 4`).
+- Bei erreichtem Limit nennt die Antwort an den MeshCom-Absender jetzt den Freischaltungsweg (`request access: DM mi:antrag`), wie bei fehlender Freischaltung.
+
 ## 0.47.63 – 25.12.2026
 
 - Mail-Gateway: Unaufgeforderte eingehende Internet-Mails (nicht Antwort, nicht bekannter Briefpartner, nicht freigegebener Absender) sind auf `inbound_unsolicited_daily` je Zielrufzeichen und Tag begrenzt (Standard 2), zusaetzlich `inbound_unsolicited_domain_daily` je Absenderdomain (Standard 2); weitere werden abgewiesen (`gnos-unzustellbar`, Log/Monitor, kein Abholhinweis). Vertrauenswuerdige Absender (bekannt, freigegeben, Antwort mit DMARC-Pass) bleiben unbegrenzt.

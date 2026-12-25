@@ -576,7 +576,7 @@ class MailGatewayMixin:
             self.mail_status(f"MeshCom: internet mail {res.gid} from {call} to {to} "
                              f"queued.", "ok")
         else:
-            hint = f" - {REQUEST_HINT}" if res.key == "denied" else ""
+            hint = f" - {REQUEST_HINT}" if res.key in ("denied", "limit_open") else ""
             self._mesh_reply(call, f"internet mail not sent: {res.message()}{hint}")
             self.mail_status(f"MeshCom: internet mail from {call} refused: "
                              f"{res.message()}", "warn")
