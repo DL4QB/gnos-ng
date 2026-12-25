@@ -299,7 +299,7 @@ export function chatPage(main, mode) {
     if (w.kind === "mesh_dm" && w.partners && w.partners.length) {
       extra.append(el("div", { class: "segmented chips" },
         el("span", { class: "muted", text: t("mesh.dm.partners") }),
-        w.partners.slice().reverse().map((p) => el("button", {
+        w.partners.map((p) => el("button", {
           class: "btn btn-small mono", type: "button", "aria-pressed": String(p === w.dm_target),
           onclick: () => send(`:dm ${p}`) }, p))));
     }

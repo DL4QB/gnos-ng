@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.59 – 25.12.2026
+
+- MeshCom/APRS-IS: Textmeldungen mit APRS-FI:-Praefix (auch mehrfach) werden bereinigt; m?, m:... und mi:... wirken wieder wie ohne Praefix.
+- MeshCom-DM-Fenster: Mail- und Systemverkehr (auch per APRS-FI) ist keine Direct Message mehr; alte Eintraege werden bereinigt.
+- MeshCom-DM-Schaltflaechen: nur echte DM-Kontakte, neueste zuerst; reine Zielwahl sortiert nicht mehr um, die Buttons bleiben stabil.
+
 ## 0.47.58 – 24.12.2026
 
 - Weboberflaeche: Der Knopf „gnos beenden“ ist auch als systemd-Dienst sichtbar; ein Klick meldet dann den Dienst-Hinweis.

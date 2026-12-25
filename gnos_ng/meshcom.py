@@ -121,7 +121,7 @@ def parse_stream_datagram(data: bytes) -> Optional[StreamMessage]:
         return None
     raw = str(obj.get("msg", ""))
     body, num = split_msgnum(raw)
-    body = body.strip()
+    body = strip_aprs_prefix(body).strip()
     if not body:
         return None
     if _ACK_RE.match(body) or _NODE_CTRL_RE.match(body):
@@ -149,6 +149,17 @@ def split_msgnum(msg: str) -> tuple[str, str]:
     if not m:
         return msg, ""
     return msg[: m.start()], m.group(1)
+
+
+# Textmeldungen aus der APRS-IS-Cloud kommen ueber die MeshCom-Bruecke mit
+# einer oder mehreren vorangestellten Kennungen ``APRS-FI:`` an, je
+# Durchlauf/Wiederholung eine mehr (z. B. ``APRS-FI:APRS-FI:m?``).
+_APRS_FI_RE = re.compile(r"^\s*(?:APRS-FI\s*:\s*)+", re.IGNORECASE)
+
+
+def strip_aprs_prefix(text: str) -> str:
+    """Entfernt vorangestellte APRS-FI:-Kennungen, Text ohne bleibt gleich."""
+    return _APRS_FI_RE.sub("", text or "")
 
 
 def norm_call(call: str) -> str:
@@ -193,7 +204,7 @@ def parse_datagram(data: bytes, node_call: str, own_call: str,
         return None, f"sender {src!r} invalid"
     raw = str(obj.get("msg", ""))
     body, num = split_msgnum(raw)
-    body = body.strip()
+    body = strip_aprs_prefix(body).strip()
     if _ACK_RE.match(body):
         return None, "Ack"
     low = body.lower()

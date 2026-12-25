@@ -9,6 +9,12 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.59 – 25.12.2026
+
+- MeshCom/APRS-IS: Textmeldungen mit vorangestelltem `APRS-FI:` (auch mehrfach, z. B. `APRS-FI:APRS-FI:m?`) werden vor der Auswertung bereinigt; `m?`, `m:...`, `mi:...`, `hf:...` und alte BBS-Befehle wirken damit wieder wie ohne Praefix. Der bisherige Weg ohne Praefix bleibt unveraendert.
+- MeshCom-DM-Fenster: Mail- und Systemverkehr (auch ueber APRS-FI) erscheint nicht mehr als Direct Message in Verlauf und Partnerliste; alte solche Eintraege in `mesh_dm_history.json` werden beim Laden entfernt.
+- MeshCom-DM-Schaltflaechen: Die Partnerliste zeigt nur echte DM-Kontakte, neueste zuerst; reine Zielwahl (`:dm`, Klick) sortiert nicht mehr um, die Schaltflaechen bleiben an ihrem Platz.
+
 ## 0.47.58 – 24.12.2026
 
 - Rundruf: Die Option Prio bleibt 8 Stunden gueltig und verschwindet danach selbsttaetig (Anzeige, lokale Liste, Speicherung und Mailbox-Abgleich); normale Rundrufe bleiben unveraendert.

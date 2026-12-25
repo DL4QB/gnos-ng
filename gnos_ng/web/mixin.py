@@ -418,7 +418,7 @@ class WebMixin:
             data["confirm_text"] = pend[1] if pend else ""
         if kind == "mesh_dm":
             data["dm_target"] = self._mesh_dm_target
-            data["partners"] = list(self._mesh_dm_partners)[-20:]
+            data["partners"] = list(self._mesh_dm_partners)
         return data
 
     def _web_plain_window(self, win) -> bool:

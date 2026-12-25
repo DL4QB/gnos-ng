@@ -853,13 +853,13 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self._mesh_dm_entries: deque[list] = deque(maxlen=self.MESH_DM_KEEP)
         self._mesh_dm_partners: list[str] = []
         self._mesh_dm_dedup = None
-        self._load_mesh_dm_history()
         self._legacy_last: dict[str, float] = {}
         # m? ohne Post: je Grundrufzeichen [Zaehler, letzte Anfrage,
         # Sperre bis] und ob die Sperre schon gemeldet wurde (gegen
         # Log-Spam, seit 0.22.12).
         self._mesh_nomail: dict[str, list[float]] = {}
         self._mesh_nomail_logged: set[str] = set()
+        self._load_mesh_dm_history()
         self.active = self.visible_windows()[0].index - 1 if self.simple_ui else 0
         self.last_chat_index = 0
         self.broadcasts: deque[dict] = deque(maxlen=BROADCAST_KEEP)
@@ -10859,14 +10859,16 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         del self._mesh_dm_partners[self.MESH_DM_KEEP:]
 
     def _sync_mesh_dm_partners(self) -> None:
-        """Partnerliste auf die aktuellen DM-Eintraege (max. 10) begrenzen."""
+        """Partnerliste aus den DM-Eintraegen bilden (neueste zuerst, max. 10).
+
+        Nur echte DM-Kontakte (kein altes Ziel ohne Eintrag, kein
+        Mail-/Systemverkehr); die Reihenfolge bleibt beim reinen Umschalten
+        des Ziels unveraendert, damit die Schaltflaechen nicht springen."""
         partners: list[str] = []
         for rec in reversed(list(self._mesh_dm_entries)):
             partner = str(rec[2] or "").strip().upper()
             if partner and partner not in partners:
                 partners.append(partner)
-        if self._mesh_dm_target and self._mesh_dm_target not in partners:
-            partners.insert(0, self._mesh_dm_target)
         self._mesh_dm_partners = partners[:self.MESH_DM_KEEP]
 
     def _load_mesh_dm_history(self) -> None:
@@ -10880,6 +10882,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         if not isinstance(data, dict):
             return
+        from . import meshcom as meshmod
         target = str(data.get("target") or "").strip().upper()
         self._mesh_dm_target = target
         win.full_call = target
@@ -10891,10 +10894,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 ts = float(item[0])
                 src = str(item[1])
                 partner = str(item[2]).upper()
-                text = str(item[3])
+                text = meshmod.strip_aprs_prefix(str(item[3])).strip()
                 own = bool(item[4])
                 acked = bool(item[5]) if len(item) > 5 else False
             except (TypeError, ValueError):
+                continue
+            if not own and self._is_mesh_mail_traffic(src, text):
+                # Mail-/Systemverkehr (auch ueber APRS-FI, z. B. "m?") ist
+                # keine Direct Message und belegt keinen DM-Platz.
                 continue
             self._mesh_dm_entries.append([ts, src, partner, text, own, acked])
             if not own and src:
@@ -10989,8 +10996,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 else:
                     self.system(err, "warn")
                 return
+        # Nur das Ziel umschalten; die Partnerliste (Schaltflaechen) bleibt
+        # in ihrer Reihenfolge, erst ein echter DM-Kontakt aendert sie.
         self._mesh_dm_target = call
-        self._note_mesh_dm_partner(call)
         self._save_mesh_dm_history()
         if win is not None:
             if not win.snapshot_entries() and self._mesh_dm_entries:
@@ -11010,7 +11018,6 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             win.set_event("Invalid callsign after '@' - use '@<call> <text>'", "warn")
             return
         self._mesh_dm_target = call
-        self._note_mesh_dm_partner(call)
         win.full_call = call
         self._save_mesh_dm_history()
         body = body.strip()
@@ -11050,7 +11057,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         evicted = len(self._mesh_dm_entries) >= self.MESH_DM_KEEP
         record = [now, "Me", target, text, True, False]
         self._mesh_dm_entries.append(record)
-        self._sync_mesh_dm_partners()
+        self._note_mesh_dm_partner(target)
         self._save_mesh_dm_history()
         if evicted:
             self._rebuild_mesh_dm()
@@ -11330,7 +11337,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             first_target = not self._mesh_dm_target
             if first_target:
                 self._mesh_dm_target = smsg.src
-            self._sync_mesh_dm_partners()
+            self._note_mesh_dm_partner(smsg.src)
             self._save_mesh_dm_history()
             self.log.info("Mesh DM from %s -> %s: %s", smsg.src, smsg.dst, smsg.text)
             dm_win = self._mesh_dm_window()
