@@ -74,7 +74,8 @@ class MailGateway:
                  alert: Optional[Callable[[str], None]] = None,
                  fetcher: Optional[Callable] = None,
                  monitor: Optional[Callable[[str], None]] = None,
-                 deliver_inbound: Optional[Callable[[str, str, str, str], None]] = None) -> None:
+                 deliver_inbound: Optional[Callable[[str, str, str, str], None]] = None,
+                 status: Optional[Callable[[str, str], None]] = None) -> None:
         self.ini_path = Path(ini_path)
         self.users_path = Path(users_path)
         self.station_call = station_call.upper()
@@ -83,6 +84,7 @@ class MailGateway:
         self.alert = alert          # Selbstabschaltung an die Oberflaeche melden
         self._fetch = fetcher or fetch_new
         self.monitor = monitor      # kurze Statuszeile im Monitor (Senden/Empfang)
+        self._status = status       # Mail-Monitor (text, tag): Abweisungen sichtbar
         # Eingehende Internet-Mail zustellen (call, subject, body, message_id).
         # Der message_id ist der Idempotenzschluessel; ohne Angabe faellt die
         # Zustellung auf ``notify`` zurueck (M15).
@@ -121,6 +123,15 @@ class MailGateway:
     def _log(self, level: str, fmt: str, *args) -> None:
         if self.log is not None:
             getattr(self.log, level)(fmt, *args)
+
+    def _status_msg(self, text: str, tag: str = "warn") -> None:
+        """Meldung in den Mail-Monitor (abgewiesene Eingaenge sichtbar machen)."""
+        if self._status is None:
+            return
+        try:
+            self._status(text, tag)
+        except Exception:
+            pass
 
     @property
     def disabled_reason(self) -> str:
@@ -387,10 +398,13 @@ class MailGateway:
         if res.action != "deliver":
             self._log("warning", "mailgw: inbound from %s (%d bytes) %s: %s",
                       res.sender or "?", res.size, res.action, res.reason)
-            self.queue.note_inbound(res.message_id, res.call, res.sender, res.action, now)
+            self.queue.note_inbound(res.message_id, res.call, res.sender, res.action, now,
+                                    res.reason)
             target = f" for {res.call}" if res.call else ""
-            self._mon(f"Mail IMAP: {res.action} message{target} from {res.sender or '?'}: "
-                      f"{res.reason}")
+            line = (f"Mail IMAP: {res.action} message{target} from "
+                    f"{res.sender or '?'}: {res.reason}")
+            self._mon(line)
+            self._status_msg(line, "warn")
             return cfg.undeliverable_folder
         # Unaufgeforderte Mail (erlaubt, aber weder bekannter Briefpartner noch
         # Freigabe noch Antwort mit DMARC-Pass): Tageslimit je Zielrufzeichen
@@ -411,10 +425,12 @@ class MailGateway:
                 if why:
                     self._log("warning", "mailgw: inbound from %s to %s %s: %s",
                               res.sender or "?", res.call, res.action, why)
-                    self._mon(f"Mail IMAP: rejected message for {res.call} from "
-                              f"{res.sender or '?'}: {why}")
+                    line = (f"Mail IMAP: rejected message for {res.call} from "
+                            f"{res.sender or '?'}: {why}")
+                    self._mon(line)
+                    self._status_msg(line, "warn")
                     self.queue.note_inbound(res.message_id, res.call, res.sender,
-                                            "rejected", now)
+                                            "rejected", now, why)
                     return cfg.undeliverable_folder
         subject = f"{TAG} {res.sender}: {res.subject}"[:160]
         hint = (self.reply_hint(res.call, res.sender) if self.reply_hint

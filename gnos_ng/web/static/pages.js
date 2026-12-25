@@ -1453,16 +1453,22 @@ export function internetPage(main) {
       if (["enable", "disable", "reload", "grant", "reject", "allow", "deny"].includes(a)) load();
     };
     const result = el("div");
-    sysopBox.replaceChildren(card(t("inet.sysop"), "settings",
-      el("div", { class: "segmented wrap-row" },
-        ["status", "queue", "list", "requests", "test", "fetch"].map((a) => btn(t(`inet.a.${a}`), () => action(a))),
-        btn(t("inet.a.enable"), () => action("enable"), "btn btn-small"),
-        btn(t("inet.a.disable"), () => confirmDialog(t("inet.disable.q"), t("inet.a.disable"), () => action("disable")), "btn btn-small btn-danger"),
-        btn(t("inet.a.reload"), () => action("reload"))),
-      el("form", { class: "segmented wrap-row", onsubmit: (ev) => ev.preventDefault() },
-        el("span", { class: "muted", text: t("inet.user") }), call,
-        ["grant", "reject", "allow", "deny"].map((a) => btn(t(`inet.a.${a}`), () => { if (call.value.trim()) action(a, call.value.trim().toUpperCase()); }))),
-      el("p", { class: "hint", text: t("inet.sysop.hint") }), result));
+    const rejected = d.rejected && d.rejected.length
+      ? outputLines(d.rejected)
+      : el("p", { class: "empty", text: t("inet.rejected.none") });
+    sysopBox.replaceChildren(el("div", { class: "stack" },
+      card(t("inet.sysop"), "settings",
+        el("div", { class: "segmented wrap-row" },
+          ["status", "queue", "list", "requests", "test", "fetch"].map((a) => btn(t(`inet.a.${a}`), () => action(a))),
+          btn(t("inet.a.enable"), () => action("enable"), "btn btn-small"),
+          btn(t("inet.a.disable"), () => confirmDialog(t("inet.disable.q"), t("inet.a.disable"), () => action("disable")), "btn btn-small btn-danger"),
+          btn(t("inet.a.reload"), () => action("reload"))),
+        el("form", { class: "segmented wrap-row", onsubmit: (ev) => ev.preventDefault() },
+          el("span", { class: "muted", text: t("inet.user") }), call,
+          ["grant", "reject", "allow", "deny"].map((a) => btn(t(`inet.a.${a}`), () => { if (call.value.trim()) action(a, call.value.trim().toUpperCase()); }))),
+        el("p", { class: "hint", text: t("inet.sysop.hint") }), result),
+      card(t("inet.rejected"), "monitor",
+        el("p", { class: "hint", text: t("inet.rejected.hint") }), rejected)));
   }
 
   page.onEvent = debounce((kind) => { if (kind === "mail") load(); }, 1000);

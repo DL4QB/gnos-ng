@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS inbound (
     call        TEXT NOT NULL DEFAULT '',
     sender      TEXT NOT NULL DEFAULT '',
     result      TEXT NOT NULL DEFAULT '',
-    at          REAL NOT NULL
+    at          REAL NOT NULL,
+    reason      TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS inbound_unsolicited (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,6 +99,11 @@ class GatewayQueue:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.executescript(SCHEMA)
+            # Bestehende Datenbanken: Spalte reason nachtragen (Grund der Ablehnung)
+            cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(inbound)")}
+            if "reason" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE inbound ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
             self._conn.commit()
 
     def close(self) -> None:
@@ -292,14 +298,26 @@ class GatewayQueue:
         return row is not None and (not results or row[0] in results)
 
     def note_inbound(self, message_id: str, call: str, sender: str, result: str,
-                     now: float) -> None:
+                     now: float, reason: str = "") -> None:
         if not message_id:
             return
         with self._lock:
             self._conn.execute(
-                "INSERT OR REPLACE INTO inbound (message_id, call, sender, result, at) "
-                "VALUES (?, ?, ?, ?, ?)", (message_id, call, sender, result, now))
+                "INSERT OR REPLACE INTO inbound "
+                "(message_id, call, sender, result, at, reason) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (message_id, call, sender, result, now, (reason or "")[:300]))
             self._conn.commit()
+
+    def recent_rejected(self, limit: int = 10) -> list[dict]:
+        """Letzte abgewiesene/unzustellbare Eingaenge, neueste zuerst."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT at, sender, call, result, reason FROM inbound "
+                "WHERE result != 'delivered' ORDER BY at DESC LIMIT ?",
+                (max(1, int(limit)),)).fetchall()
+        return [{"at": r["at"], "sender": r["sender"], "call": r["call"],
+                 "result": r["result"], "reason": r["reason"]} for r in rows]
 
     # -- Antraege auf Freischaltung (mi:antrag) --------------------------------
     REQUEST_REPEAT = 24 * 3600.0      # s: erneuter Antrag meldet sich wieder

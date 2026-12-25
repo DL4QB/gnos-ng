@@ -98,7 +98,8 @@ class MailGatewayMixin:
                 Path(self.cfg.mailbox_path).parent / DB_NAME, self.cfg.local_call,
                 log=self.log, notify=self._mailgw_status_mail,
                 alert=self._mailgw_alert, monitor=self._mailgw_monitor,
-                deliver_inbound=self._mailgw_deliver_inbound)
+                deliver_inbound=self._mailgw_deliver_inbound,
+                status=self.mail_status)
         except Exception as exc:
             self.log.exception("mailgw: cannot start")
             return [f"error: cannot start ({type(exc).__name__})"]

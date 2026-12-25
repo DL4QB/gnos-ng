@@ -9,6 +9,11 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.65 – 25.12.2026
+
+- Eingehende abgewiesene oder unzustellbare Internet-Mails erscheinen jetzt im Mail-Monitor (`mail_monitor.jsonl` bzw. Mail-Monitor-Seite) als Warnzeile `Mail IMAP: rejected message …`; Log, allgemeiner Monitor und Gmail-Ordner `gnos-unzustellbar` bleiben wie bisher.
+- Internet-Mail-Seite (Sysop): neue Karte „Abgewiesene Eingänge“ mit den letzten 10 abgewiesenen Mails (Zeit, Absender, Zielrufzeichen, Grund). Der Grund wird dauerhaft in `mailgw.db` gespeichert (`inbound.reason`, Migration fuer bestehende Datenbanken).
+
 ## 0.47.64 – 25.12.2026
 
 - MeshCom-Ausgang an offene Domains: Standard-Tageslimit fuer nicht freigeschaltete Rufzeichen von 3 auf 4 erhoeht (`meshcom_open_daily_limit = 4`).

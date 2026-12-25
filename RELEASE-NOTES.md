@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.65 – 25.12.2026
+
+- Abgewiesene Internet-Mails erscheinen im Mail-Monitor als Warnzeile und in der neuen Karte "Abgewiesene Eingänge" auf der Internet-Mail-Seite.
+- Der Ablehnungsgrund wird dauerhaft in mailgw.db gespeichert; die vollstaendige Mail liegt weiter im Gmail-Ordner gnos-unzustellbar.
+
 ## 0.47.64 – 25.12.2026
 
 - MeshCom-Ausgang an offene Domains: 4 Mails pro Tag fuer nicht freigeschaltete Rufzeichen (statt 3); bei Limit Hinweis auf mi:antrag.

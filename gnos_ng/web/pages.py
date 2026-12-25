@@ -758,8 +758,21 @@ def transfers(app) -> list:
 def internet_state(app) -> dict:
     gw = getattr(app, "mailgw", None)
     fwd = app._mailgw_forward_call()
+    rejected = []
+    if gw is not None:
+        try:
+            for row in gw.queue.recent_rejected(10):
+                stamp = time.strftime("%d.%m. %H:%M", time.localtime(row["at"]))
+                reason = row.get("reason") or ""
+                text = (f"{stamp} {row.get('sender') or '?'} -> "
+                        f"{row.get('call') or '?'}: {row.get('result') or 'rejected'}"
+                        + (f" ({reason})" if reason else ""))
+                rejected.append({"text": text, "tag": "warn"})
+        except Exception:
+            rejected = []
     return {"local": gw is not None, "forward": fwd if gw is None else "",
-            "active": bool(gw is not None and getattr(gw, "active", False))}
+            "active": bool(gw is not None and getattr(gw, "active", False)),
+            "rejected": rejected}
 
 
 def mailbook_get(app) -> dict:
