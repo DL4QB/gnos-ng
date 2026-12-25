@@ -9,6 +9,13 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.66 – 25.12.2026
+
+- MeshCom-DM-Fenster zeigt nur noch die Unterhaltung mit dem gewählten Ziel; Umschalten (Schaltflächen, `:dm`, `@call`) stellt den Verlauf auf den Partner um, DMs anderer Absender erscheinen nur als Ereignishinweis.
+- System- und Mailtexte landen nicht mehr im DM-Verlauf: alte BBS-Befehle mit `Ø`/`ø` statt `0` (z. B. `dbØsep add`) erhalten den Hinweis, Internet-Mail im Format `adresse@domain:betreff:text` ohne `mi:` geht einmalig an das Gateway; bestehende DM-Verläufe werden beim Laden bereinigt.
+- Internet-Mail-Seite: neue Karte „Freigeschaltete Rufzeichen“ mit allen manuell freigeschalteten oder erlaubten Einträgen aus `mailgw_users.ini` (Status, Tageslimit, erlaubte Absender).
+- Internet-Mail-Seite: eigenes Feld für Absenderadresse (Erlauben/Sperren); Sysop nutzt `mi allow|deny [<Rufzeichen>] <Adresse>` und `mi list [<Rufzeichen>]`.
+
 ## 0.47.65 – 25.12.2026
 
 - Eingehende abgewiesene oder unzustellbare Internet-Mails erscheinen jetzt im Mail-Monitor (`mail_monitor.jsonl` bzw. Mail-Monitor-Seite) als Warnzeile `Mail IMAP: rejected message …`; Log, allgemeiner Monitor und Gmail-Ordner `gnos-unzustellbar` bleiben wie bisher.

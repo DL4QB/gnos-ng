@@ -1447,6 +1447,7 @@ export function internetPage(main) {
     queueBox.replaceChildren(...(d.local ? [card(t("inet.queue"), "clock", outputLines(d.queue))] : []));
     if (!d.local) { sysopBox.replaceChildren(); return; }
     const call = el("input", { type: "text", class: "mono input-small", autocomplete: "off", placeholder: "DL1ABC", "aria-label": t("mh.call") });
+    const sender = el("input", { type: "email", class: "input-small", autocomplete: "off", spellcheck: "false", placeholder: "name@example.org", "aria-label": t("inet.address") });
     const action = async (a, arg) => {
       const r = await api("/api/internet/action", { action: a, arg: arg || "" });
       result.replaceChildren(outputLines(r.data.lines || []));
@@ -1456,7 +1457,16 @@ export function internetPage(main) {
     const rejected = d.rejected && d.rejected.length
       ? outputLines(d.rejected)
       : el("p", { class: "empty", text: t("inet.rejected.none") });
+    const userRows = (d.users || []).map((u) => el("tr", {},
+      el("td", { class: "mono", text: u.call }),
+      el("td", {}, badge(u.send ? "ok" : "muted", t(u.send ? "inet.users.send" : "inet.users.nosend"))),
+      el("td", { text: u.daily_limit == null ? "-" : String(u.daily_limit) }),
+      el("td", { text: (u.allowed_senders || []).join(", ") || "-" })));
     sysopBox.replaceChildren(el("div", { class: "stack" },
+      card(t("inet.users"), "users",
+        el("p", { class: "hint", text: t("inet.users.hint") }),
+        table([t("inet.users.call"), t("inet.users.status"), t("inet.users.limit"), t("inet.users.allowed")],
+          userRows, t("inet.users.none"))),
       card(t("inet.sysop"), "settings",
         el("div", { class: "segmented wrap-row" },
           ["status", "queue", "list", "requests", "test", "fetch"].map((a) => btn(t(`inet.a.${a}`), () => action(a))),
@@ -1465,7 +1475,15 @@ export function internetPage(main) {
           btn(t("inet.a.reload"), () => action("reload"))),
         el("form", { class: "segmented wrap-row", onsubmit: (ev) => ev.preventDefault() },
           el("span", { class: "muted", text: t("inet.user") }), call,
-          ["grant", "reject", "allow", "deny"].map((a) => btn(t(`inet.a.${a}`), () => { if (call.value.trim()) action(a, call.value.trim().toUpperCase()); }))),
+          ["grant", "reject"].map((a) => btn(t(`inet.a.${a}`), () => { if (call.value.trim()) action(a, call.value.trim().toUpperCase()); }))),
+        el("form", { class: "segmented wrap-row", onsubmit: (ev) => ev.preventDefault() },
+          el("span", { class: "muted", text: t("inet.address") }), sender,
+          ["allow", "deny"].map((a) => btn(t(`inet.a.${a}`), () => {
+            const address = sender.value.trim();
+            if (!address) return;
+            const target = call.value.trim().toUpperCase();
+            action(a, target ? `${target} ${address}` : address);
+          }))),
         el("p", { class: "hint", text: t("inet.sysop.hint") }), result),
       card(t("inet.rejected"), "monitor",
         el("p", { class: "hint", text: t("inet.rejected.hint") }), rejected)));

@@ -759,6 +759,7 @@ def internet_state(app) -> dict:
     gw = getattr(app, "mailgw", None)
     fwd = app._mailgw_forward_call()
     rejected = []
+    users = []
     if gw is not None:
         try:
             for row in gw.queue.recent_rejected(10):
@@ -770,9 +771,24 @@ def internet_state(app) -> dict:
                 rejected.append({"text": text, "tag": "warn"})
         except Exception:
             rejected = []
+        try:
+            gw.users.refresh()
+            # nur manuell freigeschaltete Rufzeichen oder erlaubte Absender
+            for call in sorted(gw.users.entries):
+                entry = gw.users.entries[call]
+                if not (entry.send or entry.allowed_senders):
+                    continue
+                users.append({
+                    "call": call,
+                    "send": bool(entry.send),
+                    "daily_limit": entry.daily_limit,
+                    "allowed_senders": list(entry.allowed_senders),
+                })
+        except Exception:
+            users = []
     return {"local": gw is not None, "forward": fwd if gw is None else "",
             "active": bool(gw is not None and getattr(gw, "active", False)),
-            "rejected": rejected}
+            "rejected": rejected, "users": users}
 
 
 def mailbook_get(app) -> dict:

@@ -435,8 +435,11 @@ def legacy_command(text: str, words) -> bool:
     alts = [re.escape(w.strip()) for w in words if w and w.strip()]
     if not alts:
         return False
+    # MeshCom-Geraete schreiben die Null teils als Ø/ø (live 25.12.:
+    # "dbØsep add") - fuer den Vergleich wie "0" behandeln.
+    probe = (text or "").replace("Ø", "0").replace("ø", "0")
     pat = r"^\s*(?:" + "|".join(alts) + r")(?:-\d{1,2})?(?:\s+\S.*)?\s*$"
-    return bool(re.match(pat, text or "", re.IGNORECASE | re.DOTALL))
+    return bool(re.match(pat, probe, re.IGNORECASE | re.DOTALL))
 _MAIL_RE = re.compile(r"^\s*m\s*:", re.IGNORECASE)
 
 
@@ -489,6 +492,24 @@ def is_internet_request(text: str) -> bool:
 def is_internet_command(text: str) -> bool:
     """``mi:...`` ist ein Auftrag fuer das Internet-Mail-Gateway."""
     return bool(_INTERNET_RE.match(text or ""))
+
+
+# Internet-Mail-Auftrag ohne ``mi:``-Praefix: adresse@domain:betreff:text
+# (live 25.12.: DK9MS-12 schickte "dk6ix@gmx.de:Testmail1:Hallo ..." vom
+# MeshCom-Geraet an den Knoten).  Gehoert zum Mailweg, nicht ins DM-Fenster.
+_BARE_INTERNET_RE = re.compile(
+    r"^\s*([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})\s*:(.*)$",
+    re.DOTALL)
+
+
+def is_bare_internet_command(text: str) -> bool:
+    """True fuer ``adresse:betreff:text`` ohne ``mi:`` (alle drei Teile)."""
+    m = _BARE_INTERNET_RE.match(text or "")
+    if not m:
+        return False
+    rest = m.group(2)
+    subject, sep, body = rest.partition(":")
+    return bool(sep and subject.strip() and body.strip())
 
 
 def parse_internet_command(text: str) -> tuple[str, str, str]:

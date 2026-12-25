@@ -2,6 +2,13 @@
 
 ## Unveröffentlicht
 
+## 0.47.66 – 25.12.2026
+
+- MeshCom-DM-Fenster zeigt pro gewaehltem Partner nur dessen Verlauf; Umschalten wechselt den Inhalt, fremde DMs kommen als Hinweis.
+- Alte BBS-Befehle (auch mit Ø/ø) und Internet-Mail im Format adresse:betreff:text ohne mi: erscheinen nicht mehr als DM; alte Verlaeufe werden bereinigt.
+- Internet-Mail-Seite zeigt manuell freigeschaltete/erlaubte Rufzeichen aus mailgw_users.ini mit Status, Tageslimit und erlaubten Absendern.
+- Absenderadresse hat ein eigenes Feld fuer Erlauben/Sperren; der Sysop kann Erlauben/Sperren und Listen auch fuer ein anderes Rufzeichen nutzen.
+
 ## 0.47.65 – 25.12.2026
 
 - Abgewiesene Internet-Mails erscheinen im Mail-Monitor als Warnzeile und in der neuen Karte "Abgewiesene Eingänge" auf der Internet-Mail-Seite.

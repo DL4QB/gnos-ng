@@ -311,7 +311,8 @@ class MailGatewayMixin:
                     f"{'Versuche' if german else 'attempts'} {i.attempts}"
                     + (f", {i.last_error}" if i.last_error else "") for i in items]
         if sub in ("list", "allow", "deny"):
-            return self._mailgw_senders(gw, call, sub, arg, german)
+            rest = " ".join(words[1:])
+            return self._mailgw_senders(gw, call, sub, rest, german, sysop)
         if sub in ("requests", "grant", "reject"):
             if not sysop:
                 return [SYSOP_ONLY[german]]
@@ -394,25 +395,67 @@ class MailGatewayMixin:
             self._mesh_reply(who, f"request for internet mail of {base} was declined.")
         return [f"Request of {base} rejected."]
 
+    _CALL_ARG_RE = re.compile(r"^[A-Za-z0-9]{3,8}(?:-\d{1,2})?$")
+
     def _mailgw_senders(self, gw: MailGateway, call: str, sub: str, arg: str,
-                        german: bool) -> list[str]:
+                        german: bool, sysop: bool = False) -> list[str]:
+        parts = arg.split()
+        usage_list = ("Aufruf: mi list [<Rufzeichen>]" if german
+                      else "Usage: mi list [<call>]")
         if sub == "list":
-            entry = gw.users.get(call)
+            target = call
+            if len(parts) > 1:
+                return [usage_list]
+            if parts:
+                target = parts[0].upper()
+                if not self._CALL_ARG_RE.match(target):
+                    return [usage_list]
+                if not sysop and target.split("-")[0] != call.split("-")[0]:
+                    return [SYSOP_ONLY[german]]
+            entry = gw.users.get(target)
             senders = entry.allowed_senders if entry else []
-            may = gw.cfg.access == "open" or gw.users.may_send(call)
-            return [(f"{call}: darf senden: {'ja' if may else 'nein'}" if german
-                     else f"{call}: may send: {'yes' if may else 'no'}"),
+            may = gw.cfg.access == "open" or gw.users.may_send(target)
+            return [(f"{target}: darf senden: {'ja' if may else 'nein'}" if german
+                     else f"{target}: may send: {'yes' if may else 'no'}"),
                     ("Freigeschaltete Absender: " if german else "Allowed senders: ")
                     + (", ".join(senders) or "-")]
-        if not is_valid_address(arg):
-            return [f"Aufruf: mi {sub} <Adresse>" if german else f"Usage: mi {sub} <address>"]
+        usage = (f"Aufruf: mi {sub} [<Rufzeichen>] <Adresse>" if german
+                 else f"Usage: mi {sub} [<call>] <address>")
+        target = call
+        address = ""
+        if len(parts) == 1:
+            address = parts[0]
+        elif len(parts) == 2 and sysop:
+            target = parts[0].upper()
+            address = parts[1]
+            if not self._CALL_ARG_RE.match(target):
+                return [usage]
+        else:
+            return [usage]
+        if not is_valid_address(address):
+            return [usage]
         if sub == "allow":
-            done = gw.users.allow(call, arg)
-            return [(f"{arg} freigeschaltet." if done else f"{arg} war schon freigeschaltet.")
-                    if german else (f"{arg} allowed." if done else f"{arg} was already allowed.")]
-        done = gw.users.deny(call, arg)
-        return [(f"{arg} gesperrt." if done else f"{arg} war nicht freigeschaltet.")
-                if german else (f"{arg} removed." if done else f"{arg} was not allowed.")]
+            done = gw.users.allow(target, address)
+            if len(parts) == 2:
+                de = (f"{address} freigeschaltet fuer {target}." if done
+                      else f"{address} war fuer {target} schon freigeschaltet.")
+                en = (f"{address} allowed for {target}." if done
+                      else f"{address} was already allowed for {target}.")
+                return [de if german else en]
+            return [(f"{address} freigeschaltet." if done
+                     else f"{address} war schon freigeschaltet.")
+                    if german else (f"{address} allowed." if done
+                                    else f"{address} was already allowed.")]
+        done = gw.users.deny(target, address)
+        if len(parts) == 2:
+            de = (f"{address} gesperrt fuer {target}." if done
+                  else f"{address} war fuer {target} nicht freigeschaltet.")
+            en = (f"{address} removed for {target}." if done
+                  else f"{address} was not allowed for {target}.")
+            return [de if german else en]
+        return [(f"{address} gesperrt." if done else f"{address} war nicht freigeschaltet.")
+                if german else (f"{address} removed." if done
+                                else f"{address} was not allowed.")]
 
     def _mailgw_test(self, address: str, report: Optional[Callable[[str], None]]) -> None:
         gw = self.mailgw

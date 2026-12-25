@@ -1341,8 +1341,13 @@ class _Handler(BaseHTTPRequestHandler):
                                              attachment=body.get("attachment")))
         elif path == "/api/internet/action":
             action, arg = text("action", 20), pages._clean(text("arg", 100))
-            if action not in pages.INTERNET_ACTIONS or " " in arg or \
-                    (action in ("grant", "reject", "allow", "deny")) != bool(arg):
+            tokens = arg.split()
+            safe = all(re.fullmatch(r"[A-Za-z0-9@._%+\-]{1,80}", tok) for tok in tokens)
+            bad = (action not in pages.INTERNET_ACTIONS or not safe
+                   or (action in ("grant", "reject") and len(tokens) != 1)
+                   or (action in ("allow", "deny") and len(tokens) not in (1, 2))
+                   or (action == "list" and len(tokens) > 1))
+            if bad:
                 self._error(HTTPStatus.BAD_REQUEST, "action")
                 return
             self._result({"ok": True, "lines": cmd(f"mi {action} {arg}".strip())})

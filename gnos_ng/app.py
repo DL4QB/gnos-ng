@@ -853,6 +853,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self._mesh_dm_entries: deque[list] = deque(maxlen=self.MESH_DM_KEEP)
         self._mesh_dm_partners: list[str] = []
         self._mesh_dm_dedup = None
+        # Internet-Mail ohne mi:-Praefix: Wiederholungen (APRS-FI) nur einmal
+        self._mesh_bare_mail_seen: dict[tuple[str, str], float] = {}
         self._legacy_last: dict[str, float] = {}
         # m? ohne Post: je Grundrufzeichen [Zaehler, letzte Anfrage,
         # Sperre bis] und ob die Sperre schon gemeldet wurde (gegen
@@ -10951,10 +10953,19 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         win = self._mesh_dm_window()
         if win is None:
             return
-        win.full_call = self._mesh_dm_target
+        target = self._mesh_dm_target
+        win.full_call = target
         rows: list[tuple[str, str]] = []
         for rec in list(self._mesh_dm_entries):
             ts, src, partner, text, own = rec[:5]
+            partner_s = str(partner or "").strip().upper()
+            # DM-Fenster zeigt nur die Unterhaltung mit dem gewaehlten Ziel
+            # (nicht die Verlaeufe anderer Partner).
+            if target and not (
+                self._mesh_dm_match(partner_s, target)
+                or self._mesh_dm_match(target, partner_s)
+            ):
+                continue
             acked = bool(rec[5]) if len(rec) > 5 else False
             ts_str = time.strftime("%H:%M", time.localtime(ts))
             if own:
@@ -11015,11 +11026,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 return
         # Nur das Ziel umschalten; die Partnerliste (Schaltflaechen) bleibt
         # in ihrer Reihenfolge, erst ein echter DM-Kontakt aendert sie.
+        # Der sichtbare Verlauf wird immer auf das neue Ziel umgestellt.
         self._mesh_dm_target = call
         self._save_mesh_dm_history()
         if win is not None:
-            if not win.snapshot_entries() and self._mesh_dm_entries:
-                self._rebuild_mesh_dm()
+            self._rebuild_mesh_dm()
             win.full_call = call
             win.set_event(f"Mesh DM target: {call}", "info")
             if self.win is not win:
@@ -11034,9 +11045,12 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if not meshmod.valid_call(call):
             win.set_event("Invalid callsign after '@' - use '@<call> <text>'", "warn")
             return
+        changed = self._mesh_dm_target != call
         self._mesh_dm_target = call
         win.full_call = call
         self._save_mesh_dm_history()
+        if changed:
+            self._rebuild_mesh_dm()
         body = body.strip()
         if body:
             self._mesh_dm_send(win, body)
@@ -11297,6 +11311,31 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         win.add(f"{ts_str} Me> {text}", "tx")
         win.event = None
 
+    def _mesh_internet_mail_bare(self, call: str, text: str) -> None:
+        """Internet-Mail ohne ``mi:``-Praefix (``adresse:betreff:text``) an
+        das Gateway geben.  Netz-/APRS-FI-Wiederholungen derselben Zeile
+        werden nur einmal bearbeitet (sonst Mehrfachversand und Antwortspam)."""
+        from . import meshcom as meshmod
+        body = (text or "").strip()
+        if not meshmod.is_bare_internet_command(body):
+            return
+        key = (call.upper(), " ".join(body.split()))
+        now = time.time()
+        window = self.cfg.getint("meshcom", "mail_dup_window", 7200)
+        for old_key, seen in list(self._mesh_bare_mail_seen.items()):
+            if now - seen > max(window, 3600):
+                del self._mesh_bare_mail_seen[old_key]
+        if window > 0 and now - self._mesh_bare_mail_seen.get(key, 0.0) < window:
+            if self.log:
+                self.log.info("MeshCom: duplicate internet mail without mi: "
+                              "from %s dropped", call)
+            return
+        if window > 0:
+            self._mesh_bare_mail_seen[key] = now
+        if self.log:
+            self.log.info("MeshCom: internet mail without mi: from %s", call)
+        self._mesh_internet_mail(call, "mi:" + body)
+
     def _is_mesh_mail_traffic(self, src: str, text: str) -> bool:
         """True fuer Mail-Forwarding, Abholung (m?/m?g/gm:) und hf:-Tags."""
         from . import meshcom as meshmod
@@ -11310,6 +11349,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if low.startswith(("gm:", "gm-error:", "gm-error ")) or meshmod.is_gnos_pickup_command(body):
             return True
         if (meshmod.is_mail_command(body) or meshmod.is_internet_command(body)
+                or meshmod.is_bare_internet_command(body)
                 or meshmod.is_pickup_command(body) or meshmod.page_command(body)):
             return True
         if self._mesh_pickup_ok(src, body):
@@ -11359,15 +11399,19 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.log.info("Mesh DM from %s -> %s: %s", smsg.src, smsg.dst, smsg.text)
             dm_win = self._mesh_dm_window()
             if dm_win is not None:
+                matches = (
+                    self._mesh_dm_match(smsg.src, self._mesh_dm_target)
+                    or self._mesh_dm_match(self._mesh_dm_target, smsg.src)
+                )
                 if evicted:
                     self._rebuild_mesh_dm()
-                else:
+                elif matches:
                     dm_win.full_call = self._mesh_dm_target
                     ts_str = time.strftime("%H:%M", time.localtime(now))
                     dm_win.add(f"{ts_str} {smsg.src}> {smsg.text}", "rx")
                 if first_target:
                     dm_win.set_event(f"DM target: {smsg.src}", "info")
-                elif not self._mesh_dm_match(smsg.src, self._mesh_dm_target):
+                elif not matches:
                     dm_win.set_event(
                         f"New DM from {smsg.src} (reply: :dm {smsg.src} or @{smsg.src} <text>)",
                         "info",
@@ -11667,6 +11711,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         if meshmod.is_internet_command(msg.text):
             self._mesh_internet_mail(call, msg.text)
+            return
+        if meshmod.is_bare_internet_command(msg.text):
+            self._mesh_internet_mail_bare(call, msg.text)
             return
         if meshmod.is_mail_command(msg.text):
             # Mail-Auftrag m:<call>:<betreff>:<text>: kein Kanal noetig (seit
@@ -13531,7 +13578,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         try:
             if body and meshmod.legacy_command(body, self._legacy_words()):
                 return True          # alter BBS-Befehl: Hinweis auf neue Syntax
-            if meshmod.is_mail_command(body) or meshmod.is_internet_command(body):
+            if (meshmod.is_mail_command(body) or meshmod.is_internet_command(body)
+                    or meshmod.is_bare_internet_command(body)):
                 return True          # Mail-Auftrag, kein Kanal noetig
             if meshmod.is_pickup_command(body):
                 return True          # jeder darf fragen; ohne Post "no mail"
