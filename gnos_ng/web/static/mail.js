@@ -263,7 +263,7 @@ export function composeDialog(prefill) {
   const attachmentLabel = el("span", { class: "muted" });
   const file = el("input", { type: "file", onchange: () => {
     if (file.files[0]) keptAttachment = null;
-    file.setCustomValidity(file.files[0] && file.files[0].size > 50000 ? t("mail.attachment.limit") : "");
+    file.setCustomValidity(file.files[0] && file.files[0].size > 20000 ? t("mail.attachment.limit") : "");
     file.reportValidity();
     drawAttachment();
   } });
@@ -287,7 +287,7 @@ export function composeDialog(prefill) {
       let attachment = null;
       const selected = file.files[0];
       if (selected) {
-        if (selected.size > 50000) throw new Error(t("mail.attachment.limit"));
+        if (selected.size > 20000) throw new Error(t("mail.attachment.limit"));
         const bytes = new Uint8Array(await selected.arrayBuffer());
         let binary = "";
         for (const byte of bytes) binary += String.fromCharCode(byte);

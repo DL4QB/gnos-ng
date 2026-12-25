@@ -1406,7 +1406,7 @@ export function internetPage(main) {
     value: (prefill && prefill.subject) || "" });
   const body = el("textarea", { rows: "8", required: true });
   const file = el("input", { type: "file", onchange: () => {
-    file.setCustomValidity(file.files[0] && file.files[0].size > 50000 ? t("mail.attachment.limit") : "");
+    file.setCustomValidity(file.files[0] && file.files[0].size > 20000 ? t("mail.attachment.limit") : "");
     file.reportValidity();
   } });
   const out = el("div", { class: "form-out" });
@@ -1421,7 +1421,7 @@ export function internetPage(main) {
         let attachment = null;
         const selected = file.files[0];
         if (selected) {
-          if (selected.size > 50000) { file.setCustomValidity(t("mail.attachment.limit")); file.reportValidity(); submit.disabled = false; return; }
+          if (selected.size > 20000) { file.setCustomValidity(t("mail.attachment.limit")); file.reportValidity(); submit.disabled = false; return; }
           const bytes = new Uint8Array(await selected.arrayBuffer());
           let binary = "";
           for (const byte of bytes) binary += String.fromCharCode(byte);

@@ -9,6 +9,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.61 – 25.12.2026
+
+- Mail-Anhang: Neue Anhaenge im Postfach und bei Internet-Mail sind auf maximal 20 kB (20.000 Bytes) begrenzt; der Hinweis in der Weboberflaeche, die Browser-Pruefung und die serverseitige Pruefung (`mail_attachment.py`) nennen 20 kB. Eingehende Anhaenge frueherer Staende bis 50 kB bleiben lesbar; das Transportlimit bleibt unveraendert.
+
 ## 0.47.60 – 25.12.2026
 
 - Bild-Sync (IMGSYNC): Der Server meldet im Push-ACK Eintraege ausserhalb seiner Aufbewahrungsfrist (Standard 7 Tage) als `expired=...` und weist sie im Log aus; angenommene Eintraege bleiben unveraendert.

@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.61 – 25.12.2026
+
+- Mail-Anhang: maximal 20 kB (20.000 Bytes) im Postfach und bei Internet-Mail; eingehende aeltere Anhaenge bis 50 kB bleiben lesbar.
+
 ## 0.47.60 – 25.12.2026
 
 - Bild-Sync: Die Zentrale meldet beim Push abgelaufene Bilder/Tombstones (ausserhalb der 7-Tage-Aufbewahrung) als expired; alte Clients bleiben kompatibel.

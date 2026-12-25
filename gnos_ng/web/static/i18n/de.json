@@ -1253,7 +1253,7 @@
   "radios.wiz.digirig_found": "Digirig Lite gefunden (ohne CAT). Verwenden?",
   "radios.wiz.digirig_alt": "Oder ohne CAT einrichten:",
   "mail.attachment": "Anhang",
-  "mail.attachment.limit": "Maximal 50 kB (50.000 Bytes); die gesamte Mail muss in das Transportlimit passen.",
+  "mail.attachment.limit": "Maximal 20 kB (20.000 Bytes); die gesamte Mail muss in das Transportlimit passen.",
   "set.save_changed": "Die Eingaben haben sich während der Prüfung geändert. Bitte erneut speichern.",
   "setup.restart.address": "Neue Webadresse öffnen",
   "setup.restart.local": "Die Weboberfläche ist jetzt nur am GNOS-Rechner erreichbar.",
