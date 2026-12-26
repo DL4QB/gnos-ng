@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.69 – 26.12.2026
+
+- Mesh-Routing: RERR-Backoff je Kante (10 s bis 600 s), globale RERR-Limits, veraltete Nachbarn (> 1 h) beim Laden verworfen.
+
 ## 0.47.68 – 26.12.2026
 
 - Mesh-Routing: abgelaufener Nachbar auf einem Medium meldet keinen RERR und sperrt keine Routen, wenn der Link ueber ein anderes Medium aktiv ist.

@@ -19,6 +19,7 @@ from .neighbors import NeighborTable
 from .table import RouteTable
 
 FLAGS = "m"
+RESTORE_MAX_AGE = 3600.0        # s: aeltere Nachbarn beim Laden verwerfen
 
 
 @dataclass
@@ -244,6 +245,8 @@ class MeshCore:
         with self._lock:
             self._down.discard((self.own, nb.call, medium))
             self._bidir_state[(nb.call, medium)] = now_bidir
+        self.dsr.link_up(self.own, nb.call)
+        self.dsr.link_up(nb.call, self.own)
         if is_new or prev_bidir != now_bidir:
             self._mark_medium_changed(medium)
         if is_new and self.settings.fast_hello:
@@ -492,6 +495,8 @@ class MeshCore:
             count += self.routes.refresh_via(call, medium)
             with self._lock:
                 self._down.discard((self.own, call, medium))
+            self.dsr.link_up(self.own, call)
+            self.dsr.link_up(call, self.own)
         return count
 
     def _fail_s(self, nb) -> float:
@@ -599,7 +604,20 @@ class MeshCore:
         return self.neighbors.export(), self.routes.export()
 
     def restore(self, neighbors: list, routes: list) -> None:
-        self.neighbors.restore(neighbors)
+        # 0.47.69: Beim Laden der Mesh-Datenbank veraltete Nachbarn verwerfen
+        # (z. B. Alt-Eintraege alter Frequenzen/Medien); frische kommen per HELLO.
+        wall_now = time.time()
+        keep = []
+        for rec in neighbors or ():
+            try:
+                heard = float(rec.get("last_heard", 0) or 0)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            # nur echte Wanduhr-Zeitstempel pruefen (Tests nutzen monotone Uhr)
+            if heard > 1e9 and wall_now - heard > RESTORE_MAX_AGE:
+                continue
+            keep.append(rec)
+        self.neighbors.restore(keep)
         self.routes.restore(routes)
 
     def _count(self, key: str) -> None:

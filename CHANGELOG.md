@@ -9,6 +9,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.69 – 26.12.2026
+
+- Mesh-Routing-Sturmschutz: RERR-Wiederholungen je Kante mit exponentiellem Backoff (10 s bis max. 600 s; Reset bei HELLO/offener Verbindung), globale Limits für eigene (6/min) und weitergeleitete (10/min) RERR; veraltete Nachbarn (über 1 h) werden beim Laden der mesh.db verworfen.
+
 ## 0.47.68 – 26.12.2026
 
 - Mesh-Routing meldet einen abgelaufenen Nachbarn auf einem Medium nicht mehr als Linkausfall (RERR) und sperrt keine Routen, wenn derselbe Link über ein anderes Medium aktiv ist; dadurch endet die Dauer-RERR-Schleife (z. B. alter UKW-Eintrag bei lebendem HAMNET-Client, `dauerhaft alle 10 s`).

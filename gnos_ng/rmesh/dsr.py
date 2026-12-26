@@ -54,6 +54,10 @@ class DsrConfig:
     block_s: float = 300.0            # Sperrdauer eines ausgefallenen Links
     rerr_ttl: int = 3
     rerr_min_interval: float = 10.0   # gleicher Linkfehler hoechstens alle ... s
+    rerr_backoff_max: float = 600.0   # Wiederholungen verdoppeln bis hoechstens ... s
+    rerr_rate_max: int = 6            # eigene RERR je rerr_rate_window (Sturmschutz)
+    rerr_fwd_rate_max: int = 10       # weitergeleitete RERR je rerr_rate_window
+    rerr_rate_window: float = 60.0
     suppress_dups: int = 2            # Weiterleiten entfaellt, wenn RREQ so oft gehoert
     result_keep: float = 600.0        # beendete Suchen so lange im Monitor behalten
 
@@ -99,7 +103,9 @@ class DsrEngine:
         self._rid_to_search = {}             # rid -> _Search
         self._fail = {}                      # target -> fehlschlaege
         self._backoff = {}                   # target -> naechster erlaubter Start
-        self._rerr_last = {}                 # (a, b) -> letzte Sendung/Weiterleitung
+        self._rerr_state = {}                # (a, b) -> [letzte Zeit, Anzahl] (Backoff)
+        self._rerr_times = deque()           # eigene RERR (globales Rate-Limit)
+        self._rerr_fwd_times = deque()       # weitergeleitete RERR (globales Limit)
         # zufaelliger Start: nach einem Neustart keine Kollision mit dem Duplikatcache der Nachbarn
         self._rid = self._rng.randrange(65536)
         self._tx_times = deque()             # selbst ausgesandte RREQ (Rate-Limit)
@@ -108,7 +114,7 @@ class DsrEngine:
             "rreq_tx": 0, "rreq_rx": 0, "rreq_fwd": 0, "rreq_dup": 0,
             "rreq_unidir": 0, "rreq_drop": 0, "rrep_tx": 0, "rrep_rx": 0,
             "rrep_fwd": 0, "rrep_drop": 0, "rerr_tx": 0, "rerr_rx": 0,
-            "rerr_fwd": 0, "cache_replies": 0, "searches_ok": 0,
+            "rerr_fwd": 0, "rerr_limited": 0, "cache_replies": 0, "searches_ok": 0,
             "searches_failed": 0, "rate_limited": 0,
         }
 
@@ -515,22 +521,56 @@ class DsrEngine:
         self._rrep_seen_add(dkey, now)
         self._enqueue_rrep(prev, orig, rid, path, flags, port, now, "rrep_fwd")
 
+    def _rerr_allowed(self, a, b, now) -> bool:
+        """Backoff je Kante: 1. Meldung sofort, dann rerr_min_interval, verdoppelt
+        bis rerr_backoff_max (Sturmschutz)."""
+        st = self._rerr_state.get((a, b))
+        if st is None:
+            return True
+        last, count = st
+        gap = self.cfg.rerr_min_interval * (2 ** min(max(count - 1, 0), 10))
+        gap = min(gap, max(self.cfg.rerr_backoff_max, self.cfg.rerr_min_interval))
+        return now - last >= gap
+
+    def _rerr_note(self, a, b, now) -> None:
+        st = self._rerr_state.get((a, b))
+        if st is None:
+            self._rerr_state[(a, b)] = [now, 1]
+        else:
+            st[0] = now
+            st[1] = min(st[1] + 1, 30)
+
+    def _rerr_window_ok(self, times, limit, now) -> bool:
+        while times and now - times[0] > self.cfg.rerr_rate_window:
+            times.popleft()
+        return len(times) < max(1, int(limit))
+
+    def link_up(self, a, b) -> None:
+        """Link lebt wieder (HELLO/Verbindung): RERR-Backoff der Kante zuruecksetzen."""
+        a = _normalize_call(a)
+        b = _normalize_call(b)
+        with self._lock:
+            self._rerr_state.pop((a, b), None)
+
     def _handle_rerr(self, msg, src, port, medium, now) -> None:
         a = _normalize_call(msg.a)
         b = _normalize_call(msg.b)
         ttl = msg.ttl if isinstance(msg.ttl, int) else 0
         if not _valid_call(a) or not _valid_call(b) or a == b:
             return
-        key = (a, b)
-        last = self._rerr_last.get(key)
-        if last is not None and now - last < self.cfg.rerr_min_interval:
+        if not self._rerr_allowed(a, b, now):
             return
         n = self.routes.block_link(a, b, self.cfg.block_s)
         self.stats["rerr_rx"] += 1
         if a == self.own:
             return      # eigene Meldung kommt zurueck: nicht noch einmal weiterreichen
         if n > 0 and ttl > 1:
-            self._rerr_last[key] = now
+            if not self._rerr_window_ok(self._rerr_fwd_times,
+                                        self.cfg.rerr_fwd_rate_max, now):
+                self.stats["rerr_limited"] += 1
+                return
+            self._rerr_note(a, b, now)
+            self._rerr_fwd_times.append(now)
             self._enqueue_rerr_fwd(ttl - 1, a, b, now)
 
     # -- Linkfehler ------------------------------------------------------
@@ -542,10 +582,12 @@ class DsrEngine:
             if not _valid_call(a) or not _valid_call(b) or a == b:
                 return
             self.routes.block_link(a, b, self.cfg.block_s)
-            key = (a, b)
-            last = self._rerr_last.get(key)
-            if last is not None and now - last < self.cfg.rerr_min_interval:
+            if not self._rerr_allowed(a, b, now):
                 return
-            self._rerr_last[key] = now
+            if not self._rerr_window_ok(self._rerr_times, self.cfg.rerr_rate_max, now):
+                self.stats["rerr_limited"] += 1
+                return
+            self._rerr_note(a, b, now)
+            self._rerr_times.append(now)
             self._send_rerr(self.cfg.rerr_ttl, a, b)
             self.stats["rerr_tx"] += 1
