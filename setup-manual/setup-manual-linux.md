@@ -1,4 +1,4 @@
-<!-- setup-stand: 0.47.79 f7dce93b6c -->
+<!-- setup-stand: 0.47.81 060400e703 -->
 # gnos-ng Handbuch: Setup für Linux
 
 **Setup Linux** · gnos-ng Version __VERSION__ · für Einsteiger
@@ -73,10 +73,19 @@ dein Funkzubehör bereit sind.
 Du kannst gnos-ng auch auf einem Linux-Rechner oder Raspberry Pi ohne
 angeschlossenes Funkgerät nutzen. Das Setup bietet dafür zwei Betriebsarten an:
 
+> **⚠️ Wichtig: „MeshCom only“ ist stark eingeschränkt.** Ohne UKW- oder
+> HAMNET-Anbindung funktioniert gnos-ng nur sehr eingeschränkt: Es bleiben im
+> Wesentlichen kurze MeshCom-Nachrichten (Chat, Gruppen, Live). Postfach-Mail
+> (besonders das Senden), Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und
+> die vollständige Mailzustellung stehen nicht oder nur eingeschränkt zur
+> Verfügung. **Alle Funktionen von gnos-ng gibt es erst mit einer UKW- oder
+> HAMNET-Verbindung.** Für den vollen Funktionsumfang wähle „Mit Funkgerät“
+> (UKW/KW) oder „Hamnet only“.
+
 - **MeshCom only:** Du verbindest gnos-ng ausschließlich mit deinem eigenen
     MeshCom-Knoten im Heimnetz. Du brauchst kein Funkgerät, keine Soundkarte
-    und kein Kurzwellen-Modem (Mercury). Alle Fenster und die Weboberfläche
-    stehen dir trotzdem vollständig zur Verfügung.
+    und kein Kurzwellen-Modem (Mercury). Die Oberfläche ist sichtbar, der
+    Funktionsumfang aber stark eingeschränkt (siehe Hinweis oben).
 - **Hamnet only:** Du verbindest gnos-ng über TCP/IP (HAMNET) direkt mit der
     zentralen Station. Damit nutzt du Mail, Mailbox, Convers und Rundrufe
     genau wie über Funk – nur eben über das Datennetz. Optional kannst du
@@ -695,6 +704,15 @@ beendet die Einrichtung.
 ---
 
 ### 3.12 Abweichungen bei MeshCom only (Szenario d)
+
+> **⚠️ Wichtig: „MeshCom only“ ist stark eingeschränkt.** Ohne UKW- oder
+> HAMNET-Anbindung funktioniert gnos-ng nur sehr eingeschränkt: Es bleiben im
+> Wesentlichen kurze MeshCom-Nachrichten (Chat, Gruppen, Live). Postfach-Mail
+> (besonders das Senden), Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und
+> die vollständige Mailzustellung stehen nicht oder nur eingeschränkt zur
+> Verfügung. **Alle Funktionen von gnos-ng gibt es erst mit einer UKW- oder
+> HAMNET-Verbindung.** Für den vollen Funktionsumfang wähle „Mit Funkgerät“
+> (UKW/KW) oder „Hamnet only“.
 
 Wenn du bei der Installationsart (Abschnitt 3.1) **`1` (MeshCom only)**
 wählst, gibt es ebenfalls keine Funkgeräte-, Soundkarten- oder HAMNET-Abfragen.

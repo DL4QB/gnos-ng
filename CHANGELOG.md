@@ -9,6 +9,18 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.81 – 26.12.2026
+
+- MeshCom-Einlieferungen (m:, mi:, gm:): max. 3 je Grundrufzeichen in 15 min (mail_submit_max/-window); danach Hinweis; HAMNET/UKW frei.
+- gm:-Handover/-Empfang auf pickup_max_lines = 6 Zeilen begrenzt; zu lange gm:-Koepfe abgewiesen; Setup/Beispiele: mail_submit_*, pickup_nomail_max = 3.
+- READMEs (gnos-ng, GitHub DE/EN, gnos-mobile) und Setup-Handbuecher: MeshCom only stark eingeschraenkt, volle Funktionen nur mit UKW/HAMNET.
+
+## 0.47.80 – 26.12.2026
+
+- Ohne `mailforwarder` sendet eine normale Station (ohne `hub_mode`) nicht mehr per MeshCom; die Post bleibt in der Warteschlange, Forwarder ist Pflicht.
+- Hinweis beim Schreiben im Postfach ergaenzt; die Mailserver-Zentrale (`[meshcom] hub_mode = yes`) sendet weiterhin direkt per MeshCom.
+- Tests: leerer Forwarder ohne hub_mode bleibt lokal, Server-Fixtures in Tests auf hub_mode umgestellt.
+
 ## 0.47.79 – 26.12.2026
 
 - Neue administrative Sperrliste (nur Zentrale mit `hub_mode = yes`) fuer Grundrufzeichen inkl. aller SSIDs, versteckt in `[block] calls` der gnos.ini.

@@ -443,6 +443,12 @@ DEFAULTS: dict[str, dict[str, str]] = {
         # pickup_nomail_max = 0 oder pickup_nomail_lock = 0 = Begrenzung aus.
         "pickup_nomail_max": "3",
         "pickup_nomail_lock": "900",
+        # Einlieferungen ueber MeshCom (m:, mi:, gm:): hoechstens
+        # mail_submit_max neue Mails je Grundrufzeichen (SSID egal) in
+        # mail_submit_window s; danach Ablehnung mit Hinweis.  HAMNET/UKW
+        # (SMTP, Mailbox) sind nicht begrenzt.  0 = Begrenzung aus.
+        "mail_submit_max": "3",
+        "mail_submit_window": "900",
         # Uebertragung gm: zwischen gnos-Stationen (m?g, Einlieferung an den
         # Mailforwarder): page_lines Zeilen je Block, dann "w"; beide Seiten
         # muessen denselben Wert haben.  Ohne "msg saved" binnen

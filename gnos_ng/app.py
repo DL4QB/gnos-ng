@@ -862,6 +862,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         # Log-Spam, seit 0.22.12).
         self._mesh_nomail: dict[str, list[float]] = {}
         self._mesh_nomail_logged: set[str] = set()
+        # MeshCom-Einlieferungen je Grundrufzeichen: [Anzahl, Fensterstart]
+        self._mesh_submit: dict[str, list[float]] = {}
         self._load_mesh_dm_history()
         self.active = self.visible_windows()[0].index - 1 if self.simple_ui else 0
         self.last_chat_index = 0
@@ -8249,6 +8251,17 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 elif self.log:
                     self.log.info("Mail goes via the mailforwarder %s; handover as soon as heard...", fwd)
         else:
+            if not self.hub_mode() and not self._usable_ports():
+                # Ohne Mailforwarder und ohne Funk/HAMNET bleibt die Post einer
+                # normalen Station lokal liegen (kein eigener MeshCom-Versand).
+                if not in_bbs:
+                    self.system("No mailforwarder configured ([smtp] mailforwarder) - "
+                                "mail stays in the queue.", "warn")
+                elif self.log:
+                    self.log.info("No mailforwarder configured - mail stays in the queue.")
+                if not in_bbs:
+                    self._mesh_too_long_hint(msg)
+                return
             is_fwd = self._is_forwarder_mail(msg)
             target_hf = self._relay_hf_call(c.to_call, forwarder=is_fwd)
             always = (not self.cfg.getbool("smtp", "require_mheard", True)) or is_fwd
@@ -8275,7 +8288,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 elif self.log:
                     self.log.info("%s was heard earlier - calling on radio...", c.to_call)
                 self._check_pending_mail()
-            elif self._mesh_heard(c.to_call):
+            elif self.hub_mode() and self._mesh_heard(c.to_call):
                 if not in_bbs:
                     self.system(f"{c.to_call} is in the MeshCom stream - pickup started.")
                 elif self.log:
@@ -8283,9 +8296,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self._check_pending_mail()
             else:
                 if not in_bbs:
-                    self.system(f"Delivery as soon as {c.to_call} appears in MHeard"
-                                + (" (radio) or is heard in the MeshCom stream."
-                                   if self.meshcom else "."))
+                    mesh_hint = (" or is heard in the MeshCom stream."
+                                 if self.hub_mode() and self.meshcom else ".")
+                    self.system(f"Delivery as soon as {c.to_call} appears in MHeard{mesh_hint}")
                 elif self.log:
                     self.log.info("Delivery as soon as %s appears in MHeard...", c.to_call)
             if not ports and not in_bbs:
@@ -11917,6 +11930,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if blocklist.is_blocked(self.cfg, call):
             self._mesh_reply(call, blocklist.BLOCK_NOTICE)
             return
+        if not self._mesh_submit_take(call):
+            self._mesh_submit_refuse(call)
+            return
         return super()._mesh_internet_mail(call, text)
 
     def _mesh_internet_mail_bare(self, call: str, text: str) -> None:
@@ -12668,6 +12684,39 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         except ValueError:
             pass
 
+    def _mesh_submit_take(self, call: str, now: Optional[float] = None) -> bool:
+        """MeshCom-Mail-Einlieferung zaehlen: max. mail_submit_max je
+        Grundrufzeichen in mail_submit_window s (HAMNET/UKW bleiben frei)."""
+        limit = self.cfg.getint("meshcom", "mail_submit_max", 3)
+        window = self.cfg.getint("meshcom", "mail_submit_window", 900)
+        if limit <= 0 or window <= 0:
+            return True
+        now = time.time() if now is None else now
+        base = (call or "").upper().split("-", 1)[0]
+        if not base:
+            return True
+        for key in [k for k, v in self._mesh_submit.items()
+                    if now - v[1] >= window]:
+            self._mesh_submit.pop(key, None)
+        state = self._mesh_submit.get(base)
+        if state is None or now - state[1] >= window:
+            self._mesh_submit[base] = [1, now]
+            return True
+        if state[0] >= limit:
+            return False
+        state[0] += 1
+        return True
+
+    def _mesh_submit_refuse(self, call: str) -> None:
+        limit = self.cfg.getint("meshcom", "mail_submit_max", 3)
+        window = self.cfg.getint("meshcom", "mail_submit_window", 900)
+        minutes = max(1, window // 60)
+        self._mesh_reply(call, f"too many mails - max {limit} per {minutes} min, try again later")
+        text = f"MeshCom: mail submission from {call} refused (max {limit} per {minutes} min)"
+        self.log.info("%s", text)
+        self._log_monitor("MESH", None, error=text)
+        self.mail_status(text, "warn")
+
     def _mesh_mail(self, win: Optional[Window], call: str, text: str) -> None:
         """Einzeiligen Mail-Auftrag ``m:call:betreff:text`` aus dem Mesh ablegen.
 
@@ -12715,6 +12764,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self._mesh_reply(call, "msg saved")
             self.mail_status(f"MeshCom: mail order from {call} to {to_call} ({subject}) "
                              f"is already stored as #{dup.id} - copy dropped.", "info")
+            return
+        if not self._mesh_submit_take(call):
+            self._mesh_submit_refuse(call)
+            if win is not None:
+                win.add(f"*** Mail order from {call} rejected: too many mails", "warn")
             return
         # Eigene Station: genau unser Rufzeichen (HF oder Mesh), deren
         # Grundrufzeichen oder das Knotenrufzeichen; andere SSIDs (z. B.
@@ -14003,9 +14057,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
     def _mesh_mail_direct(self) -> bool:
         """Darf diese Station Mails/Abholhinweise selbst an Empfaenger ins MeshCom senden?
 
-        Nur der Mailserver (kein ``mailforwarder`` eingetragen).  Clients liefern ihre Post
-        beim Mailforwarder ab; der Server sendet die Hinweise (kein Hinweis-Flut-Risiko)."""
-        return not self._forwarder()
+        Nur die Mailserver-Zentrale (``[meshcom] hub_mode = yes`` und kein
+        ``mailforwarder``).  Normale Stationen muessen mindestens einen
+        Mailforwarder eintragen; ohne bleibt ihre Post in der Warteschlange,
+        statt still selbst als Mailserver im Mesh aufzutreten."""
+        return not self._forwarder() and self.hub_mode()
 
     def _mesh_deliver_mail(self, target: str) -> bool:
         """Faellige Mails an ``target`` als MeshCom-DM senden.
@@ -15137,6 +15193,16 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self.mail_status(f"MeshCom: invalid header in gm: from {call} dropped.",
                                  "warn")
                 return
+            limit = self._mesh_pickup_limit()
+            if limit and n > limit:
+                self.log.warning("MeshCom: gm transfer %s from %s dropped - %d lines "
+                                 "(max %d)", mid.lower(), call, n, limit)
+                self._log_monitor(
+                    "SYS", None,
+                    error=f"MeshCom: gm transfer {mid.lower()} from {call} dropped "
+                          f"({n} lines, max {limit})")
+                self._fwd_ctrl(call, f"gm-error mail too long (max {limit} lines)")
+                return
             # Abholpartner (fetch): keine Weiterleitung fremder Post.  Nur
             # Mails an eigene Rufzeichen annehmen; der eingetragene
             # Mailforwarder-Knoten bleibt unveraendert.
@@ -15227,6 +15293,17 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                              f"sender does not match station.", "warn")
             return
         if existing is None:
+            if (not local or self.hub_mode()) and not self._mesh_submit_take(call):
+                limit = self.cfg.getint("meshcom", "mail_submit_max", 3)
+                window = self.cfg.getint("meshcom", "mail_submit_window", 900)
+                minutes = max(1, window // 60)
+                self.log.info("MeshCom: gm submission from %s refused - max %d per %d min",
+                              call, limit, minutes)
+                self._log_monitor("SYS", None, error=(
+                    f"MeshCom: gm submission from {call} refused "
+                    f"(max {limit} per {minutes} min)"))
+                self._fwd_ctrl(call, f"gm-error too many mails - max {limit} per {minutes} min")
+                return
             try:
                 if local:
                     # Post fuer diese Station (abgeholt beim Mailserver): BBS.
@@ -15619,9 +15696,16 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if (not fwd or not node or blocklist.is_blocked(self.cfg, msg.from_call)
                 or blocklist.is_blocked(self.cfg, fwd) or blocklist.is_blocked(self.cfg, node)):
             return
-        mid, lines = self._gm_build(msg, tag=f"hf:{fwd.lower()} ", reply_prefix=False)
+        limit = self._mesh_pickup_limit()
+        mid, lines = self._gm_build(msg, tag=f"hf:{fwd.lower()} ", reply_prefix=False,
+                                    max_lines=limit)
         if not lines:
             return
+        if limit and any("[shortened:" in c for c in lines[1:]):
+            _mid, full = self._gm_build(msg, tag=f"hf:{fwd.lower()} ", reply_prefix=False,
+                                        max_lines=0)
+            self.mail_status(f"Mail #{msg.id} to {msg.to_call}: handover via MeshCom to {fwd} "
+                             f"shortened to {limit - 1} of {len(full) - 1} text lines.", "warn")
         timeout = self.cfg.getint("meshcom", "forward_timeout", 900)
         self._fwd_tx = {"mail": msg.id, "id": mid, "node": node, "fwd": fwd,
                         "lines": lines, "pos": 0, "t": time.time()}

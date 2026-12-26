@@ -56,6 +56,12 @@
 >
 > **Fast nichts manuell konfigurieren:** Im Wesentlichen nur das eigene **Rufzeichen** eintragen (Funkgerät/Schnittstelle werden automatisch erkannt bzw. ausgewählt) — **Mailbox, Mail-Abholung, Rundrufe, Medien-Pinnwand und Convers** arbeiten mit **DB0SEP** als eigentlicher Mailbox zusammen.
 
+> ## ⚠️ Wichtig: MeshCom only ist stark eingeschränkt
+>
+> Mit der Betriebsart **MeshCom only** funktioniert gnos-ng **nur sehr eingeschränkt**. Ohne eigene Funk- oder HAMNET-Anbindung stehen im Wesentlichen nur kurze MeshCom-Nachrichten (Chat, Gruppen, Live) zur Verfügung; **Postfach-Mails senden/empfangen, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung funktionieren nicht oder nur eingeschränkt.**
+>
+> **Alle Funktionen von gnos-ng sind erst mit einer UKW- oder HAMNET-Verbindung verfügbar.** Für den vollen Funktionsumfang eine UKW- (Packet Radio/Direwolf) oder HAMNET-Verbindung einrichten.
+
 <table>
   <tr>
     <td width="50%" align="center" valign="top">

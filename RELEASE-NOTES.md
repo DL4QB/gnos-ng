@@ -2,6 +2,17 @@
 
 ## Unveröffentlicht
 
+## 0.47.81 – 26.12.2026
+
+- MeshCom: max. 3 Mail-Einlieferungen je Grundrufzeichen in 15 min (m:, mi:, gm:), danach Hinweis; HAMNET/UKW bleiben unbegrenzt.
+- gm:-Handover und -Empfang auf max. 6 Textzeilen begrenzt; Kuerzungshinweis bei zu langen Mails.
+- READMEs (gnos-ng, gnos-mobile) und Setup-Handbuecher: MeshCom only ist stark eingeschraenkt, alle Funktionen erst mit UKW- oder HAMNET-Verbindung.
+
+## 0.47.80 – 26.12.2026
+
+- Ohne Mailforwarder sendet eine normale Station nicht mehr direkt per MeshCom; die Mail bleibt lokal in der Warteschlange, bis ein Forwarder eingetragen ist.
+- Die Mailserver-Zentrale (hub_mode = yes) bleibt unveraendert; Hinweis beim Schreiben angepasst.
+
 ## 0.47.79 – 26.12.2026
 
 - Sperrliste fuer Rufzeichen (alle SSIDs) auf der Zentrale: keine Mail/Abfragen und kein HAMNET-, Mailbox-/BBS- oder SMTP-Verkehr; Hinweis mit dl4qb@darc.de.

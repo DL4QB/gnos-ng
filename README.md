@@ -56,6 +56,12 @@
 >
 > **Fast nichts manuell konfigurieren:** Im Wesentlichen nur das eigene **Rufzeichen** eintragen (Funkgerät/Schnittstelle werden automatisch erkannt bzw. ausgewählt) — **Mailbox, Mail-Abholung, Rundrufe, Medien-Pinnwand und Convers** arbeiten mit **DB0SEP** als eigentlicher Mailbox zusammen.
 
+> ## ⚠️ Wichtig: MeshCom only ist stark eingeschränkt
+>
+> Mit der Betriebsart **MeshCom only** funktioniert gnos-ng **nur sehr eingeschränkt**. Ohne eigene Funk- oder HAMNET-Anbindung stehen im Wesentlichen nur kurze MeshCom-Nachrichten (Chat, Gruppen, Live) zur Verfügung; **Postfach-Mails senden/empfangen, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung funktionieren nicht oder nur eingeschränkt.**
+>
+> **Alle Funktionen von gnos-ng sind erst mit einer UKW- oder HAMNET-Verbindung verfügbar.** Für den vollen Funktionsumfang eine UKW- (Packet Radio/Direwolf) oder HAMNET-Verbindung einrichten.
+
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
@@ -396,6 +402,12 @@ Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Stati
 > **DB0SEP is the central mailbox and mail server on the network.** GNOS-NG is ready out of the box to work with **DB0SEP**: mail forwarder **`DB0SEP-2`**, MeshCom node **`DB0SEP-12`** and HF route **`DL4QB-2`** (DB0SEP-2 BBS) are already preset.
 >
 > **Almost nothing to configure manually:** In essence, just enter your own **callsign** (radio/interface are detected or selected automatically) — **mailbox, mail retrieval, broadcasts, media board and Convers** work with **DB0SEP** as the actual mailbox.
+
+> ## ⚠️ Important: MeshCom only is very limited
+>
+> With the **MeshCom only** installation mode, gnos-ng works **only in a very limited way**. Without a VHF/UHF radio or HAMNET connection, essentially only short MeshCom messages (chat, groups, live) are available; **sending/receiving mailbox mail, mailbox/BBS, broadcasts, Convers, files/media and full mail delivery do not work or are severely limited.**
+>
+> **All gnos-ng features are available only with a VHF/UHF or HAMNET connection.** For the full feature set, configure a VHF/UHF (packet radio/Direwolf) or HAMNET connection.
 
 <table>
   <tr>

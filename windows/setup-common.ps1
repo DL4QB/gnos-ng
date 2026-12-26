@@ -1927,9 +1927,13 @@ pickup_lines = 2
 ; at most this many lines per mail with m?, then 'mail too long for MeshCom' (0 = all)
 pickup_max_lines = 6
 ; m? requests without mail before the lock hint
-pickup_nomail_max = 2
+pickup_nomail_max = 3
 ; seconds of the no-mail lock per base callsign
 pickup_nomail_lock = 900
+; MeshCom mail submissions (m:, mi:, gm:) per base callsign before refusal
+mail_submit_max = 3
+; seconds of the MeshCom submission window (HAMNET/UKW are not limited)
+mail_submit_window = 900
 ; output in the mesh in blocks (w = more, del = delete)
 page_lines = 3
 forward_timeout = 900
@@ -3065,8 +3069,10 @@ function Add-MissingMeshKeys([string]$Text) {
             "pickup_restart" = "300"
             "pickup_lines" = "2"
             "pickup_max_lines" = "6"
-            "pickup_nomail_max" = "2"
+            "pickup_nomail_max" = "3"
             "pickup_nomail_lock" = "900"
+            "mail_submit_max" = "3"
+            "mail_submit_window" = "900"
             "page_lines" = "3"
             "forward_timeout" = "900"
             "presence" = "yes"
