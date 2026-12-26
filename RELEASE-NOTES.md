@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.67 – 26.12.2026
+
+- HAMNET-Server laesst Digipeat-Rahmen eines angemeldeten Knotens mit fremder Quelle zu, wenn der Knoten mit H-Bit im AX.25-Pfad steht; sonst verworfen.
+
 ## 0.47.66 – 25.12.2026
 
 - MeshCom-DM-Fenster zeigt pro gewaehltem Partner nur dessen Verlauf; Umschalten wechselt den Inhalt, fremde DMs kommen als Hinweis.

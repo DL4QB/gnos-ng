@@ -9,6 +9,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.67 – 26.12.2026
+
+- HAMNET-Server lässt AX.25-Digipeat-Rahmen eines angemeldeten Knotens mit fremder Quelle durch, wenn der Knoten selbst mit H-Bit im Digipeater-Pfad steht (z. B. Rückantwort eines UKW-Clients über einen HAMNET-Knoten); fremde Quelle ohne diesen Pfad bleibt verworfen.
+
 ## 0.47.66 – 25.12.2026
 
 - MeshCom-DM-Fenster zeigt nur noch die Unterhaltung mit dem gewählten Ziel; Umschalten (Schaltflächen, `:dm`, `@call`) stellt den Verlauf auf den Partner um, DMs anderer Absender erscheinen nur als Ereignishinweis.

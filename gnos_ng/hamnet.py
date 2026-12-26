@@ -16,6 +16,10 @@ Broadcasts, Baken, MHeard, Monitor.
 Zugang: alle IP-Adressen, aber nur Rufzeichen aus ``allow`` bzw. ``secrets``
 (Grundrufzeichen, jede SSID).  Das erste gueltige Quellrufzeichen bindet die
 Verbindung; spaetere Rahmen mit anderem Grundrufzeichen werden verworfen.
+Ausnahme Digipeat (Betreiber 26.12.2026): Reicht ein angemeldeter Knoten
+einen AX.25-Rahmen einer fremden Station weiter und steht dabei selbst mit
+H-Bit im Digipeater-Pfad, wird der Rahmen durchgelassen (z.B. Rueckantwort
+eines UKW-Clients ueber einen ueber HAMNET angebundenen Knoten).
 Eine Verbindung bekommt erst Rahmen, wenn sie angemeldet ist.  Keine
 Verschluesselung (Amateurfunk).
 
@@ -286,6 +290,7 @@ class HamnetServer:
         self.tx_frames = 0
         self.rx_frames = 0
         self.dropped = 0
+        self.digipeated = 0
         self.rejected = 0
         self.throttle = LoginThrottle()
 
@@ -538,6 +543,12 @@ class HamnetServer:
         finally:
             self._drop(client, reason)
 
+    @staticmethod
+    def _digipeated_by(frame, base: str) -> bool:
+        """True = der Client (Basisruf) steht mit H-Bit im AX.25-Pfad."""
+        want = (base or "").upper()
+        return any(d.c_bit and d.call.upper() == want for d in frame.digis)
+
     def _handle(self, client: _Client, payload: bytes) -> bool:
         """Einen Rahmen eines Clients pruefen und verteilen; False = trennen."""
         try:
@@ -582,8 +593,13 @@ class HamnetServer:
             return False
         elif base != client.call:
             # Fremdes Rufzeichen auf einer angemeldeten Verbindung: verwerfen.
-            self.dropped += 1
-            return True
+            # Ausnahme Digipeat: Hat der Client den Rahmen als Digipeater
+            # weitergeleitet (eigenes Rufzeichen mit H-Bit im Pfad), darf die
+            # fremde Quelle durch (z.B. Antwort eines UKW-Clients).
+            if not self._digipeated_by(frame, client.call):
+                self.dropped += 1
+                return True
+            self.digipeated += 1
         self.rx_frames += 1
         # Anmelde-Rahmen (UI an ID) nur durchreichen, nicht weiter verteilen
         if not (frame.type == "UI" and frame.dst.call == ID_DEST):
