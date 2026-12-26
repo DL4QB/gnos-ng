@@ -9,6 +9,13 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.75 – 26.12.2026
+
+- Via-Pfad und Digipeat bis 3 Digipeater (`MAX_DIGIS = 3`; Chat-Routing bis 4 Hops, Meldung „At most 3 digipeaters“).
+- Broadcast-Brücke für `[meshcom] hub_mode = yes`-Knoten (zusätzlich `hamnet-server`) über alle AX.25-Ports (UKW und HAMNET-Client/Server, auch Kaskaden): eigenes Rufzeichen mit H-Bit an den Pfad bis 3, kein Weiterreichen bei eigenem Rufzeichen im Pfad oder vollem Pfad, keine Doppelanzeige/-aussendung; Via-Rückweg zu HAMNET-Clients (`_path_out_port` nutzt den HAMNET-Client-Kanal/MHeard).
+- HAMNET-Client-Kanal gilt als bidirektional (auch minimale Handy-Clients ohne HELLO-Items) → 2-Hop-Routen zu ihnen; Schnell-HELLO bei neuen Nachbarn auf allen HELLO-Ports; `mail_search` Standard wieder `known` (`all` bleibt Option, Migration entfernt, Sturmschutz max. 4 parallele Suchen), MeshCom-Suche unverändert.
+- Via-Verbindungen: manuelles Trennen (`hard_disconnect`) sendet den DISC mit Via-Pfad; MHeard-Einträge nur über Digipeater (`via`) gelten nicht als direkt erreichbar (Mail nutzt die Mesh-Route statt Direktanruf).
+
 ## 0.47.69 – 26.12.2026
 
 - Mesh-Routing-Sturmschutz: RERR-Wiederholungen je Kante mit exponentiellem Backoff (10 s bis max. 600 s; Reset bei HELLO/offener Verbindung), globale Limits für eigene (6/min) und weitergeleitete (10/min) RERR; veraltete Nachbarn (über 1 h) werden beim Laden der mesh.db verworfen.

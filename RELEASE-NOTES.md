@@ -2,6 +2,13 @@
 
 ## Unveröffentlicht
 
+## 0.47.75 – 26.12.2026
+
+- Via-Pfad/Digipeat bis 3 Digipeater (MAX_DIGIS 3); Chat-Routing bis 4 Hops.
+- Broadcast-Bruecke fuer hub_mode-Knoten ueber alle AX.25-Ports (UKW/HAMNET, Kaskaden), Pfad mit H-Bit, keine Doppel; Via-Rueckweg zu HAMNET-Clients.
+- HAMNET-Client-Kanal bidirektional (Handy-Clients), Schnell-HELLO alle Ports; mail_search Standard known (all optional, Sturmschutz).
+- Via-DISC beim manuellen Trennen mit Via-Pfad; via-MHeard nicht als direkt erreichbar (Mail nutzt Mesh-Route).
+
 ## 0.47.69 – 26.12.2026
 
 - Mesh-Routing: RERR-Backoff je Kante (10 s bis 600 s), globale RERR-Limits, veraltete Nachbarn (> 1 h) beim Laden verworfen.

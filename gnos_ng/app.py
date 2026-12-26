@@ -12659,6 +12659,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             if getattr(getattr(port, "cfg", None), "modem", "") == "hamnet-server":
                 return None
         entry = entry if entry is not None else self.mheard.get(call)
+        if entry is not None and getattr(entry, "via", ""):
+            # 0.47.75: nur ueber Digipeater gehoert -> keine direkte
+            # Erreichbarkeit.  Den Weg ueber den Digipeater waehlt das
+            # Mesh-Routing (Route via <Digi>), nicht ein Direktanruf.
+            entry = None
         seen = entry.heard_at(port.name) if entry is not None else 0.0
         if seen and (max_age is None or (time.time() - seen) <= max_age):
             return seen

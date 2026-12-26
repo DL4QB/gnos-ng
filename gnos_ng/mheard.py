@@ -151,8 +151,9 @@ class MheardTable:
                 entry.count += 1
                 entry.ssid = addr.ssid
                 entry.last_type = frame_type
-                if via:
-                    entry.via = via
+                # 0.47.75: letzter Empfangsweg - direkter Frame setzt via
+                # zurueck (sonst bliebe ein alter Digipeater-Weg stehen).
+                entry.via = via or ""
                 if port:
                     entry.port = port
                     entry.ports[port] = now

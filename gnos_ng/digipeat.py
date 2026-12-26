@@ -80,17 +80,26 @@ class BroadcastFilter:
         self._lock = threading.Lock()
 
     def is_new(self, info: bytes, way: tuple, now: Optional[float] = None) -> bool:
+        """True = diesen Text anzeigen.
+
+        Gezaehlt wird je Weg (Port, Digipeater).  Angezeigt wird ein Text nur,
+        wenn ein Weg ihn oefter geliefert hat als jeder andere Weg zuvor:
+        Kopien ueber weitere Wege/Medien (Bruecke, Digipeater) erscheinen
+        nicht doppelt; ein absichtlich erneut auf demselben Weg gesendeter
+        gleicher Text dagegen schon (0.47.71)."""
         now = time.time() if now is None else now
         with self._lock:
             for key in [k for k, v in self._seen.items() if now - v[0] > REPEAT_WINDOW]:
                 del self._seen[key]
             entry = self._seen.setdefault(bytes(info), [now, 0, {}])
             entry[0] = now
-            entry[2][way] = entry[2].get(way, 0) + 1
-            if entry[2][way] <= entry[1]:
-                return False
-            entry[1] = entry[2][way]
-            return True
+            counts = entry[2]
+            prev_max = max(counts.values(), default=0)
+            counts[way] = counts.get(way, 0) + 1
+            if counts[way] > prev_max:
+                entry[1] += 1
+                return True
+            return False
 
 
 class DigipeatMixin:
@@ -115,30 +124,40 @@ class DigipeatMixin:
     def _bridge_targets(self, port, foreign: bool = False) -> list:
         """Ports, auf die ein Broadcast von ``port`` weitergereicht wird.
 
+        Seit 0.47.71 bruecken alle Stationen mit ``[meshcom] hub_mode = yes``
+        (nicht nur der HAMNET-Server): zwischen allen AX.25-Ports, also UKW
+        und HAMNET (Client- und Server-Kanal, auch als Kaskade).
         ``foreign``: gehoerter Rundruf einer anderen Station; nur der geht
         auch auf Kurzwelle (eigene und Zeitansagen nicht)."""
         ports = [p for p in getattr(self, "ports", {}).values()
                  if getattr(p, "running", False)]
-        if not any(p.cfg.modem == "hamnet-server" for p in ports):
-            return []           # nur die zentrale Station bruecken
-        radio = [p for p in ports if p is not port and not self._is_hamnet(p)
-                 and getattr(p, "link_mode", "") == "ax25"
-                 and not self._has_cap("vara", p)]
-        server = [p for p in ports if p.cfg.modem == "hamnet-server"]
+        if not (self.hub_mode()
+                or any(getattr(getattr(p, "cfg", None), "modem", "") == "hamnet-server"
+                       for p in ports)):
+            return []           # nur Zentrale (HAMNET-Server) oder hub_mode-Knoten bruecken
+        ax = [p for p in ports if p is not port
+              and getattr(p, "link_mode", "") == "ax25"
+              and not self._has_cap("vara", p)]
         hf = [p for p in ports if p is not port and self._is_hf(p)] if foreign else []
-        if self._is_hamnet(port):
-            return radio + hf
         if self._is_hf(port):
-            return radio + server if foreign else []
-        if getattr(port, "link_mode", "") != "ax25" or self._has_cap("vara", port):
-            return []
-        return server + hf
+            return ax if foreign else []
+        return ax + hf
 
     def _bridge_broadcast(self, frame, port, foreign: bool = False) -> None:
-        """Broadcast einmal zwischen HAMNET, UKW und Kurzwelle weiterreichen."""
-        if (frame.digis or not _is_broadcast_like(frame.info)
+        """Broadcast einmal zwischen den AX.25-Ports (UKW/HAMNET) weiterreichen.
+
+        Eigenes Rufzeichen mit H-Bit an den vorhandenen Pfad anhaengen (bis
+        MAX_DIGIS); ein bereits von uns gebrueckter oder voller Pfad wird
+        nicht weitergegeben (Schleifenschutz)."""
+        if (not _is_broadcast_like(frame.info)
                 or len(frame.info) > MAX_INFO or port is None):
             return
+        from .link import MAX_DIGIS
+        me = ax25.parse_call(self.cfg.local_call)
+        if any(d.call == me.call and d.ssid == me.ssid for d in frame.digis):
+            return                      # schon durch uns gelaufen
+        if len(frame.digis) >= MAX_DIGIS:
+            return                      # Pfad voll
         targets = self._bridge_targets(port, foreign)
         if not targets:
             return
@@ -201,8 +220,10 @@ class DigipeatMixin:
                 return
         me = ax25.parse_call(self.cfg.local_call)
         me.c_bit = True
+        digis = [ax25.Address(d.call, d.ssid, c_bit=d.c_bit) for d in frame.digis]
+        digis.append(me)
         out = ax25.Frame(dst=frame.dst, src=frame.src, control=frame.control,
-                         pid=frame.pid, info=frame.info, digis=[me])
+                         pid=frame.pid, info=frame.info, digis=digis)
         hf = self._is_hf(target)
         if hf and self._link_connected(target):
             self.log.info("bridge: broadcast of %s to %s dropped, connection active",
@@ -336,6 +357,32 @@ class DigipeatMixin:
                          name="digi-path", daemon=True).start()
         return True
 
+    def _hamnet_channel_has(self, port, base: str) -> bool:
+        """Ist ``base`` im HAMNET-Client-Kanal bekannt (Nachbar oder MHeard)?"""
+        want = (base or "").upper().split("-")[0]
+        if not want:
+            return False
+        core = getattr(self, "_rmesh_core", None)
+        if core is not None:
+            try:
+                for nb in core.neighbors.neighbors():
+                    if (getattr(nb, "medium", "") == "HAMNET"
+                            and nb.call.upper().split("-")[0] == want):
+                        return True
+            except Exception:
+                pass
+        name = getattr(port, "name", "").lower()
+        try:
+            get_exact = getattr(self.mheard, "get_exact", None)
+            entry = get_exact(want) if callable(get_exact) else None
+        except Exception:
+            entry = None
+        return bool(entry and (getattr(entry, "port", "") or "").lower() == name)
+
+    def _is_hamnet_server_port(self, port) -> bool:
+        return (self._is_hamnet(port)
+                and getattr(getattr(port, "cfg", None), "modem", "") == "hamnet-server")
+
     def _path_out_port(self, nxt, port):
         """Port fuer den naechsten Abschnitt; None = nicht weiterreichen."""
         ports = [p for p in getattr(self, "ports", {}).values()
@@ -365,11 +412,22 @@ class DigipeatMixin:
                 target = candidate
                 break
         if target is None:
+            # 0.47.71: Der HAMNET-Client-Kanal ist ein gemeinsamer Kanal wie
+            # Funk.  Ein dort bekannter Nachbar (auch ohne bidir, z. B. Handy-
+            # App) ist ueber den HAMNET-Client-Port erreichbar (Rueckweg-UA
+            # an einen HAMNET-Client).  Der Server-Port verteilt selbst.
+            for p in ports:
+                if (self._is_hamnet(p)
+                        and getattr(getattr(p, "cfg", None), "modem", "") == "hamnet"
+                        and self._hamnet_channel_has(p, base)):
+                    target = p
+                    break
+        if target is None:
             get_exact = getattr(self.mheard, "get_exact", None)
             entry = get_exact(str(nxt)) if callable(get_exact) else self.mheard.get(str(nxt))
             name = (getattr(entry, "port", "") or "").lower() if entry else ""
             target = next((p for p in ports if p.name.lower() == name
-                           and not self._is_hamnet(p)), None)
+                           and not self._is_hamnet_server_port(p)), None)
         if target is None:
             target = port if port in ports else None
         if target is None or (target is port and self._is_hamnet(port)):

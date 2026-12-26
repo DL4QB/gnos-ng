@@ -23,8 +23,8 @@ from . import ax25
 from .ax25 import Address, Frame
 
 
-# AX.25 2.2: hoechstens zwei Digipeater im Adressfeld
-MAX_DIGIS = 2
+# AX.25 2.2: hoechstens acht Digipeater im Adressfeld; GNOS erlaubt bis 3
+MAX_DIGIS = 3
 FX25_FRAME = 263        # Byte in der Luft: FX.25-Block (255) plus Kennung (8)
 SYNC_LINK_RETRY = 15   # AX.25-Wiederholungsgrenze fuer laufende Abgleiche
 
@@ -156,7 +156,7 @@ class Ax25Link:
 
         self.state = LinkState.DISCONNECTED
         self.peer: Optional[Address] = None
-        # Digipeater-Pfad zur Gegenstelle (AX.25 2.2: hoechstens 2), ohne H-Bit.
+        # Digipeater-Pfad zur Gegenstelle (hoechstens MAX_DIGIS = 3), ohne H-Bit.
         # Ausgehend aus ``connect(via=...)``, eingehend der umgekehrte Pfad
         # des SABM.  Jeder Rahmen an die Gegenstelle traegt ihn.
         self.path: list[Address] = []
@@ -352,6 +352,12 @@ class Ax25Link:
             # an eine Station auf die Luft, die nie verbunden war (Review).
             if self.peer is not None and self.state != LinkState.CONNECTING:
                 frame = ax25.disc(self.local, self.peer, poll=True)
+                if self.path:
+                    # 0.47.74: Via-Pfad auch beim harten Trennen in den DISC
+                    # uebernehmen - _send_frame haengt ihn nur an, solange
+                    # self.peer gesetzt ist (wird hier gleich genullt; sonst
+                    # ging der DISC ohne Digipeater hinaus).
+                    frame.digis = [Address(d.call, d.ssid) for d in self.path]
                 # Lokal sofort getrennt, das DISC aber wiederholen, bis die
                 # Gegenstelle UA/DM sendet (live 27.11.: ging das eine DISC
                 # verloren, sendete sie noch lange weiter).

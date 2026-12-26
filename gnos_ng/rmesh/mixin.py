@@ -24,6 +24,7 @@ from .. import ax25
 from ..ports import _link_active as _port_link_active
 
 SECTION = "mesh_route"
+MAIL_SEARCH_ACTIVE_MAX = 4      # gleichzeitig laufende Mail-Suchen (Sturmschutz)
 SAVE_INTERVAL = 60.0
 FIRST_HELLO_MIN = 5.0
 FIRST_HELLO_SPREAD = 25.0
@@ -99,10 +100,22 @@ class RMeshMixin:
             direct = not frame.digis
             if frame.type == "UI" and mf.is_mesh_text(frame.text(300)):
                 assume_bidir = False
-                if kind == "HAMNET" and getattr(getattr(port, "cfg", None), "modem", "") == "hamnet-server":
+                modem = getattr(getattr(port, "cfg", None), "modem", "")
+                if kind == "HAMNET" and modem == "hamnet-server":
                     try:
                         from ..hamnet import reachable_bases
                         assume_bidir = src.split("-")[0] in reachable_bases(port)
+                    except Exception:
+                        assume_bidir = False
+                elif kind == "HAMNET" and modem == "hamnet":
+                    # 0.47.72: Gemeinsamer HAMNET-Client-Kanal.  Der Server
+                    # verteilt eigene Frames an alle angemeldeten Clients;
+                    # Sender im Kanal sind daher bidirektional erreichbar,
+                    # auch minimale Handy-Clients ohne eigene HELLO-Items
+                    # (the_hear_me fehlt sonst -> keine 2-Hop-Route zu ihnen).
+                    try:
+                        tr = getattr(port, "transport", None)
+                        assume_bidir = bool(tr is not None and tr.is_connected())
                     except Exception:
                         assume_bidir = False
                 return self._rmesh_core.on_text(frame.text(300), src, name, kind,
@@ -142,11 +155,19 @@ class RMeshMixin:
         core = self._rmesh_core
         mono = time.monotonic()
         media = self._rmesh_media()
-        for pname in core.pop_hello_requests():
-            due = self._rmesh_next.get(pname)
-            fast_due = mono + random.uniform(5.0, 30.0)
-            if due is None or fast_due < due:
-                self._rmesh_next[pname] = fast_due
+        for _pname in core.pop_hello_requests():
+            # 0.47.72: Schnell-HELLO auf allen HELLO-Ports (auch anderen
+            # Medien), damit entfernte Stationen neue 2-Hop-Routen sofort
+            # lernen (z. B. UKW-Clients einen neuen HAMNET-Nachbarn).
+            for other, port in list(getattr(self, "ports", {}).items()):
+                if (not getattr(port, "running", False)
+                        or self._rmesh_kind(port) not in media
+                        or "ui" not in getattr(port, "caps", ())):
+                    continue
+                due = self._rmesh_next.get(other)
+                fast_due = mono + random.uniform(5.0, 30.0)
+                if due is None or fast_due < due:
+                    self._rmesh_next[other] = fast_due
         for pname, port in list(getattr(self, "ports", {}).items()):
             if not getattr(port, "running", False):
                 continue
@@ -585,6 +606,17 @@ class RMeshMixin:
             if not self._rmesh_core.is_known(to):
                 self._rmesh_core._count("search_skipped")
                 return
+        # Sturmschutz (0.47.70): hoechstens MAIL_SEARCH_ACTIVE_MAX gleichzeitig
+        # laufende Mail-Suchen; die RREQ-Rate begrenzt zusaetzlich search_rate
+        # in der DSR-Engine, je Ziel greift der Such-Backoff.
+        try:
+            active = sum(1 for s in self._rmesh_core.dsr.searches()
+                         if s.get("reason") == "mail" and s.get("state") == "searching")
+        except Exception:
+            active = 0
+        if active >= MAIL_SEARCH_ACTIVE_MAX:
+            self._rmesh_core._count("search_skipped")
+            return
         try:
             self._rmesh_core.find(to.split("-")[0], reason="mail")   # SSID egal
         except Exception:
