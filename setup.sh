@@ -3241,7 +3241,7 @@ stream_file =
 mail_any_ssid = yes
 mail_pickup = yes
 pickup_notice_interval = 43200
-pickup_hold = 72
+pickup_hold = 168
 ; retries per pickup notice without acknowledgement
 pickup_notice_retries = 1
 ; seconds before repeating an unacknowledged pickup notice

@@ -2,6 +2,13 @@
 
 ## Unveröffentlicht
 
+## 0.47.83 – 26.12.2026
+
+- MeshCom-Abholhinweis-Mails: Frist pickup_hold Standard 7 Tage (168 h).
+- Nach 7 Tagen ohne Abholung oder bei nicht erreichbarem Ziel wird die Mail ohne Rueckmeldung an den Absender verworfen.
+- Gilt auch fuer nie angekuendigte Mails an MeshCom-Ziele; Weiterleitungsfrist greift fuer sie nicht.
+- Migration setzt alte Werte 72/720 h auf 168 h; Setup und Beispiele angepasst.
+
 ## 0.47.82 – 26.12.2026
 
 - MeshCom-Serverlisten kommen aus nodes.json (Epoch-Zeiten, Status); aeltere Server nutzen weiter nodes.html als Rueckfall.

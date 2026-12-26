@@ -402,10 +402,11 @@ DEFAULTS: dict[str, dict[str, str]] = {
         # Nach einem vom Knoten quittierten Hinweis bekommt dieselbe Station
         # fruehestens nach pickup_notice_interval s wieder einen Hinweis
         # (Standard 12 h).  Eine neue Mail loest sofort einen Hinweis aus;
-        # nach pickup_hold h ohne Abholung: verwerfen, Absender informieren.
+        # nach pickup_hold h ohne Abholung oder wenn das Ziel nicht erreichbar
+        # war: verwerfen, ohne Rueckmeldung an den Absender (7 Tage).
         "mail_pickup": "yes",
         "pickup_notice_interval": "43200",
-        "pickup_hold": "72",
+        "pickup_hold": "168",
         # Abholhinweis zaehlt erst, wenn der Knoten des Empfaengers ihn
         # quittiert; ohne Quittung neuer Hinweis nach [smtp] retry_interval
         # (hoechstens pickup_notice_retries mal je Hinweis).

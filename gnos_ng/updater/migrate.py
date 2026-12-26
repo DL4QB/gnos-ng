@@ -491,6 +491,41 @@ def _step_clear_technik_default(ctx):
     return "old default rubric Technik removed"
 
 
+def _step_pickup_hold_168(ctx):
+    """[meshcom] pickup_hold: alte Werte 72 (3 Tage, Standard) und 720
+    (30 Tage, Zentrale) auf 168 (7 Tage) setzen (Betreiberentscheidung
+    26.12.2026: MeshCom-Abholhinweis-Mails nach 7 Tagen ohne Zustellung
+    verwerfen, ohne Rueckmeldung an den Absender).  Eigene Werte bleiben."""
+    path = Path(ctx["config"])
+    if not path.is_file():
+        return "no config"
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    sec = _sections(lines).get("meshcom")
+    if not sec:
+        return "nothing to do"
+    changes = []
+    for i in range(sec[0], sec[1]):
+        for old in ("72", "720"):
+            swapped = _swap_value(lines[i], "pickup_hold", old, "168")
+            if swapped is not None:
+                lines[i] = swapped
+                changes.append(f"pickup_hold {old}->168")
+                break
+    if not changes:
+        return "nothing to do"
+    tmp = path.with_name(path.name + ".gnos-update")
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(nl.join(lines) + nl)
+    try:
+        os.chmod(tmp, path.stat().st_mode & 0o777)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return ", ".join(changes)
+
+
 STEPS = [
     ("0.42.0", "self-update support", _step_noop),
     ("0.42.6", "AX.25 air defaults", _step_ax25_air),
@@ -507,6 +542,7 @@ STEPS = [
     ("0.47.42", "Clear old default Technik BBS subscription", _step_clear_technik_default),
     ("0.47.78", "1:1 chat relay on by default", _step_chat_relay_on),
     ("0.47.82", "MeshCom presence nodes.json", _step_presence_json),
+    ("0.47.83", "MeshCom pickup hold 7 days", _step_pickup_hold_168),
 ]
 
 

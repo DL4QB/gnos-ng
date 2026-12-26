@@ -1901,11 +1901,11 @@ stream_file =
 ; mail via mesh: the addressed SSID first, otherwise any SSID of the call
 mail_any_ssid = yes
 ; mail to mesh users: pickup notice first, mail after "m?" (at most every 12 h
-; after an acknowledged notice; discarded after 72 h without pickup, sender is
-; notified)
+; after an acknowledged notice; discarded after 7 days without pickup or if the
+; target stays unreachable, without notifying the sender)
 mail_pickup = yes
 pickup_notice_interval = 43200
-pickup_hold = 72
+pickup_hold = 168
 ; retries per pickup notice without acknowledgement
 pickup_notice_retries = 1
 ; seconds before repeating an unacknowledged pickup notice
@@ -3059,7 +3059,7 @@ function Add-MissingMeshKeys([string]$Text) {
             "mail_any_ssid" = "yes"
             "mail_pickup" = "yes"
             "pickup_notice_interval" = "43200"
-            "pickup_hold" = "72"
+            "pickup_hold" = "168"
             "pickup_notice_retries" = "1"
             "pickup_notice_retry_delay" = "1800"
             "mail_dup_window" = "7200"

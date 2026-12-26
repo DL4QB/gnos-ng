@@ -13143,6 +13143,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         own = self._own_bases()
         for target in self.store.pending_targets(now=time.time() + 10 ** 9):
             for msg in self.store.pending_for(target, now=time.time() + 10 ** 9):
+                # MeshCom-Abholung hat eine eigene Frist (pickup_hold) und
+                # verwirft ohne Rueckmeldung an den Absender.
+                if msg.mesh_first or self._mesh_pickup_mail(msg):
+                    continue
                 # Rueckmeldungen ("Undeliverable:") an fremde Stationen haben
                 # keinen Pfad und warteten sonst fuer immer.
                 bounce = (msg.subject.startswith(self._BOUNCE_PREFIXES)
@@ -13161,26 +13165,43 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                                     f"{msg.to_call} after {hours} h given up.", "warn")
                         self._bounce(msg, f"{msg.to_call} was not reachable for {hours} h.")
 
+    def _mesh_pickup_mail(self, msg: Message) -> bool:
+        """Wartende Mail, die auf der Zentrale per MeshCom-Abholhinweis
+        zugestellt wird (nicht lokal, kein Postfach/Forwarder, kein BBS-Pfad)."""
+        from .mailbox_box.fbbfwd import parse_bbs_address
+        if not self._mesh_mail_direct():
+            return False
+        to = (msg.to_call or "").strip().upper()
+        if not to or self._is_local_mail_target(to):
+            return False
+        if parse_bbs_address(to) is not None:
+            return False
+        if self._is_forwarder_mail(msg) or self._forced_relay(msg):
+            return False
+        return True
+
     def _expire_mesh_pickup(self) -> None:
-        """Per MeshCom angekuendigte Mail, die ``pickup_hold`` Stunden nach dem
-        ersten Abholhinweis nicht abgeholt wurde: verwerfen, Absender
-        benachrichtigen."""
-        hours = self.cfg.getint("meshcom", "pickup_hold", 72)
+        """Per MeshCom angekuendigte oder nicht erreichbare MeshCom-Mail, die
+        ``pickup_hold`` Stunden nicht abgeholt bzw. nicht zugestellt wurde:
+        verwerfen, ohne Rueckmeldung an den Absender."""
+        hours = self.cfg.getint("meshcom", "pickup_hold", 168)
         if hours <= 0:
             return
         limit = time.time() - hours * 3600
         for target in self.store.pending_targets(now=time.time() + 10 ** 9):
             for msg in self.store.pending_for(target, now=time.time() + 10 ** 9):
-                if msg.mesh_first and msg.mesh_first < limit:
-                    if not self.store.mark_undeliverable(
-                            msg.id, f"not picked up in the mesh after {hours} h"):
-                        continue
-                    self.mail_status(f"Mail #{msg.id} to {msg.to_call} not picked up after "
-                                f"{hours} h ({msg.mesh_notices} notice(s)) - discarded.",
-                                "warn")
-                    self._bounce(msg, f"{msg.to_call} did not pick up the mail within "
-                                      f"{hours} h ({msg.mesh_notices} notice(s) in the "
-                                      f"MeshCom network).")
+                announced = bool(msg.mesh_first) and msg.mesh_first < limit
+                unreached = (not msg.mesh_first and msg.created < limit
+                             and self._mesh_pickup_mail(msg))
+                if not (announced or unreached):
+                    continue
+                reason = (f"not picked up in the mesh after {hours} h" if announced
+                          else f"mesh target not reachable for {hours} h")
+                if not self.store.mark_undeliverable(msg.id, reason):
+                    continue
+                self.mail_status(f"Mail #{msg.id} to {msg.to_call} not delivered in the "
+                            f"mesh after {hours} h ({msg.mesh_notices} notice(s)) - "
+                            f"discarded.", "warn")
 
     # Rueckmeldung zu einer verworfenen Mail (englisch seit 0.21.0); der
     # deutsche Betreff aelterer Versionen zaehlt beim Schleifenschutz mit.
