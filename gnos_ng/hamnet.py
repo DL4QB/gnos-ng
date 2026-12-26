@@ -268,7 +268,8 @@ class HamnetServer:
                  secrets=None, login_timeout: float = LOGIN_TIMEOUT,
                  filter_ui=None,
                  client_queue_size: int = CLIENT_SENDQ_MAX,
-                 require_key: bool = False) -> None:
+                 require_key: bool = False,
+                 blocked=None) -> None:
         self.host = host or "0.0.0.0"
         self.port = int(port or DEFAULT_PORT)
         self.local_call = local_call
@@ -282,6 +283,9 @@ class HamnetServer:
         self.on_packet = on_packet
         self.on_status = on_status or (lambda state, detail: None)
         self.filter_ui = filter_ui
+        # Sperrliste (nur Zentrale): Callable -> Liste gesperrter
+        # Grundrufzeichen oder fertige Menge; wird bei jeder Anmeldung gelesen.
+        self.blocked = blocked
         self.log = logger
         self.max_clients = max(1, int(max_clients))
         self.version = version
@@ -331,6 +335,29 @@ class HamnetServer:
         """Angemeldete und wartende Verbindungen (fuer Status/Web)."""
         with self._lock:
             return [{"call": c.call, "addr": c.addr} for c in self._clients]
+
+    def _blocked_calls(self) -> set:
+        raw = self.blocked
+        if raw is None:
+            return set()
+        try:
+            values = raw() if callable(raw) else raw
+        except Exception:
+            return set()
+        out = set()
+        for value in values or ():
+            base = str(value or "").strip().upper().split("-", 1)[0]
+            if base:
+                out.add(base)
+        return out
+
+    def _is_blocked(self, call) -> bool:
+        base = str(call or "").strip().upper().split("-", 1)[0]
+        return bool(base) and base in self._blocked_calls()
+
+    def set_blocked(self, blocked) -> None:
+        """Sperrliste im Betrieb ersetzen (Callable oder Menge)."""
+        self.blocked = blocked
 
     def set_access(self, allow, secrets, require_key=None) -> None:
         """Zugangsliste, Schluessel und Schluesselpflicht im Betrieb ersetzen.
@@ -571,6 +598,11 @@ class HamnetServer:
             return True
         base = frame.src.base.upper()
         if not client.call:
+            if self._is_blocked(base):
+                from . import blocklist
+                self._reject(client, blocklist.BLOCK_NOTICE,
+                             f"{frame.src} is blocked")
+                return False
             with self._lock:
                 allowed, keys, require_key = self.allow, self.keys, self.require_key
             is_id = frame.type == "UI" and frame.dst.call == ID_DEST

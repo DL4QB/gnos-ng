@@ -2,6 +2,13 @@
 
 ## Unveröffentlicht
 
+## 0.47.79 – 26.12.2026
+
+- Sperrliste fuer Rufzeichen (alle SSIDs) auf der Zentrale: keine Mail/Abfragen und kein HAMNET-, Mailbox-/BBS- oder SMTP-Verkehr; Hinweis mit dl4qb@darc.de.
+- Verwaltung nur im Admin-Web unter Funk-Ports & Modem: Liste sichtbar, Sperren und Freigeben (API /api/blocklist).
+- MeshCom: m? und m?g gemeinsam max. 3 Abfragen je Grundrufzeichen, dann 15 min Sperre mit Kontakt-Hinweis.
+- Handbuecher aktualisiert: HAMNET-Schluessel optional (Setup Linux/Windows, Web, Funktionen, Mailwege, Netzszenarien DE/EN), neue Hinweise und Bilder.
+
 ## 0.47.78 – 26.12.2026
 
 - 1:1-Chat-Relay (FlexNet-nahe Knotenkette) standardmaessig aktiv; alte Stationen/Fehler -> Via-Fallback.

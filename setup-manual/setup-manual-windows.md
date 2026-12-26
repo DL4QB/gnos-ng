@@ -1,4 +1,4 @@
-<!-- setup-stand: 0.47.22 39a85f1d11 -->
+<!-- setup-stand: 0.47.79 f7dce93b6c -->
 # gnos-ng Handbuch: Setup für Windows
 
 **Setup Windows** · gnos-ng Version __VERSION__ · für Einsteiger
@@ -48,9 +48,11 @@ sind.
 - **HAMNET-Zugang (optional):** Das **HAMNET** ist ein schnelles
     Datennetz im Amateurfunk auf Basis von TCP/IP. Wenn du über ein
     HAMNET-VPN oder direkt im Heimnetz Zugang zur zentralen Station hast,
-    kannst du gnos-ng auch darüber verbinden. Den persönlichen
-    **HAMNET-Schlüssel** erhältst du vom Sysop (Betreiber) der zentralen
-    Station; du kannst ihn aber auch später noch nachtragen.
+    kannst du gnos-ng auch darüber verbinden. Ein **HAMNET-Schlüssel ist
+    derzeit nicht nötig**: Die zentrale Station nimmt dein Rufzeichen ohne
+    Schlüssel an. Nur falls der Betreiber eines Servers die Schlüsselpflicht
+    eingeschaltet hat (`require_key = yes`), brauchst du einen persönlichen
+    Schlüssel vom Sysop; du kannst ihn auch später noch nachtragen.
 
 ### 1.2 Was ist ohne Funkgerät möglich?
 
@@ -370,20 +372,22 @@ Felder grau und deaktiviert, weil kein Funkgerät verwendet wird.)*
     - **Was tun?** TCP-Port der zentralen Station. Der Standardwert **`8093`**
         ist vorbelegt und kann übernommen werden.
 - **Key:**
-    - **Was tun?** Gib hier deinen persönlichen HAMNET-Schlüssel ein (die
-        Eingabe wird aus Sicherheitsgründen verdeckt mit Punkten angezeigt).
-    - **Woher bekommt man die Info?** Direkt vom **Sysop** der zentralen
-        Station.
-    - **Pflicht oder optional?** **Optional.** Wenn du noch keinen Schlüssel
-        hast, lass das Feld leer – du kannst ihn später jederzeit in der
-        Weboberfläche unter „Funk-Ports & Modem“ nachtragen.
+    - **Was tun?** Normalerweise **leer lassen** – die zentrale Station ist
+        offen und braucht keinen Schlüssel. Nur falls der Betreiber des Servers
+        die Schlüsselpflicht eingeschaltet hat, gib hier deinen persönlichen
+        HAMNET-Schlüssel ein (die Eingabe wird verdeckt mit Punkten angezeigt).
+    - **Woher bekommt man die Info?** Nur bei eingeschalteter Schlüsselpflicht:
+        direkt vom **Sysop** der zentralen Station.
+    - **Pflicht oder optional?** **Optional.** Du kannst einen Schlüssel
+        später jederzeit in der Weboberfläche unter „Funk-Ports & Modem“
+        nachtragen.
 - **Test:**
-    - **Was tun?** Sobald ein Schlüssel im Feld **Key** steht, wird der
-        Knopf **Test** aktiv. Klicke darauf, um zu prüfen, ob die zentrale
-        Station über HAMNET oder LAN antwortet und deinen Schlüssel akzeptiert.
+    - **Was tun?** Klicke auf **Test**, um zu prüfen, ob die zentrale Station
+        über HAMNET oder LAN antwortet und die Anmeldung annimmt – auch ohne
+        Schlüssel.
     - **Typische Fehler und Lösung:** Antwortet die Station nicht, prüfe, ob
-        dein HAMNET-VPN aktiv ist, ob der Sysop dein Rufzeichen bereits
-        freigeschaltet hat und ob der Schlüssel exakt eingegeben wurde.
+        dein HAMNET-VPN aktiv ist, Rufzeichen und Adresse stimmen und – nur bei
+        eingeschalteter Schlüsselpflicht – der Schlüssel exakt eingegeben wurde.
 
 Klicke auf **Next >**. *(Bei **MeshCom only** und **Hamnet only** wird
 Seite 3 übersprungen und der Assistent geht direkt zu Seite 4 **Finish**.)*

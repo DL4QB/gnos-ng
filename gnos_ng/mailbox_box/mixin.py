@@ -20,7 +20,8 @@ from typing import Optional
 from .. import ax25
 from ..files import safe_filename
 from ..mailgw.address import gateway_sender_ok, gateway_subject
-from .conn import BoxConnection, BusyConnection, HELLO_WAIT, HELLO_WAIT_HF, InternetIO
+from .conn import (BlockedConnection, BoxConnection, BusyConnection,
+                   HELLO_WAIT, HELLO_WAIT_HF, InternetIO)
 from .session import BoxLimits, BoxSession, PRIVATE_LINES
 from .store import BoxStore, base_call
 from .sync import (
@@ -381,6 +382,15 @@ class MailboxMixin:
         hf = self._has_cap("vara", port)
         band = "hf" if hf else "vhf"
         self.link_purpose = "box"
+        from .. import blocklist
+        if blocklist.is_blocked(self.cfg, peer):
+            self.log.info("mailbox: connect from %s rejected - blocked [%s]",
+                          peer, port.name)
+            self._log_monitor("SYS", None,
+                              error=f"Mailbox: {peer} blocked")
+            self.mail_status(f"Mailbox: {peer} rejected (blocked).", "warn")
+            self.box = BlockedConnection(io)
+            return
         used = sum(1 for _p, _s, b in self._box_slots() if isinstance(b, BoxConnection))
         limit = max(1, self.cfg.getint("bbs", "max_sessions", 5))
         if used >= limit:
@@ -884,6 +894,12 @@ class MailboxMixin:
         ok = False
         detail = "failed"
         try:
+            from .. import blocklist
+            if target and blocklist.is_blocked(self.cfg, target):
+                self.log.info("bbsync: %s blocked - skipped", target)
+                sched.mark_failed("blocked", self._bbs_sync_time())
+                self.refresh_mailbox_status()
+                return
             rubrics = self.bbs_sync_rubrics()
             if not rubrics and not manual and self.bbs_server_rubrics_path().is_file():
                 sched.mark_success("no rubrics", self._bbs_sync_time())

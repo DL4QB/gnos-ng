@@ -1440,5 +1440,16 @@
   "audio.txtest.error.blocked": "Es läuft gerade eine Aussendung/Verbindung – bitte später erneut versuchen.",
   "audio.txtest.error.busy": "Es läuft bereits ein Sendepegel-Test.",
   "audio.txtest.error.start": "Sendepegel-Test konnte nicht gestartet werden.",
-  "audio.txtest.error.stop": "Sendepegel-Test konnte nicht gestoppt werden."
+  "audio.txtest.error.stop": "Sendepegel-Test konnte nicht gestoppt werden.",
+  "blk.title": "Gesperrte Rufzeichen",
+  "blk.hint": "Gesperrte Rufzeichen (alle SSIDs) können keine Mails mehr einliefern oder abfragen. Die Absenderstation erhält einen Hinweis mit Kontaktadresse (dl4qb@darc.de).",
+  "blk.call": "Rufzeichen",
+  "blk.actions": "Aktion",
+  "blk.block": "Sperren",
+  "blk.unblock": "Freigeben",
+  "blk.none": "Keine Rufzeichen gesperrt.",
+  "blk.blocked": "{call} gesperrt.",
+  "blk.unblocked": "{call} freigegeben.",
+  "blk.block.q": "Rufzeichen {call} sperren? Alle SSIDs werden gesperrt.",
+  "blk.unblock.q": "Rufzeichen {call} wieder freigeben?"
 }

@@ -15,9 +15,10 @@
 - **Hamlib:** Bibliothek, die viele Funkgeräte einheitlich steuert. Jedes
   Gerät hat eine Modellnummer (zeigt `rigctl -l`).
 - **HAMNET:** Schnelles Datennetz im Amateurfunk auf Basis von TCP/IP.
-- **HAMNET-Schlüssel:** Persönliches Kennwort, mit dem sich deine Station
-  bei der zentralen Station anmeldet. Du bekommst ihn vom Sysop der
-  zentralen Station.
+- **HAMNET-Schlüssel:** Optionales Kennwort für die Anmeldung an einem
+  HAMNET-Server. Normalerweise nicht nötig (die zentrale Station ist offen);
+  nur wenn der Server eine Schlüsselpflicht hat (`require_key = yes`), bekommst
+  du ihn vom Sysop der Station.
 - **Mailbox (BBS):** Packet-Mailbox mit öffentlichen Rubriken und
   Nachrichten.
 - **MeshCom:** LoRa-Funknetz für Textnachrichten, angebunden über einen

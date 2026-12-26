@@ -437,11 +437,11 @@ DEFAULTS: dict[str, dict[str, str]] = {
         # Hoechstens pickup_max_lines Zeilen je Mail bei m?, danach "mail too
         # long for MeshCom"; die Mail gilt dann als zugestellt.  0 = alle Zeilen.
         "pickup_max_lines": "6",
-        # m? ohne Post: erste Antwort "no mail"; ab der pickup_nomail_max-ten
-        # Anfrage (Standard 2) Sperrhinweis und pickup_nomail_lock s Sperre je
+        # m? und m?g ohne Post: ab der pickup_nomail_max-ten
+        # Anfrage (Standard 3) Sperrhinweis und pickup_nomail_lock s Sperre je
         # Grundrufzeichen (SSID egal).  Waehrend der Sperre keine Antwort.
         # pickup_nomail_max = 0 oder pickup_nomail_lock = 0 = Begrenzung aus.
-        "pickup_nomail_max": "2",
+        "pickup_nomail_max": "3",
         "pickup_nomail_lock": "900",
         # Uebertragung gm: zwischen gnos-Stationen (m?g, Einlieferung an den
         # Mailforwarder): page_lines Zeilen je Block, dann "w"; beide Seiten

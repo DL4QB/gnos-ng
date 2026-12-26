@@ -9,9 +9,9 @@ Erklärung, **warum** eine Einstellung nötig ist.
 
 | Szenario | Wer bist du? | Was musst du tun? | Kapitel |
 |---|---|---|---|
-| **1 Standard-Netz** | Du nutzt das bestehende Netz um die Zentrale **DL4QB / DB0SEP**. | Nichts in der `gnos.ini` ändern. Bei HAMNET: Schlüssel eintragen. | 2 |
+| **1 Standard-Netz** | Du nutzt das bestehende Netz um die Zentrale **DL4QB / DB0SEP**. | Nichts in der `gnos.ini` ändern. Bei HAMNET: normalerweise kein Schlüssel nötig. | 2 |
 | **2 Zweiter Master** | Du betreibst einen eigenen Master, der sich per HAMNET von DL4QB / DB0SEP abgleicht, und hast eigene Clients. | Master: Mailbox einschalten. Clients: vier Werte ändern. | 3 |
-| **3 Eigenes Netz** | Du betreibst ein unabhängiges Netz ohne Verbindung zu DL4QB / DB0SEP, mit eigenen UKW- und HAMNET-Nutzern. | Master: Server-Rolle und eigene HAMNET-Schlüssel. Clients: vier Werte plus HAMNET-Adresse. | 4 |
+| **3 Eigenes Netz** | Du betreibst ein unabhängiges Netz ohne Verbindung zu DL4QB / DB0SEP, mit eigenen UKW- und HAMNET-Nutzern. | Master: Server-Rolle und ggf. eigene HAMNET-Schlüssel. Clients: vier Werte plus HAMNET-Adresse. | 4 |
 
 Die Beispiele nutzen erfundene Rufzeichen: **DL6XYZ-2** und **DB0ABC-2** für
 einen fremden Master, **DF1ABC-4**, **DL8AAA-4** für Clients. Ersetze sie durch
@@ -88,8 +88,10 @@ Die Zeichnungen in diesem Handbuch benutzen überall dieselben Linien:
 
 - Die **Zentrale** (blau) ist der einzige Master. Sie bietet Mailserver, Mailbox,
   HAMNET-Server, UKW-Brücke und einen MeshCom-Knoten.
-- **Links** hängen Stationen über **HAMNET**. Jede hat einen eigenen
-  **HAMNET-Schlüssel**.
+- **Links** hängen Stationen über **HAMNET**. Ein **HAMNET-Schlüssel** ist
+  normalerweise nicht nötig; die Zentrale ist offen für gültige Rufzeichen.
+  Nur bei eingeschalteter Schlüsselpflicht braucht jede Station einen eigenen
+  Schlüssel.
 - **Rechts** liegen Stationen im **UKW-Bereich** der Zentrale. Sie brauchen
   keinen Schlüssel.
 - **Unten rechts** liegt eine Station, die die Zentrale auf UKW nicht erreicht.
@@ -100,7 +102,7 @@ Die Zeichnungen in diesem Handbuch benutzen überall dieselben Linien:
 **In der `gnos.ini` musst du nichts ändern.** Das Setup trägt die Zentrale als
 Mailserver (`DB0SEP-2`, `DL4QB-2`, `DB0SEP-12`) und als Ziel des
 Mailbox-Abgleichs (`DL4QB-10`) schon ein. Alles arbeitet nach dem Setup von selbst.
-Nur bei HAMNET kommt ein Schritt dazu.
+Bei HAMNET kommt ein Schritt dazu (Adresse übernehmen; ein Schlüssel ist normalerweise nicht nötig).
 
 ### 2.3 Über UKW anbinden
 
@@ -119,17 +121,18 @@ letzten 16 Minuten gehört wurde.
 
 ### 2.4 Über HAMNET anbinden
 
-Du brauchst zwei Dinge, die **gnos nicht für dich herstellen kann**:
+Du brauchst eine **IP-Verbindung ins HAMNET** (HAMNET-VPN oder direkter
+Zugang), die **gnos nicht für dich herstellen kann**. Ein persönlicher
+**HAMNET-Schlüssel ist normalerweise nicht nötig**: Die Zentrale nimmt jede
+gültige Station ohne Schlüssel an. Nur wenn der Betreiber die Schlüsselpflicht
+eingeschaltet hat (`require_key = yes`), brauchst du einen Schlüssel von ihm.
 
-- eine **IP-Verbindung ins HAMNET** (HAMNET-VPN oder direkter Zugang), und
-- einen persönlichen **HAMNET-Schlüssel**. Den vergibt der Betreiber der
-  Zentrale und legt dafür dein Rufzeichen an. Fordere ihn beim Betreiber der
-  Zentrale an.
-
-**Warum ein Schlüssel?** Das HAMNET ist offen, jeder im Netz könnte sich an der
-Zentrale melden. Mit dem Schlüssel beweist deine Station, dass sie zu dem
-angelegten Rufzeichen gehört. Der Schlüssel selbst geht dabei **nie über das
-Netz**; gnos schickt nur einen daraus berechneten Prüfcode.
+**Warum ein Schlüssel (nur bei Schlüsselpflicht)?** Das HAMNET ist offen, jeder
+im Netz könnte sich an der Zentrale melden. Mit dem Schlüssel beweist deine
+Station, dass sie zu dem angelegten Rufzeichen gehört. Der Schlüssel selbst geht
+dabei **nie über das Netz**; gnos schickt nur einen daraus berechneten
+Prüfcode. Ohne Schlüsselpflicht (Standard) meldet sich deine Station einfach mit
+ihrem Rufzeichen an.
 
 **Weg A: beim Setup.** Das Setup fragt danach (Linux im Terminal, Windows auf der
 Seite „Station“). Du übernimmst die Vorgaben und trägst nur den Schlüssel ein:
@@ -142,16 +145,18 @@ Seite „Station“). Du übernimmst die Vorgaben und trägst nur den Schlüssel
 
 ![Linux: HAMNET-Schlüssel](images/S_35_linux_hamnet_key.png)
 
-- ① Füge hier den **Schlüssel** ein. Er bleibt auf dem Bildschirm unsichtbar.
-  Leer lassen geht auch; dann trägst du ihn später in der Weboberfläche ein
-  (Weg B).
+- ① Drücke normalerweise einfach **Enter** (die Frage ist ein optionaler
+  Schlüssel; „empty = none“). Nur bei eingeschalteter Schlüsselpflicht fügst du
+  hier den **Schlüssel** ein; er bleibt auf dem Bildschirm unsichtbar. Später
+  kannst du ihn in der Weboberfläche eintragen (Weg B).
 
 ![Windows: Seite Station mit der Gruppe HAMNET](images/S_24_win_station.png)
 
 - Unter **Windows** steht die Gruppe **HAMNET** unten auf der Seite „Station“:
-  **Address** und **Port** bleiben, im Feld **Key** trägst du den Schlüssel ein.
-  Mit **Test** prüft das Setup, ob die Zentrale antwortet und den Schlüssel
-  annimmt.
+  **Address** und **Port** bleiben, das Feld **Key** lässt du normalerweise
+  leer. Nur bei eingeschalteter Schlüsselpflicht trägst du dort den Schlüssel
+  ein. Mit **Test** prüft das Setup, ob die Zentrale antwortet und die Anmeldung
+  annimmt – auch ohne Schlüssel.
 
 **Weg B: später in der Weboberfläche.** Öffne **Station → Funk-Ports & Modem**
 und suche die Karte **HAMNET-Anmeldung**:
@@ -160,8 +165,10 @@ und suche die Karte **HAMNET-Anmeldung**:
 
 - ① **Ziel:** die Zentrale mit Port.
 - ② **Zustand:** Das Ziel ist **„verbunden, angemeldet“**.
-- ③ **Schlüssel gesetzt:** ja oder nein.
-- ④ Feld **Schlüssel**, ⑤ **Speichern**, ⑥ **Schlüssel entfernen**.
+- ③ **Schlüssel gesetzt:** ja oder nein. Ohne Schlüssel zeigt die Karte den
+  Hinweis, dass er optional ist.
+- ④ Feld **Schlüssel** (normalerweise leer), ⑤ **Speichern**, ⑥ **Schlüssel
+  entfernen**.
 
 Nach **Speichern** meldet sich deine Station sofort neu an. Hatte sie vorher
 keinen HAMNET-Port, legt die Weboberfläche ihn an und verlangt einen
@@ -201,8 +208,9 @@ keinen HAMNET-Port, legt die Weboberfläche ihn an und verlangt einen
 
 - Die **Zentrale** bleibt Master des Netzes. Ihre eigenen Clients bleiben
   **unverändert** (Kasten oben rechts).
-- **Master 2** (grün) ist für die Zentrale ein **Client per HAMNET**: Er meldet sich
-  mit einem Schlüssel von DL4QB an und gleicht seine Mailbox mit `DL4QB-10` ab.
+- **Master 2** (grün) ist für die Zentrale ein **Client per HAMNET**: Er meldet
+  sich an (normalerweise ohne Schlüssel; nur bei Schlüsselpflicht mit einem
+  Schlüssel von DL4QB) und gleicht seine Mailbox mit `DL4QB-10` ab.
 - Master 2 bedient seinerseits **eigene Clients** auf UKW. Sie hören ihn und die
   Zentrale oft nicht; für sie ist Master 2 die Zentrale vor Ort.
 - Der orange Kasten rechts sagt, was auf **jedem Client von Master 2** zu ändern
@@ -210,10 +218,10 @@ keinen HAMNET-Port, legt die Weboberfläche ihn an und verlangt einen
 
 ### 3.2 Master 2 einrichten
 
-Master 2 arbeitet im **Standard-Setup wie in Szenario 1**: HAMNET-Port mit dem
-Schlüssel von DL4QB, Mailserver und Abgleich-Ziel bleiben auf den Vorgaben
-(`DB0SEP-2`, `DL4QB-10`). **Eine** Änderung kommt dazu: Er muss seine eigene
-Mailbox einschalten.
+Master 2 arbeitet im **Standard-Setup wie in Szenario 1**: HAMNET-Port (ein
+Schlüssel ist normalerweise nicht nötig), Mailserver und Abgleich-Ziel bleiben
+auf den Vorgaben (`DB0SEP-2`, `DL4QB-10`). **Eine** Änderung kommt dazu: Er muss
+seine eigene Mailbox einschalten.
 
 ![Master 2: Mailbox einschalten in der gnos.ini](images/N_23_master2_bbs.png)
 
@@ -349,10 +357,12 @@ Gesendet** zeigt der **Zustellweg** den Weg über deinen Master.
 - **Kein HAMNET zur Zentrale.** DL4QB / DB0SEP (grau) bleibt außen vor.
 - Dein **Master** ist der einzige Master seines Netzes. Er ist selbst **Mailserver**,
   hat die **Mailbox**, den **HAMNET-Server** und die **UKW-Station mit Brücke**.
-- **Links** hängen deine **HAMNET-Nutzer**. Jeder braucht einen **Schlüssel von
-  deinem Master**.
+- **Links** hängen deine **HAMNET-Nutzer**. Ein Schlüssel ist normalerweise
+  nicht nötig (offener Server); nur bei eingeschalteter Schlüsselpflicht braucht
+  jeder einen **Schlüssel von deinem Master**.
 - **Rechts** liegen deine **UKW-Clients** in der Reichweite deines Masters.
-- Die Schlüssel **erzeugst du selbst** (orange Kasten oben rechts).
+- Schlüssel für die Schlüsselpflicht **erzeugst du selbst** (orange Kasten oben
+  rechts).
 
 ### 4.2 Den Master einrichten
 
@@ -369,7 +379,7 @@ sind, du änderst den Abschnitt gleich. Danach änderst du die `gnos.ini`:
 | 2 | `[bbs_sync]` `target` | **leer** | Dein Master ist selbst der **Server** der Rubriken. Mit einem Ziel verhielte er sich wie ein Client (kein Löschvermerk für seine Clients) und riefe `DL4QB-10` vergeblich an. |
 | 3 | `[bbs]` `enabled` | `yes` | schaltet die **Mailbox** `DL6XYZ-10` ein (wie in Szenario 2). |
 | 4 | `[ports]` `active` | z. B. `vhf, hamnet` | schaltet den **HAMNET-Server-Port** zusätzlich zu deinem UKW-Port ein. `vhf` ist **dein** vorhandener UKW-Port; hänge `hamnet` an. |
-| 5 | `[port:hamnet]` | `modem = hamnet-server`, `host = 0.0.0.0`, `kiss_port = 8093`, `allow =`, `secrets =` | macht aus dem Port den **HAMNET-Server**: `0.0.0.0` = auf allen Adressen hören, `8093` = Port, `allow` und `secrets` füllt gnos später mit den Zugängen. |
+| 5 | `[port:hamnet]` | `modem = hamnet-server`, `host = 0.0.0.0`, `kiss_port = 8093`, `allow =`, `secrets =`, `require_key = no` | macht aus dem Port den **HAMNET-Server**: `0.0.0.0` = auf allen Adressen hören, `8093` = Port, `allow` und `secrets` füllt gnos bei Bedarf mit den Zugängen. `require_key = no` (Standard) nimmt jedes gültige Rufzeichen ohne Schlüssel an; mit `yes` gilt wieder die alte Zugangs- und Schlüsselpflicht. |
 | 6 | `[web]` `hamnet_keys` | `yes` | schaltet die **Schlüsselverwaltung** frei (Abschnitt 4.3). |
 
 Hat das Setup schon einen Abschnitt `[port:hamnet]` angelegt (Windows immer, Linux
@@ -386,16 +396,19 @@ Danach:
    den Master hören.
 
 > **Hinweis zur Sicherheit:** Das HAMNET-Protokoll ist, wie Amateurfunk,
-> **unverschlüsselt**; nur die Anmeldung ist durch den Schlüssel geschützt.
+> **unverschlüsselt**. Ohne Schlüsselpflicht kann sich jedes gültige Rufzeichen
+> anmelden; mit `require_key = yes` schützt der Schlüssel die Anmeldung.
 > Betreibe den Port deshalb im **HAMNET oder in einem VPN**, nicht offen im
 > Internet.
 
 ### 4.3 Eigene Schlüssel erzeugen (in der Benutzerversion ausgeblendet)
 
-**Warum ist das ausgeblendet?** Schlüssel vergibt nur ein Master. Darum fehlt die
-Karte in der Version für normale Benutzer: Das Setup legt weder den Server-Port
-noch den Schalter `hamnet_keys` an, und auch die Beispiel-Dateien enthalten ihn
-nicht. Die Karte **HAMNET-Zugänge** erscheint nur, wenn **beides** da ist:
+**Warum ist das ausgeblendet?** Die Schlüsselverwaltung ist nur für die
+Zentrale gedacht. Darum fehlt die Karte in der Version für normale Benutzer: Das
+Setup legt weder den Server-Port noch den Schalter `hamnet_keys` an, und auch
+die Beispiel-Dateien enthalten ihn nicht. Ohne Schlüsselpflicht brauchst du die
+Karte nicht; nur wenn du `require_key = yes` setzt, vergibst du hier Schlüssel.
+Die Karte **HAMNET-Zugänge** erscheint nur, wenn **beides** da ist:
 
 - ein Port mit `modem = hamnet-server` (Nr. 4 und 5 oben) **und**
 - der Schalter `[web] hamnet_keys = yes` (Nr. 6 oben).
@@ -446,18 +459,21 @@ Rufzeichen **deines** Masters. Das gilt für UKW- und für HAMNET-Clients.
 **UKW-Clients:** Sie ändern nur die vier Werte (Abschnitt 3.4). Sie brauchen keinen
 Schlüssel.
 
-**HAMNET-Clients:** Sie ändern zusätzlich Ziel und Schlüssel des HAMNET-Ports.
-Das geht schon im **Setup**: Auf Linux trägst du bei **Address of the central
-station** die Adresse **deines Masters** ein (statt `dl4qb.ikev2.hamnet.cloud`),
-auf Windows im Feld **Address**. Den Schlüssel trägst du im Feld **Key** ein.
-Auch `--hamnet-host`, `--hamnet-port` und `--hamnet-key` gibt es für `setup.sh`.
+**HAMNET-Clients:** Sie ändern zusätzlich das Ziel (und nur bei
+Schlüsselpflicht den Schlüssel) des HAMNET-Ports. Das geht schon im **Setup**:
+Auf Linux trägst du bei **Address of the central station** die Adresse **deines
+Masters** ein (statt `dl4qb.ikev2.hamnet.cloud`), auf Windows im Feld
+**Address**. Einen Schlüssel trägst du nur bei eingeschalteter Schlüsselpflicht
+im Feld **Key** ein. Auch `--hamnet-host`, `--hamnet-port` und `--hamnet-key`
+gibt es für `setup.sh`.
 
 So steht es danach in der `gnos.ini` des Clients:
 
 ![HAMNET-Abschnitt eines Clients im eigenen Netz](images/N_25_client_hamnet_ziel.png)
 
 - ① `host`: die **Adresse deines Masters** (Name oder IP im HAMNET).
-- ② `secret`: der **Schlüssel**, den dein Master für dieses Rufzeichen erzeugt hat.
+- ② `secret`: der **Schlüssel**, den dein Master für dieses Rufzeichen erzeugt
+  hat – nur nötig, wenn dein Master `require_key = yes` gesetzt hat.
 
 Später kannst du den Schlüssel in der Weboberfläche ändern (Karte
 **HAMNET-Anmeldung**); das **Ziel** änderst du unter **Einstellungen → Station
@@ -469,7 +485,7 @@ einrichten**.
 
 - ① **Ziel:** die Adresse **deines Masters**, nicht DL4QB.
 - ② **Zustand:** **„verbunden, angemeldet“**.
-- ③ **Schlüssel gesetzt:** ja.
+- ③ **Schlüssel gesetzt:** ja (nur bei Schlüsselpflicht) oder nein (normal).
 
 Prüfe zusätzlich die **Mailbox-Seite** (`status: ready (DL6XYZ-10)`, siehe Abschnitt 3.4).
 
@@ -488,9 +504,9 @@ Prüfe zusätzlich die **Mailbox-Seite** (`status: ready (DL6XYZ-10)`, siehe Abs
 
 | Du siehst … | Das heißt … | Das tust du |
 |---|---|---|
-| HAMNET-Karte: **kein Schlüssel** | Es ist noch kein Schlüssel eingetragen. Ohne ihn baut gnos keine Verbindung auf. | Schlüssel im Feld eintragen und **Speichern**. |
-| HAMNET-Karte: **abgelehnt**, `authentication failed` | Der Schlüssel ist falsch oder erneuert worden. | Beim Betreiber des Masters nach dem aktuellen Schlüssel fragen. |
-| HAMNET-Karte: **abgelehnt**, `not on the allow list` | Dein Rufzeichen ist beim Master nicht angelegt. | Den Betreiber bitten, dein Rufzeichen anzulegen (Abschnitt 4.3). |
+| HAMNET-Karte: **abgelehnt**, `authentication failed` | Der Master hat die Schlüsselpflicht eingeschaltet; der Schlüssel ist falsch oder erneuert worden. | Beim Betreiber des Masters nach dem aktuellen Schlüssel fragen. |
+| HAMNET-Karte: **abgelehnt**, `not on the allow list` | Der Master hat die Schlüsselpflicht eingeschaltet; dein Rufzeichen ist nicht freigeschaltet. | Den Betreiber bitten, dein Rufzeichen anzulegen (Abschnitt 4.3). |
+| HAMNET-Karte: **abgelehnt** mit „Rufzeichen temporaer gesperrt“ | Dein Rufzeichen ist auf dem Master gesperrt. | an dl4qb@darc.de wenden. |
 | HAMNET-Karte: **nicht verbunden** | Der Master ist nicht erreichbar. | Adresse und Port prüfen, HAMNET-VPN prüfen, beim Master den Port 8093 in der Firewall öffnen. |
 | Mailbox-Statuszeile zeigt `DL4QB-10`, aber du gehörst zu Master 2 | `bbs_sync target` wurde nicht geändert oder gnos lief beim Ändern. | Abschnitt 3.4: gnos beenden, `[bbs_sync] target` ändern, starten. |
 | Mailbox-Abgleich: **not in MHeard** / „Sync skipped“ | Der Master wurde in den letzten 16 Minuten nicht gehört. | Prüfen, ob der Master eine **Bake** sendet; **Gehörte Stationen** ansehen. |
@@ -512,8 +528,8 @@ Prüfe zusätzlich die **Mailbox-Seite** (`status: ready (DL6XYZ-10)`, siehe Abs
 - **Mailbox-Abgleich (Sync):** gnos gleicht die abonnierten Rubriken mit der
   Mailbox des Masters ab, in beide Richtungen.
 - **HAMNET:** schnelles Datennetz der Funkamateure auf TCP/IP.
-- **HAMNET-Schlüssel:** persönliches Kennwort für ein Rufzeichen, damit es sich
-  beim HAMNET-Server anmelden darf.
+- **HAMNET-Schlüssel:** optionales Kennwort für ein Rufzeichen; normalerweise
+  nicht nötig, nur bei Schlüsselpflicht des HAMNET-Servers.
 - **Bake:** regelmäßige Aussendung einer Station; damit wird sie von anderen
   **gehört**.
 - **Brücke:** Funktion des Masters, die Rundrufe zwischen UKW und HAMNET

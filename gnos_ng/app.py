@@ -33,6 +33,7 @@ from typing import Optional
 
 from . import ax25
 from . import backup
+from . import blocklist
 from . import bccheck
 from . import mailroute
 from . import platform_support
@@ -9529,6 +9530,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             accept_bases=self._own_bases(),
             peer_call=peer if getattr(self, "mailgw", None) is not None else None,
             resume_peer=peer,
+            remote_call=peer,
+            blocked_fn=lambda c: blocklist.is_blocked(self.cfg, c),
+            block_notice=blocklist.BLOCK_NOTICE,
             max_mail_size=self.cfg.getint("smtp", "max_mail_size", 65536),
         )
         self.smtp_server.on_send = lambda line: self._send_mercury_smtp("R", line)
@@ -9988,6 +9992,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             accept_bases=self._own_bases(),
             peer_call=peer if getattr(self, "mailgw", None) is not None else None,
             resume_peer=peer,
+            remote_call=peer,
+            blocked_fn=lambda c: blocklist.is_blocked(self.cfg, c),
+            block_notice=blocklist.BLOCK_NOTICE,
             max_mail_size=self.cfg.getint("smtp", "max_mail_size", 65536),
         )
         self.smtp_server.on_send = self._smtp_reply
@@ -10179,11 +10186,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         der Port belegt, wird gewartet (kein Fehler).  Ein Fehler bucht nur
         diesen Port, danach entscheidet ``_check_pending_mail`` ueber den
         naechsten Kandidaten oder MeshCom."""
+        if blocklist.is_blocked(self.cfg, call):
+            return
         call = call.upper().split("-")[0]
         # Als MeshCom-DM laufende Mails sind 'deferred' bis Fristende und
         # tauchen hier nicht auf.  Ungueltige Empfaenger werden vor jeder
         # Wegwahl endgueltig aufgegeben.
-        pending = self._drop_invalid_recipients(self.store.pending_for(call))
+        pending = [m for m in self._drop_invalid_recipients(self.store.pending_for(call))
+                   if not blocklist.is_blocked(self.cfg, m.from_call)]
         forced = [m for m in pending
                   if self._forced_relay(m) and not self._forwarder_failed(m)]
         if forced:
@@ -11903,10 +11913,19 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         win.add(f"{ts_str} Me> {text}", "tx")
         win.event = None
 
+    def _mesh_internet_mail(self, call: str, text: str) -> None:
+        if blocklist.is_blocked(self.cfg, call):
+            self._mesh_reply(call, blocklist.BLOCK_NOTICE)
+            return
+        return super()._mesh_internet_mail(call, text)
+
     def _mesh_internet_mail_bare(self, call: str, text: str) -> None:
         """Internet-Mail ohne ``mi:``-Praefix (``adresse:betreff:text``) an
         das Gateway geben.  Netz-/APRS-FI-Wiederholungen derselben Zeile
         werden nur einmal bearbeitet (sonst Mehrfachversand und Antwortspam)."""
+        if blocklist.is_blocked(self.cfg, call):
+            self._mesh_reply(call, blocklist.BLOCK_NOTICE)
+            return
         from . import meshcom as meshmod
         body = (text or "").strip()
         if not meshmod.is_bare_internet_command(body):
@@ -12297,6 +12316,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         call = msg.src.upper()
         now = time.time()
         from . import meshcom as meshmod
+        if blocklist.is_blocked(self.cfg, call) and self._is_mesh_mail_traffic(call, msg.text):
+            self._mesh_reply(call, blocklist.BLOCK_NOTICE)
+            self.log.info("MeshCom: mail traffic from blocked %s refused", call)
+            self._log_monitor("MESH", None, error=f"Mail traffic from blocked {call} refused")
+            return
         if self._mesh_control(call, msg):
             return
         if self._mesh_legacy(call, msg.text):
@@ -12650,6 +12674,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         Wie ``m`` in der BBS: an die eigene Station -> Eingang, an ein
         anderes Rufzeichen -> Warteschlange fuer die HF-Zustellung.
         """
+        if blocklist.is_blocked(self.cfg, call):
+            self._mesh_reply(call, blocklist.BLOCK_NOTICE)
+            return
         from . import meshcom as meshmod
         recipient = text.split(":", 2)[1] if ":" in text else ""
         if "@" in recipient:            # m:name@domain... gehoert zu mi:
@@ -13165,8 +13192,13 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         require = self.cfg.getbool("smtp", "require_mheard", True)
         from .mailbox_box.fbbfwd import parse_bbs_address
         for target in self.store.pending_targets():
+            if blocklist.is_blocked(self.cfg, target):
+                continue
             pending = [m for m in self.store.pending_for(target)
-                       if m.to_call.upper() == target.upper()]
+                       if m.to_call.upper() == target.upper()
+                       and not blocklist.is_blocked(self.cfg, m.from_call)]
+            if not pending:
+                continue
             if self._is_local_mail_target(target):
                 for msg in pending:
                     self._deliver_local_mail(msg)
@@ -13984,10 +14016,13 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         ``presence_max_age`` aktiv war.  Mit SSID zaehlt genau dieses
         Rufzeichen.
         """
+        if blocklist.is_blocked(self.cfg, target):
+            return False
         if not self._mesh_mail_direct():
             return False
         if any(self._forced_relay(m) for m in self.store.pending_for(target)
-               if m.to_call.upper() == target.upper()):
+               if m.to_call.upper() == target.upper()
+               and not blocklist.is_blocked(self.cfg, m.from_call)):
             return False
         hit = self._mesh_last_heard(target)
         if hit is None:
@@ -14065,7 +14100,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         Station im Mesh online ist (dann keine Weiterleitung)."""
         from . import meshcom as meshmod
         now = time.time()
-        mails = [m for m in self.store.pending_for(target) if m.to_call.upper() == want]
+        if blocklist.is_blocked(self.cfg, want) or blocklist.is_blocked(self.cfg, call):
+            return True
+        mails = [m for m in self.store.pending_for(target) if m.to_call.upper() == want
+                 and not blocklist.is_blocked(self.cfg, m.from_call)]
         if not mails:
             return True
         interval = self.cfg.getint("meshcom", "pickup_notice_interval", 43200)
@@ -14208,6 +14246,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         """``m?`` von ``call``: wartende Mails an dieses Rufzeichen (beliebige
         SSID) in Bloecken zu ``pickup_lines`` Zeilen ausgeben; ein erneutes
         ``m?`` setzt an der Stelle fort, an der zuletzt aufgehoert wurde."""
+        if blocklist.is_blocked(self.cfg, call):
+            self._mesh_reply(call, blocklist.BLOCK_NOTICE)
+            return
         base = call.split("-")[0].upper()
         now = time.time()
         self._mesh_nomail_prune(now)
@@ -14238,19 +14279,21 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 del self._mesh_nomail[key]
                 self._mesh_nomail_logged.discard(key)
 
-    def _mesh_pickup_nomail(self, call: str, base: str, now: float) -> None:
+    def _mesh_pickup_nomail(self, call: str, base: str, now: float, reply=None, text="no mail") -> None:
         """``m?`` ohne Post: erst ``no mail``; die ``pickup_nomail_max``-te
-        Anfrage (Standard 2) antwortet mit Sperrhinweis und sperrt die Station
+        Anfrage (Standard 3) antwortet mit Sperrhinweis und sperrt die Station
         ab diesem Hinweis fuer ``pickup_nomail_lock`` s (Standard 900).
         Waehrend der Sperre wird nichts gesendet, nur einmal je Sperre
         gemeldet.  ``pickup_nomail_max = 0`` oder ``pickup_nomail_lock = 0``
         schaltet die Begrenzung ab (immer ``no mail``)."""
         lock = self.cfg.getint("meshcom", "pickup_nomail_lock", 900)
-        limit = self.cfg.getint("meshcom", "pickup_nomail_max", 2)
+        limit = self.cfg.getint("meshcom", "pickup_nomail_max", 3)
+        if reply is None:
+            reply = lambda value: self._mesh_reply(call, value)
         if lock <= 0 or limit <= 0:     # Begrenzung aus: immer antworten
             self._mesh_nomail.pop(base, None)
             self._mesh_nomail_logged.discard(base)
-            self._mesh_reply(call, "no mail")
+            reply(text)
             self.mail_status(f"MeshCom: {call} asks for mail - none.", "info")
             return
         state = self._mesh_nomail.get(base)
@@ -14277,10 +14320,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         last_ts = now
         if count >= limit:
             minutes = max(1, (lock + 59) // 60)
-            self._mesh_reply(call, f"no mail - ask again in {minutes} min")
+            reply(f"{text} - {minutes} min gesperrt, bitte an {blocklist.CONTACT} wenden")
             lock_until = now + lock
         else:
-            self._mesh_reply(call, "no mail")
+            reply(text)
         self._mesh_nomail[base] = [count, last_ts, lock_until]
         self._mesh_nomail_logged.discard(base)
         self.mail_status(f"MeshCom: {call} asks for mail - none.", "info")
@@ -14290,7 +14333,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         gnos-Station gehen)."""
         busy = self._gm_busy()
         return [m for m in self.store.pending_for(base, now=time.time() + 10 ** 9)
-                if m.id not in busy]
+                if m.id not in busy and not blocklist.is_blocked(self.cfg, m.from_call)]
 
     def _mesh_page_next(self, base: str) -> None:
         """Naechsten Block senden; vollstaendig gesendete Mails gelten als
@@ -14809,7 +14852,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         dessen Knoten (sonst nimmt gnos dort die DM nicht an).  Mailserver ->
         Station: normale Antwort mit ``<eigenes call>:`` davor."""
         from . import meshcom as meshmod
-        if not self.meshcom:
+        if blocklist.is_blocked(self.cfg, call) or not self.meshcom:
             return
         fwd = self._forwarder()
         node = self._forwarder_node()
@@ -14845,6 +14888,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
 
     # -- Mailserver: Abholung durch eine gnos-Station (m?g) --------------------
     def _gm_pickup(self, call: str) -> None:
+        if blocklist.is_blocked(self.cfg, call):
+            self._mesh_reply(call, blocklist.BLOCK_NOTICE)
+            return
         base = call.split("-")[0].upper()
         now = time.time()
         interval = self.cfg.getint("meshcom", "resend_min_interval", 900)
@@ -14853,7 +14899,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             # Erneutes m?g waehrend der Uebertragung: die Station hat nach
             # Stille neu gefragt (Zeilen oder "w" verloren) -> von vorn.
             msg = self.store.get(out["mail"])
-            if msg is not None and msg.state in ("queued", "deferred"):
+            if (msg is not None and msg.state in ("queued", "deferred")
+                    and not blocklist.is_blocked(self.cfg, msg.from_call)):
+                self._mesh_nomail.pop(base, None)
+                self._mesh_nomail_logged.discard(base)
                 if self._gm_recent_start(base, msg.id, now, interval):
                     self._gm_ignore_resend(call, base, msg.id, now)
                     return
@@ -14862,11 +14911,16 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             del self._gm_out[call]
         busy = set(self._mesh_read_pos) if base in self._mesh_paging else set()
         mails = [m for m in self.store.pending_for(base, now=time.time() + 10 ** 9)
-                 if m.id not in busy and m.id not in self._gm_busy()]
+                 if m.id not in busy and m.id not in self._gm_busy()
+                 and not blocklist.is_blocked(self.cfg, m.from_call)]
         mails = self._drop_invalid_recipients(mails)
         if not mails:
-            self._fwd_ctrl(call, f"no mail for {base}")
+            self._mesh_pickup_nomail(call, base, now,
+                                     reply=lambda t: self._fwd_ctrl(call, t),
+                                     text=f"no mail for {base}")
             return
+        self._mesh_nomail.pop(base, None)
+        self._mesh_nomail_logged.discard(base)
         if self._gm_recent_start(base, mails[0].id, now, interval):
             self._gm_ignore_resend(call, base, mails[0].id, now)
             return
@@ -14895,6 +14949,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                          f"{int(now - start)} s ago", "info")
 
     def _gm_out_start(self, call: str, msg: Message) -> None:
+        if blocklist.is_blocked(self.cfg, call) or blocklist.is_blocked(self.cfg, msg.from_call):
+            return
         if self._reject_invalid_recipient(msg):
             return
         limit = self._mesh_pickup_limit()
@@ -15560,7 +15616,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         fwd = self._forwarder()
         node = self._forwarder_node()
-        if not fwd or not node:
+        if (not fwd or not node or blocklist.is_blocked(self.cfg, msg.from_call)
+                or blocklist.is_blocked(self.cfg, fwd) or blocklist.is_blocked(self.cfg, node)):
             return
         mid, lines = self._gm_build(msg, tag=f"hf:{fwd.lower()} ", reply_prefix=False)
         if not lines:
@@ -15640,12 +15697,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         bereits quittierte Zeilen einer mehrzeiligen Mail entfallen dann.
         """
         from . import meshcom as meshmod
+        if any(blocklist.is_blocked(self.cfg, c) for c in (target, want, call)):
+            return False
         wait = self.cfg.getint("meshcom", "mail_ack_wait", 900)
         delay = self.cfg.getint("meshcom", "tx_delay", 10)
         sent_any = False
         due = self.store.pending_for(target, now=time.time() + 10 ** 9 if pickup else None)
         for msg in due:
-            if msg.to_call.upper() != want:
+            if msg.to_call.upper() != want or blocklist.is_blocked(self.cfg, msg.from_call):
                 continue
             retry = msg.last_error.startswith((self.MESH_MAIL_WAIT, self._MESH_MAIL_WAIT_OLD))
             if retry and heard_at <= msg.next_attempt and not pickup:

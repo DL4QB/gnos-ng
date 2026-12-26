@@ -1016,7 +1016,7 @@ class RadioPort:
             self.beacon_kiss.start()
             app.system(f"broadcast channel on {host}:{bport}")
         elif modem == "hamnet-server":
-            from . import __version__
+            from . import __version__, blocklist
             from .hamnet import DEFAULT_PORT, HamnetServer
             kiss_port = p.kiss_port or DEFAULT_PORT
             self.transport = HamnetServer(
@@ -1028,6 +1028,7 @@ class RadioPort:
                 logger=app.log, max_clients=self.max_links_for("hamnet"),
                 version=__version__,
                 filter_ui=app._bcadmin_relay_ok,
+                blocked=lambda: blocklist.blocked(app.cfg),
             )
             self.link_mode = "ax25"
             app.system(f"Transport: HAMNET server {p.host}:{kiss_port} "

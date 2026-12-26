@@ -1440,5 +1440,16 @@
   "audio.txtest.error.blocked": "A transmission or connection is currently active – please try again later.",
   "audio.txtest.error.busy": "A transmit level test is already running.",
   "audio.txtest.error.start": "Could not start transmit level test.",
-  "audio.txtest.error.stop": "Could not stop transmit level test."
+  "audio.txtest.error.stop": "Could not stop transmit level test.",
+  "blk.title": "Blocked callsigns",
+  "blk.hint": "Blocked callsigns (all SSIDs) cannot submit or retrieve mail. The sending station receives a notice with contact address (dl4qb@darc.de).",
+  "blk.call": "Callsign",
+  "blk.actions": "Action",
+  "blk.block": "Block",
+  "blk.unblock": "Unblock",
+  "blk.none": "No callsigns blocked.",
+  "blk.blocked": "{call} blocked.",
+  "blk.unblocked": "{call} unblocked.",
+  "blk.block.q": "Block callsign {call}? All SSIDs will be blocked.",
+  "blk.unblock.q": "Unblock callsign {call} again?"
 }

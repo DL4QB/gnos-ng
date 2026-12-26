@@ -712,7 +712,31 @@ class BoxConnection(InternetIO):
             self._close_upload()
 
 
-__all__ = ["BoxConnection", "BOX_CAPS"]
+__all__ = ["BoxConnection", "BOX_CAPS", "BlockedConnection"]
+
+
+class BlockedConnection:
+    """Gesperrtes Rufzeichen: Hinweis senden und trennen (kein Sitzungsplatz)."""
+
+    session = None
+
+    def __init__(self, link) -> None:
+        from .. import blocklist
+        self.link = link
+        self.closing = time.time()
+        text = (f"{blocklist.BLOCK_NOTICE}.\r\n")
+        link.send(text.encode("utf-8", "replace"))
+
+    def feed(self, data: bytes) -> None:
+        pass
+
+    def tick(self, now: Optional[float] = None) -> None:
+        now = time.time() if now is None else now
+        if not self.link.pending() or now - self.closing > 60:
+            self.link.disconnect()
+
+    def closed(self) -> None:
+        pass
 
 
 class BusyConnection:

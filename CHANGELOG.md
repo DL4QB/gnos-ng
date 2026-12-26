@@ -9,6 +9,14 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.79 – 26.12.2026
+
+- Neue administrative Sperrliste (nur Zentrale mit `hub_mode = yes`) fuer Grundrufzeichen inkl. aller SSIDs, versteckt in `[block] calls` der gnos.ini.
+- Abweisung an allen Mail-Schnittstellen (MeshCom, HAMNET-Server, Mailbox/BBS, SMTP ein/aus, BBS-Abgleich); Hinweis mit dl4qb@darc.de.
+- Web (nur hub_mode): Karte „Gesperrte Rufzeichen“ unter Funk-Ports & Modem mit Liste, Sperren/Freigeben und `/api/blocklist`.
+- MeshCom `m?` und `m?g` teilen je Grundrufzeichen 3 Abfragen, dann 15 min Sperre mit Kontakt-Hinweis; Zusendung an gesperrte Ziele/Absender wird uebergangen.
+- Handbuecher DE/EN zu HAMNET-Schluessel optional und Sperre nachgezogen; Linux-Setup-Bild S_35 neu, Diagramme N_01/N_02/N_05 aktualisiert.
+
 ## 0.47.78 – 26.12.2026
 
 - 1:1-Chat-Relay (FlexNet-nahe Knotenkette) ist jetzt Standard (`[mesh_route] chat_relay = yes`; Update setzt alte `no`-Werte auf `yes`): bekannte Mesh-Routen werden bevorzugt hop-by-hop über die Zwischenknoten aufgebaut, alte Stationen/Fehler fallen automatisch auf den Via-Digipeater-Pfad zurück.

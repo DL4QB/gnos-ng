@@ -26,6 +26,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urlsplit
 
 from . import auth
+from . import blocklist as webblocklist
 from . import hamnetkeys
 from . import mailviews
 from . import meshgroups
@@ -862,6 +863,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, meshroute.get_state(app))
         elif path == "/api/hamnet":
             self._json(HTTPStatus.OK, hamnetkeys.state(app))
+        elif path == "/api/blocklist":
+            self._json(HTTPStatus.OK, webblocklist.state(app))
         elif path == "/api/setup":
             self._json(HTTPStatus.OK, websetup.get_setup(app))
         elif path == "/api/radios":
@@ -1324,6 +1327,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
         elif path == "/api/hamnet/secret":
             res = hamnetkeys.set_secret(app, str(body.get("secret", ""))[:200])
+            self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
+        elif path == "/api/blocklist":
+            res = webblocklist.action(app, text("action", 10), text("call", 20))
             self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
         elif path == "/api/mheard/clear":
             self._result({"ok": True, "lines": cmd("mhclear")})

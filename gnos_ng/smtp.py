@@ -108,6 +108,9 @@ class SmtpServer:
         compress: bool = False,
         resume_peer: str = "",
         max_mail_size: int = 65536,
+        remote_call: Optional[str] = None,
+        blocked_fn: Optional[Callable[[str], bool]] = None,
+        block_notice: str = "",
     ) -> None:
         # Nur auf einer 8-Bit-Verbindung (AX.25), nicht im Zeilentunnel.
         self.compress = compress
@@ -126,6 +129,10 @@ class SmtpServer:
         # Gegenstelle fuer die Gateway-Absenderpruefung (nur Station mit eigenem
         # Internet-Mail-Gateway uebergibt sie, sonst None = keine Pruefung).
         self.peer_call = (peer_call or "").strip().upper()
+        # Einliefernde Gegenstelle (auch ohne Gateway) fuer die Sperrliste.
+        self.remote_call = (remote_call or "").strip().upper()
+        self.blocked_fn = blocked_fn
+        self.block_notice = block_notice or "blocked"
         self.on_notice = on_notice or (lambda text: None)
         self.on_finish = on_finish or (lambda: None)
         # Weiterleitung an eine andere Station mit dem eigenen Grundrufzeichen
@@ -147,6 +154,17 @@ class SmtpServer:
         self.sent_greeting = False
         self.error = ""
 
+    def _is_blocked(self, call) -> bool:
+        if self.blocked_fn is None:
+            return False
+        base = str(call or "").strip().upper().split("-", 1)[0]
+        if not base:
+            return False
+        try:
+            return bool(self.blocked_fn(base))
+        except Exception:
+            return False
+
     # -- Ausgabe --------------------------------------------------------
     def _reply(self, text: str) -> None:
         self.last_reply = text
@@ -161,6 +179,10 @@ class SmtpServer:
         if self.sent_greeting:
             return
         self.sent_greeting = True
+        if self._is_blocked(self.remote_call):
+            self._reply(f"554 {self.block_notice}")
+            self.finished = True
+            return
         self._reply(f"220 {self.local} gnos-ng SMTP ready")
 
     # -- Eingabe --------------------------------------------------------
@@ -258,6 +280,11 @@ class SmtpServer:
                 self._reply("503 HELO first")
                 return
             self.mail_from = _parse_mail_from(line)
+            if self._is_blocked(self.mail_from):
+                self._reply(f"550 {self.block_notice}")
+                self.state = "helo"
+                self.mail_from = ""
+                return
             self.state = "mail"
             self._reply("250 sender ok")
         elif upper.startswith("RCPT TO:"):
@@ -384,6 +411,12 @@ class SmtpServer:
         if not meshmod.valid_call(self.rcpt_to):
             self._reply("550 invalid recipient")
             self.state = "helo"
+            return
+        if self._is_blocked(sender) or self._is_blocked(self.mail_from):
+            self._reply(f"550 {self.block_notice}")
+            self.state = "helo"
+            self.body = []
+            self.headers = []
             return
         if (self.peer_call and gateway_subject(subject)
                 and not gateway_sender_ok(sender, self.peer_call)):

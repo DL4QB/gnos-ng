@@ -9,9 +9,9 @@ explanation of **why** a setting is necessary.
 
 | Scenario | Who are you? | What do you have to do? | Chapter |
 |---|---|---|---|
-| **1 Standard network** | You use the existing network around the central station **DL4QB / DB0SEP**. | Change nothing in the `gnos.ini`. For HAMNET: enter the key. | 2 |
+| **1 Standard network** | You use the existing network around the central station **DL4QB / DB0SEP**. | Change nothing in the `gnos.ini`. For HAMNET: normally no key needed. | 2 |
 | **2 Second master** | You run your own master that syncs with DL4QB / DB0SEP via HAMNET, and you have your own clients. | Master: switch on the mailbox. Clients: change four values. | 3 |
-| **3 Own network** | You run an independent network without a connection to DL4QB / DB0SEP, with your own VHF/UHF and HAMNET users. | Master: server role and your own HAMNET keys. Clients: four values plus HAMNET address. | 4 |
+| **3 Own network** | You run an independent network without a connection to DL4QB / DB0SEP, with your own VHF/UHF and HAMNET users. | Master: server role and optional own HAMNET keys. Clients: four values plus HAMNET address. | 4 |
 
 The examples use fictional callsigns: **DL6XYZ-2** and **DB0ABC-2** for
 a foreign master, **DF1ABC-4**, **DL8AAA-4** for clients. Replace them with
@@ -88,8 +88,9 @@ The drawings in this manual always use the same lines:
 
 - The **central station** (blue) is the only master. It provides the mail server,
   the mailbox, the HAMNET server, the VHF/UHF bridge and a MeshCom node.
-- **On the left**, stations are connected via **HAMNET**. Each has its own
-  **HAMNET key**.
+- **On the left**, stations are connected via **HAMNET**. A **HAMNET key** is
+  normally not needed; the central station is open for valid callsigns. Only
+  with the key requirement switched on does each station need its own key.
 - **On the right** there are stations in the **VHF/UHF area** of the central
   station. They do not need a key.
 - **Bottom right** there is a station that the central station cannot reach on
@@ -100,7 +101,7 @@ The drawings in this manual always use the same lines:
 **You do not have to change anything in the `gnos.ini`.** The setup already enters
 the central station as the mail server (`DB0SEP-2`, `DL4QB-2`, `DB0SEP-12`) and as
 the target of the mailbox sync (`DL4QB-10`). Everything works on its own after the
-setup. Only with HAMNET is there one extra step.
+setup. With HAMNET there is one extra step (accept the address; normally no key is needed).
 
 ### 2.3 Connecting via VHF/UHF
 
@@ -119,17 +120,17 @@ the last 16 minutes.
 
 ### 2.4 Connecting via HAMNET
 
-You need two things that **gnos cannot produce for you**:
+You need an **IP connection into HAMNET** (HAMNET VPN or direct access) that
+**gnos cannot produce for you**. A personal **HAMNET key is normally not
+needed**: the central station accepts every valid station without a key. Only if
+the operator has switched on the key requirement (`require_key = yes`) do you
+need a key from them.
 
-- an **IP connection into HAMNET** (HAMNET VPN or direct access), and
-- a personal **HAMNET key**. The operator of the central station issues it and
-  creates your callsign for it. Request it from the operator of the central
-  station.
-
-**Why a key?** HAMNET is open, anyone on the network could connect to the central
-station. With the key your station proves that it belongs to the created callsign.
-The key itself **never goes over the network**; gnos only sends a check code
-computed from it.
+**Why a key (only with key requirement)?** HAMNET is open, anyone on the network
+could connect to the central station. With the key your station proves that it
+belongs to the created callsign. The key itself **never goes over the network**;
+gnos only sends a check code computed from it. Without the key requirement
+(default) your station simply logs in with its callsign.
 
 **Way A: during setup.** The setup asks for it (Linux in the terminal, Windows on
 the page "Station"). You accept the defaults and only enter the key:
@@ -142,15 +143,18 @@ the page "Station"). You accept the defaults and only enter the key:
 
 ![Linux: HAMNET key](images/S_35_linux_hamnet_key.png)
 
-- ① Insert the **Key** here. It stays invisible on the screen. Leaving it empty
-  also works; then you enter it later in the web interface (Way B).
+- ① Normally just press **Enter** (the question is for an optional key; "empty =
+  none"). Only with the key requirement switched on do you insert the **Key**
+  here; it stays invisible on the screen. You can enter it later in the web
+  interface (Way B).
 
 ![Windows: page Station with the group HAMNET](images/S_24_win_station.png)
 
 - On **Windows** the group **HAMNET** is at the bottom of the page "Station":
-  **Address** and **Port** stay, in the **Key** field you enter the key. With
+  **Address** and **Port** stay, the **Key** field is normally left empty. Only
+  with the key requirement switched on do you enter the key there. With
   **Test** the setup checks whether the central station answers and accepts the
-  key.
+  login - even without a key.
 
 **Way B: later in the web interface.** Open **Station → Radio ports & Modem** and
 look for the **HAMNET login** card:
@@ -159,8 +163,9 @@ look for the **HAMNET login** card:
 
 - ① **Target:** the central station with port.
 - ② **Status:** The target is **"connected, logged in"**.
-- ③ **Key set:** yes or no.
-- ④ **Key** field, ⑤ **Save**, ⑥ **Remove key**.
+- ③ **Key set:** yes or no. Without a key the card shows the hint that it is
+  optional.
+- ④ **Key** field (normally empty), ⑤ **Save**, ⑥ **Remove key**.
 
 After **Save** your station immediately logs in again. If it had no HAMNET port
 before, the web interface creates one and requires a **restart of gnos**.
@@ -199,8 +204,9 @@ before, the web interface creates one and requires a **restart of gnos**.
 
 - The **central station** remains the master of the network. Its own clients stay
   **unchanged** (box top right).
-- **Master 2** (green) is a **client via HAMNET** for the central station: it logs
-  in with a key from DL4QB and syncs its mailbox with `DL4QB-10`.
+- **Master 2** (green) is a **client via HAMNET** for the central station: it
+  logs in (normally without a key; only with key requirement with a key from
+  DL4QB) and syncs its mailbox with `DL4QB-10`.
 - Master 2 in turn serves **its own clients** on VHF/UHF. They hear it and often
   not the central station; for them Master 2 is the central station on site.
 - The orange box on the right says what has to be changed on **every client of
@@ -208,9 +214,10 @@ before, the web interface creates one and requires a **restart of gnos**.
 
 ### 3.2 Setting up master 2
 
-Master 2 works in the **standard setup as in scenario 1**: HAMNET port with the key
-from DL4QB, mail server and sync target stay on the defaults (`DB0SEP-2`,
-`DL4QB-10`). **One** change is added: it must switch on its own mailbox.
+Master 2 works in the **standard setup as in scenario 1**: HAMNET port (a key is
+normally not needed), mail server and sync target stay on the defaults
+(`DB0SEP-2`, `DL4QB-10`). **One** change is added: it must switch on its own
+mailbox.
 
 ![Master 2: switch on the mailbox in gnos.ini](images/N_23_master2_bbs_en.png)
 
@@ -344,9 +351,12 @@ To check the mail you write a mail to another station. Under **Mail → Sent** t
 - Your **master** is the only master of its network. It is itself the **mail
   server**, has the **mailbox**, the **HAMNET server** and the **VHF/UHF station
   with bridge**.
-- **On the left** are your **HAMNET users**. Each needs a **key from your master**.
+- **On the left** are your **HAMNET users**. A key is normally not needed (open
+  server); only with the key requirement switched on does each need a **key from
+  your master**.
 - **On the right** are your **VHF/UHF clients** within range of your master.
-- You **create the keys yourself** (orange box top right).
+- You **create the keys yourself** for the key requirement (orange box top
+  right).
 
 ### 4.2 Setting up the master
 
@@ -363,7 +373,7 @@ right afterwards. Then you change the `gnos.ini`:
 | 2 | `[bbs_sync]` `target` | **empty** | Your master is itself the **server** of the rubrics. With a target it would behave like a client (no deletion note for its clients) and would call `DL4QB-10` in vain. |
 | 3 | `[bbs]` `enabled` | `yes` | switches on the **mailbox** `DL6XYZ-10` (as in scenario 2). |
 | 4 | `[ports]` `active` | e.g. `vhf, hamnet` | switches on the **HAMNET server port** in addition to your VHF/UHF port. `vhf` is **your** existing VHF/UHF port; append `hamnet`. |
-| 5 | `[port:hamnet]` | `modem = hamnet-server`, `host = 0.0.0.0`, `kiss_port = 8093`, `allow =`, `secrets =` | turns the port into the **HAMNET server**: `0.0.0.0` = listen on all addresses, `8093` = port, gnos fills `allow` and `secrets` later with the accesses. |
+| 5 | `[port:hamnet]` | `modem = hamnet-server`, `host = 0.0.0.0`, `kiss_port = 8093`, `allow =`, `secrets =`, `require_key = no` | turns the port into the **HAMNET server**: `0.0.0.0` = listen on all addresses, `8093` = port, gnos fills `allow` and `secrets` as needed. `require_key = no` (default) accepts every valid callsign without a key; with `yes` the old access and key requirement applies again. |
 | 6 | `[web]` `hamnet_keys` | `yes` | enables the **key management** (Section 4.3). |
 
 If the setup has already created a section `[port:hamnet]` (Windows always, Linux
@@ -379,16 +389,19 @@ Afterwards:
 4. **Do not switch off the beacon** (every 15 minutes, default) so that your
    VHF/UHF clients hear the master.
 
-> **Security note:** The HAMNET protocol is, like amateur radio, **unencrypted**;
-> only the login is protected by the key. Therefore operate the port in **HAMNET or
-> in a VPN**, not open on the Internet.
+> **Security note:** The HAMNET protocol is, like amateur radio, **unencrypted**.
+> Without the key requirement every valid callsign can log in; with
+> `require_key = yes` the key protects the login. Therefore operate the port in
+> **HAMNET or in a VPN**, not open on the Internet.
 
 ### 4.3 Creating your own keys (hidden in the user version)
 
-**Why is it hidden?** Keys are only issued by a master. Therefore the card is
-missing in the version for normal users: the setup creates neither the server port
-nor the switch `hamnet_keys`, and the example files do not contain it either. The
-**HAMNET access** card only appears when **both** are there:
+**Why is it hidden?** Key management is intended for the central station only.
+Therefore the card is missing in the version for normal users: the setup creates
+neither the server port nor the switch `hamnet_keys`, and the example files do
+not contain it either. Without the key requirement you do not need the card; only
+if you set `require_key = yes` do you issue keys here. The **HAMNET access** card
+only appears when **both** are there:
 
 - a port with `modem = hamnet-server` (No. 4 and 5 above) **and**
 - the switch `[web] hamnet_keys = yes` (No. 6 above).
@@ -438,19 +451,21 @@ callsigns of **your** master. This applies to VHF/UHF and HAMNET clients.
 **VHF/UHF clients:** They only change the four values (Section 3.4). They need no
 key.
 
-**HAMNET clients:** They additionally change the target and the key of the HAMNET
-port. This works already in the **setup**: On Linux you enter the address **of your
-master** at **Address of the central station** (instead of
-`dl4qb.ikev2.hamnet.cloud`), on Windows in the field **Address**. You enter the key
-in the field **Key**. `--hamnet-host`, `--hamnet-port` and `--hamnet-key` also
-exist for `setup.sh`.
+**HAMNET clients:** They additionally change the target (and only with key
+requirement the key) of the HAMNET port. This works already in the **setup**: On
+Linux you enter the address **of your master** at **Address of the central
+station** (instead of `dl4qb.ikev2.hamnet.cloud`), on Windows in the field
+**Address**. You enter a key only with the key requirement switched on in the
+field **Key**. `--hamnet-host`, `--hamnet-port` and `--hamnet-key` also exist for
+`setup.sh`.
 
 This is how it stands afterwards in the `gnos.ini` of the client:
 
 ![HAMNET section of a client in the own network](images/N_25_client_hamnet_ziel_en.png)
 
 - ① `host`: the **address of your master** (name or IP in HAMNET).
-- ② `secret`: the **key** that your master created for this callsign.
+- ② `secret`: the **key** that your master created for this callsign - only
+  needed if your master has set `require_key = yes`.
 
 Later you can change the key in the web interface (**HAMNET login** card); you
 change the **Target** under **Settings → Station setup**.
@@ -461,7 +476,7 @@ change the **Target** under **Settings → Station setup**.
 
 - ① **Target:** the address **of your master**, not DL4QB.
 - ② **Status:** **"connected, logged in"**.
-- ③ **Key set:** yes.
+- ③ **Key set:** yes (only with key requirement) or no (normal).
 
 Also check the **Mailbox page** (`status: ready (DL6XYZ-10)`, see Section 3.4).
 
@@ -481,9 +496,9 @@ Also check the **Mailbox page** (`status: ready (DL6XYZ-10)`, see Section 3.4).
 
 | You see … | That means … | You do this |
 |---|---|---|
-| HAMNET card: **idle: no key** | No key has been entered yet. Without it gnos does not establish a connection. | Enter the key in the field and **Save**. |
-| HAMNET card: **refused**, `authentication failed` | The key is wrong or has been renewed. | Ask the operator of the master for the current key. |
-| HAMNET card: **refused**, `not on the allow list` | Your callsign is not created at the master. | Ask the operator to create your callsign (Section 4.3). |
+| HAMNET card: **refused**, `authentication failed` | The master has switched on the key requirement; the key is wrong or has been renewed. | Ask the operator of the master for the current key. |
+| HAMNET card: **refused**, `not on the allow list` | The master has switched on the key requirement; your callsign is not enabled. | Ask the operator to create your callsign (Section 4.3). |
+| HAMNET card: **refused** with "Rufzeichen temporaer gesperrt" | Your callsign is blocked on the master. | contact dl4qb@darc.de. |
 | HAMNET card: **disconnected** | The master is not reachable. | Check address and port, check the HAMNET VPN, open port 8093 in the firewall at the master. |
 | Mailbox status line shows `DL4QB-10`, but you belong to Master 2 | `bbs_sync target` was not changed or gnos was running during the change. | Section 3.4: quit gnos, change `[bbs_sync] target`, start. |
 | Mailbox sync: **not in MHeard** / "Sync skipped" | The master was not heard in the last 16 minutes. | Check whether the master sends a **beacon**; look at **Heard stations**. |
@@ -505,8 +520,8 @@ Also check the **Mailbox page** (`status: ready (DL6XYZ-10)`, see Section 3.4).
 - **Mailbox sync:** gnos syncs the subscribed rubrics with the mailbox of the
   master, in both directions.
 - **HAMNET:** fast data network of radio amateurs on TCP/IP.
-- **HAMNET key:** personal password for a callsign so that it may log in to the
-  HAMNET server.
+- **HAMNET key:** optional password for a callsign; normally not needed, only
+  with the key requirement of the HAMNET server.
 - **Beacon:** regular transmission of a station; through it, it is **heard** by
   others.
 - **Bridge:** function of the master that passes broadcasts between VHF/UHF and

@@ -1551,15 +1551,18 @@ export function portsPage(main) {
   const portsBox = el("div", { class: "stack" });
   const out = el("div");
   const hamnetBox = el("div", { class: "stack" });
+  const blockBox = el("div", { class: "stack" });
   let hamnetData = null;
+  let blockData = null;
   let lastHamnetLoad = 0;
+  let lastBlockLoad = 0;
   let reloadTimer = null;
 
   const setupHint = card("", null, el("p", { class: "msg msg-info" },
     el("span", { text: t("port.setup_hint") + " " }),
     el("a", { href: "#settings", text: t("port.setup_link") })));
 
-  main.replaceChildren(setupHint, portsBox, out, hamnetBox);
+  main.replaceChildren(setupHint, portsBox, out, hamnetBox, blockBox);
 
   const renderPorts = () => {
     const ports = (state.status && state.status.ports) || [];
@@ -1694,12 +1697,63 @@ export function portsPage(main) {
     renderHamnet();
   }
 
+  const doBlock = async (action, call) => {
+    const r = await api("/api/blocklist", { action, call });
+    if (!r.ok || r.data.ok === false) {
+      toast((r.data && r.data.error) || t("cmd.error"), "err");
+      return;
+    }
+    toast(t(action === "block" ? "blk.blocked" : "blk.unblocked", { call: r.data.call || call }), "ok");
+    loadBlocklist();
+  };
+
+  const renderBlocklist = () => {
+    if (page.destroyed) return;
+    if (!blockData || !blockData.enabled) {
+      blockBox.replaceChildren();
+      return;
+    }
+    const calls = blockData.calls || [];
+    const callInput = el("input", {
+      type: "text", class: "mono input-small", autocomplete: "off",
+      spellcheck: "false", placeholder: "DL0XYZ", "aria-label": t("blk.call")
+    });
+    const blockBtn = el("button", { class: "btn btn-danger btn-small", type: "submit", text: t("blk.block") });
+    blockBox.replaceChildren(card(t("blk.title"), "block",
+      el("p", { class: "hint", text: t("blk.hint") }),
+      table([t("blk.call"), t("blk.actions")],
+        calls.map((c) => el("tr", {},
+          el("td", { class: "call", text: c }),
+          el("td", {}, btn(t("blk.unblock"), () => confirmDialog(t("blk.unblock.q", { call: c }), t("blk.unblock"), () => doBlock("unblock", c)), "btn btn-small")))),
+        t("blk.none")),
+      el("form", { class: "segmented wrap-row", onsubmit: (ev) => {
+        ev.preventDefault();
+        const call = callInput.value.trim().toUpperCase();
+        if (!call) { callInput.focus(); return; }
+        confirmDialog(t("blk.block.q", { call }), t("blk.block"), async () => {
+          callInput.value = "";
+          await doBlock("block", call);
+        });
+      } }, el("label", { class: "muted", text: t("blk.call") }), callInput, blockBtn)));
+  };
+
+  async function loadBlocklist() {
+    if (page.destroyed) return;
+    lastBlockLoad = Date.now();
+    const res = await api("/api/blocklist");
+    if (!res.ok || page.destroyed) return;
+    blockData = res.data;
+    renderBlocklist();
+  }
+
   renderPorts();
   loadHamnet();
+  loadBlocklist();
   return {
     onStatus: () => {
       renderPorts();
       if (!page.destroyed && Date.now() - lastHamnetLoad >= 10000) loadHamnet();
+      if (!page.destroyed && Date.now() - lastBlockLoad >= 10000) loadBlocklist();
     },
     destroy: () => {
       page.destroyed = true;

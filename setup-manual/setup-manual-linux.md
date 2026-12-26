@@ -1,4 +1,4 @@
-<!-- setup-stand: 0.47.22 39a85f1d11 -->
+<!-- setup-stand: 0.47.79 f7dce93b6c -->
 # gnos-ng Handbuch: Setup für Linux
 
 **Setup Linux** · gnos-ng Version __VERSION__ · für Einsteiger
@@ -62,9 +62,11 @@ dein Funkzubehör bereit sind.
 - **HAMNET-Zugang (optional):** Das **HAMNET** ist ein schnelles Datennetz im
     Amateurfunk auf Basis von TCP/IP. Wenn du über ein HAMNET-VPN oder direkt
     im Heimnetz Zugang zur zentralen Station hast, kannst du gnos-ng auch
-    darüber verbinden. Den persönlichen **HAMNET-Schlüssel** erhältst du vom
-    Sysop (Betreiber) der zentralen Station; du kannst ihn aber auch später
-    noch nachtragen.
+    darüber verbinden. Ein **HAMNET-Schlüssel ist derzeit nicht nötig**: Die
+    zentrale Station nimmt dein Rufzeichen ohne Schlüssel an. Nur falls der
+    Betreiber eines Servers die Schlüsselpflicht eingeschaltet hat
+    (`require_key = yes`), brauchst du einen persönlichen Schlüssel vom Sysop;
+    du kannst ihn auch später noch nachtragen.
 
 ### 1.2 Was ist ohne Funkgerät möglich?
 
@@ -206,7 +208,7 @@ alle Fragen führt. Für automatisierte Abläufe oder Sonderfälle kennt
     - `--hamnet-host HOST`: Adresse der zentralen Station (Standard
         `dl4qb.ikev2.hamnet.cloud`).
     - `--hamnet-port PORT`: TCP-Port der zentralen Station (Standard `8093`).
-    - `--hamnet-key KEY`: HAMNET-Schlüssel vom Sysop der zentralen Station.
+    - `--hamnet-key KEY`: HAMNET-Schlüssel (optional; nur falls der Server einen verlangt).
 - **Funkgerät, Audio und PTT:**
     - `--serial DEVICE`: CAT-Schnittstelle, z. B. `/dev/ttyUSB0`.
     - `--baud BAUD`: CAT-Baudrate (Standard `19200`).
@@ -670,20 +672,22 @@ erscheinen folgende Schritte:
 - **Was tun?** Drücke **`Enter`**, um den Standardport **`8093`** zu
     übernehmen.
 
-4. **Persönlicher HAMNET-Schlüssel:**
+4. **HAMNET-Schlüssel (optional):**
 
 ![Eingabe des persönlichen HAMNET-Schlüssels](images/S_35_linux_hamnet_key.png)
 
-- **Frage:** ① `HAMNET key from the sysop of the central station (empty = none):`
-- **Was tun?** Gib deinen persönlichen Schlüssel ein (im Bild ist
-    `EXAMPLE-KEY` nur eine Attrappe; bei der echten Eingabe bleiben die
-    Zeichen aus Sicherheitsgründen unsichtbar).
-- **Pflicht / Standard:** **Optional.** Hast du noch keinen Schlüssel, drücke
-    `Enter` – du kannst ihn später jederzeit in der Weboberfläche unter
-    **Station → Funk-Ports & Modem** nachtragen.
-- Wenn du einen Schlüssel eingibst, prüft `setup.sh` sofort die Verbindung
-    zur zentralen Station und meldet `HAMNET: the central station answers.`
-    oder eine Warnung (`HAMNET not reachable.`).
+- **Frage:** ① `HAMNET key (optional - only if the server requires one; empty = none):`
+- **Was tun?** Drücke normalerweise einfach **`Enter`**: Die zentrale Station
+    ist offen und braucht keinen Schlüssel. Nur wenn der Betreiber des Servers
+    die Schlüsselpflicht eingeschaltet hat, gibst du deinen persönlichen
+    Schlüssel ein (im Bild ist `EXAMPLE-KEY` nur eine Attrappe; bei der echten
+    Eingabe bleiben die Zeichen aus Sicherheitsgründen unsichtbar).
+- **Pflicht / Standard:** **Optional, Standard leer.** Einen Schlüssel kannst
+    du später jederzeit in der Weboberfläche unter **Station → Funk-Ports &
+    Modem** nachtragen.
+- Danach prüft `setup.sh` die Verbindung zur zentralen Station – auch ohne
+    Schlüssel – und meldet `HAMNET: the central station answers.` oder eine
+    Warnung (`HAMNET not reachable.`).
 
 Danach fragt das Setup nur noch nach der Weboberfläche (Abschnitt 3.8) und
 beendet die Einrichtung.
