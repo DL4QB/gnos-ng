@@ -1,4 +1,4 @@
-<!-- setup-stand: 0.47.81 4293f4c83b -->
+<!-- setup-stand: 0.47.81 fcfbc48a8c -->
 # gnos-ng Handbuch: Setup für Windows
 
 **Setup Windows** · gnos-ng Version __VERSION__ · für Einsteiger
@@ -59,7 +59,7 @@ sind.
 Du kannst gnos-ng auch auf einem Rechner ohne angeschlossenes Funkgerät
 nutzen. Der Assistent bietet dafür zwei Betriebsarten an:
 
-> <small>**Hinweis zu „MeshCom only“:** Der **volle Funktionsumfang** von gnos-ng – Postfach, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung – steht mit einer **UKW- oder HAMNET-Verbindung (auch HAMNET per VPN)** zur Verfügung. In diesem Zusammenspiel ist **MeshCom hervorragend integriert**. Wer gnos-ng nur mit MeshCom betreibt, sollte sich bewusst sein, dass in dieser Betriebsart nur ein eingeschränkter Teil der Funktionen verfügbar ist; der volle Funktionsumfang setzt eine UKW- oder HAMNET-Anbindung voraus.</small>
+> <span style="font-size: 0.92em">**Hinweis zu „MeshCom only“:** Der **volle Funktionsumfang** von gnos-ng – Postfach, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung – steht mit einer **UKW- oder HAMNET-Verbindung (auch HAMNET per VPN)** zur Verfügung. In diesem Zusammenspiel ist **MeshCom hervorragend integriert**. Wer gnos-ng nur mit MeshCom betreibt, sollte sich bewusst sein, dass in dieser Betriebsart nur ein eingeschränkter Teil der Funktionen verfügbar ist; der volle Funktionsumfang setzt eine UKW- oder HAMNET-Anbindung voraus.</span>
 
 - **MeshCom only:** Du verbindest gnos-ng ausschließlich mit deinem eigenen
     MeshCom-Knoten im Heimnetz. Du brauchst kein Funkgerät, keine Soundkarte
