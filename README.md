@@ -56,9 +56,9 @@
 >
 > **Fast nichts manuell konfigurieren:** Im Wesentlichen nur das eigene **Rufzeichen** eintragen (Funkgerät/Schnittstelle werden automatisch erkannt bzw. ausgewählt) — **Mailbox, Mail-Abholung, Rundrufe, Medien-Pinnwand und Convers** arbeiten mit **DB0SEP** als eigentlicher Mailbox zusammen.
 
-> ### ℹ️ Hinweis zu „MeshCom only“
+> ### ℹ️ Hinweis zu MeshCom
 >
-> Der **volle Funktionsumfang** von gnos-ng – Postfach, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung – steht mit einer **UKW- oder HAMNET-Verbindung (auch HAMNET per VPN)** zur Verfügung. In diesem Zusammenspiel ist **MeshCom hervorragend integriert**. Wer gnos-ng nur mit MeshCom betreibt, sollte sich bewusst sein, dass in dieser Betriebsart nur ein eingeschränkter Teil der Funktionen verfügbar ist; der volle Funktionsumfang setzt eine UKW- oder HAMNET-Anbindung voraus.
+> GNOS-NG ist kein weiterer MeshCom-Client, sondern eine netzübergreifende Kommunikations- und Experimentierplattform, in der MeshCom ein fester Bestandteil ist. Die reine MeshCom-Nutzung ist möglich, jedoch funktional eingeschränkt. Sein volles Potenzial entfaltet GNOS-NG über regionale UKW-Verbindungen und insbesondere über HAMNET (auch via DARC-VPN).
 
 <table>
   <tr>
@@ -401,9 +401,9 @@ Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Stati
 >
 > **Almost nothing to configure manually:** In essence, just enter your own **callsign** (radio/interface are detected or selected automatically) — **mailbox, mail retrieval, broadcasts, media board and Convers** work with **DB0SEP** as the actual mailbox.
 
-> ### ℹ️ Note on "MeshCom only"
+> ### ℹ️ Note on MeshCom
 >
-> The **full feature set** of gnos-ng – mailbox, BBS, broadcasts, Convers, files/media and complete mail delivery – is available with a **VHF/UHF or HAMNET connection (including HAMNET via VPN)**. In this combination, **MeshCom is excellently integrated**. If you run gnos-ng with MeshCom only, please be aware that only a limited subset of functions is available in this mode; the full feature set requires a VHF/UHF or HAMNET connection.
+> GNOS-NG is not just another MeshCom client, but a cross-network communication and experimentation platform in which MeshCom is an integral part. Using MeshCom alone is possible but functionally limited. GNOS-NG unfolds its full potential over regional VHF/UHF links and especially over HAMNET (also via DARC VPN).
 
 <table>
   <tr>
