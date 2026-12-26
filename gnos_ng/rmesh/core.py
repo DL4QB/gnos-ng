@@ -127,7 +127,7 @@ class MeshCore:
                              clock=clock, rng=self._rng, cfg=s.dsr())
         self._seq: dict[str, int] = {}
         self._known: dict[str, float] = {}     # Grundruf -> Zeit: nimmt am Mesh teil
-        self._down: set[tuple[str, str]] = set()
+        self._down: set[tuple[str, str, str]] = set()
         self._hello_state: dict[str, dict] = {}
         self._hello_k: dict[str, int] = {}
         self._bidir_state: dict[tuple[str, str], bool] = {}
@@ -242,7 +242,7 @@ class MeshCore:
                     f"({removed} route(s) removed)"
                 )
         with self._lock:
-            self._down.discard((self.own, nb.call))
+            self._down.discard((self.own, nb.call, medium))
             self._bidir_state[(nb.call, medium)] = now_bidir
         if is_new or prev_bidir != now_bidir:
             self._mark_medium_changed(medium)
@@ -458,7 +458,7 @@ class MeshCore:
         """DSR-Timer, Ablauf und Linkausfall-Erkennung."""
         self.dsr.tick()
         for call, medium in self.neighbors.expire():
-            self._link_down(call)
+            self._link_down(call, medium)
             with self._lock:
                 self._bidir_state.pop((call, medium), None)
             self._mark_medium_changed(medium)
@@ -480,7 +480,7 @@ class MeshCore:
                 _, interval_s = mf.parse_flags(nb.flags)
                 fail = 3.0 * (interval_s if interval_s is not None else self.settings.hello_interval)
             if now - nb.last_hello > fail:
-                if self._link_down(nb.call):
+                if self._link_down(nb.call, nb.medium):
                     self._mark_medium_changed(nb.medium)
 
     def link_alive(self, base: str, medium: str) -> int:
@@ -491,15 +491,41 @@ class MeshCore:
         for call in calls:
             count += self.routes.refresh_via(call, medium)
             with self._lock:
-                self._down.discard((self.own, call))
+                self._down.discard((self.own, call, medium))
         return count
 
-    def _link_down(self, call: str) -> bool:
-        key = (self.own, call)
+    def _fail_s(self, nb) -> float:
+        if self.settings.neighbor_fail > 0:
+            return self.settings.neighbor_fail
+        _, interval_s = mf.parse_flags(nb.flags)
+        return 3.0 * (interval_s if interval_s is not None
+                      else self.settings.hello_interval)
+
+    def _other_medium_alive(self, call: str, medium: str) -> bool:
+        """Lebt derselbe Link (Grundrufzeichen) auf einem anderen Medium?"""
+        base = (call or "").upper().split("-")[0]
+        now = self._clock()
+        for nb in self.neighbors.neighbors():
+            if nb.medium == medium or nb.heard_only or nb.last_hello <= 0.0:
+                continue
+            if nb.call.upper().split("-")[0] != base:
+                continue
+            if now - nb.last_hello <= self._fail_s(nb):
+                return True
+        return False
+
+    def _link_down(self, call: str, medium: str = "") -> bool:
+        med = (medium or "").upper()
+        key = (self.own, call, med)
         with self._lock:
             if key in self._down:
                 return False
             self._down.add(key)
+        if med and self._other_medium_alive(call, med):
+            # Derselbe Link lebt ueber ein anderes Medium (z. B. UKW-Eintrag
+            # abgelaufen, HAMNET-Nachbar/Client aktiv): kein Linkausfall, kein
+            # RERR, keine Routensperre (sonst Dauer-RERR alle 10 s).
+            return False
         self.dsr.link_failed(self.own, call)
         return True
 
@@ -507,10 +533,10 @@ class MeshCore:
         """Zustellung zu einem Nachbarn ist gescheitert: Link sperren, RERR senden."""
         call = (call or "").upper()
         base = call.split("-")[0]
-        hit = [nb.call for nb in self.neighbors.neighbors()
+        hit = [(nb.call, nb.medium) for nb in self.neighbors.neighbors()
                if nb.call == call or (not call.count("-") and nb.call.split("-")[0] == base)]
-        for name in hit:
-            self._link_down(name)
+        for name, med in hit:
+            self._link_down(name, med)
         return bool(hit)
 
     # -- Suche und Anzeige ---------------------------------------------

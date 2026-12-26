@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.68 – 26.12.2026
+
+- Mesh-Routing: abgelaufener Nachbar auf einem Medium meldet keinen RERR und sperrt keine Routen, wenn der Link ueber ein anderes Medium aktiv ist.
+
 ## 0.47.67 – 26.12.2026
 
 - HAMNET-Server laesst Digipeat-Rahmen eines angemeldeten Knotens mit fremder Quelle zu, wenn der Knoten mit H-Bit im AX.25-Pfad steht; sonst verworfen.

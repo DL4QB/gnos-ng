@@ -9,6 +9,10 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.68 – 26.12.2026
+
+- Mesh-Routing meldet einen abgelaufenen Nachbarn auf einem Medium nicht mehr als Linkausfall (RERR) und sperrt keine Routen, wenn derselbe Link über ein anderes Medium aktiv ist; dadurch endet die Dauer-RERR-Schleife (z. B. alter UKW-Eintrag bei lebendem HAMNET-Client, `dauerhaft alle 10 s`).
+
 ## 0.47.67 – 26.12.2026
 
 - HAMNET-Server lässt AX.25-Digipeat-Rahmen eines angemeldeten Knotens mit fremder Quelle durch, wenn der Knoten selbst mit H-Bit im Digipeater-Pfad steht (z. B. Rückantwort eines UKW-Clients über einen HAMNET-Knoten); fremde Quelle ohne diesen Pfad bleibt verworfen.
