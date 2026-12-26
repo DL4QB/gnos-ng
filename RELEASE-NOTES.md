@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.82 – 26.12.2026
+
+- MeshCom-Serverlisten kommen aus nodes.json (Epoch-Zeiten, Status); aeltere Server nutzen weiter nodes.html als Rueckfall.
+- Die Listen ruft nur die Mailserver-Zentrale ab; normale Stationen starten keinen Abruf und keine HTTP-Verbindung.
+- Abfrage alle 30 min bleibt (1-h-Fenster minus 30-min-Beacon); Standard-URLs auf OE-JSON und DL-Hostname/IP umgestellt, Migration fuer bestehende INIs.
+
 ## 0.47.81 – 26.12.2026
 
 - MeshCom: max. 3 Mail-Einlieferungen je Grundrufzeichen in 15 min (m:, mi:, gm:), danach Hinweis; HAMNET/UKW bleiben unbegrenzt.

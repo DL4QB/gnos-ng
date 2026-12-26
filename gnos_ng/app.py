@@ -8909,8 +8909,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
     def cmd_meshlist(self, args: list[str]) -> None:
         pres = self.mesh_presence
         if pres is None:
-            self.system("MeshCom server lists off (MeshCom off or [meshcom] presence = no).",
-                        "warn")
+            self.system("MeshCom server lists not active on this station.", "warn")
             return
         for line in pres.summary():
             self.win.add(f"Server list: {line}", "info")
@@ -11380,6 +11379,13 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             except Exception as exc:
                 self.log.warning("MeshCom stop failed: %s", exc)
             self.meshcom = None
+        pres = getattr(self, "mesh_presence", None)
+        if pres is not None:
+            try:
+                pres.stop()
+            except Exception as exc:
+                self.log.warning("MeshCom presence stop failed: %s", exc)
+            self.mesh_presence = None
         self.mesh_stream = None
         if self.cfg.getbool("meshcom", "enabled", False) and not self.simple_ui:
             if not any(w.transport == "mesh" for w in self.windows):
@@ -11395,8 +11401,13 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
 
     def _start_mesh_presence(self) -> None:
         """MeshCom-Serverlisten periodisch abfragen (Online-Status entfernter
-        Stationen fuer die Mail-Zustellung per Mesh)."""
+        Stationen fuer die Mail-Zustellung per Mesh).
+
+        Nur die Mailserver-Zentrale (``hub_mode``) holt die Listen; normale
+        Stationen starten weder Thread noch HTTP-Versuch."""
         if getattr(self, "mesh_presence", None) is not None:
+            return
+        if not self.hub_mode():
             return
         if not (self.cfg.getbool("meshcom", "presence", True)
                 and self.cfg.getbool("meshcom", "mail_via_mesh", True)):

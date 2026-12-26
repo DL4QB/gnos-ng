@@ -1937,13 +1937,14 @@ mail_submit_window = 900
 ; output in the mesh in blocks (w = more, del = delete)
 page_lines = 3
 forward_timeout = 900
-; MeshCom server lists (column LASTTIME): a remote station heard neither on
-; HF nor in the stream gets its mail via DM if a list shows it active within
-; presence_max_age s. Fetched every presence_interval s. Addresses comma
-; separated (a base address is completed to .../nodes.html). Default
-; 3600 s = beacon interval of the nodes (30 min) + fetch interval.
+; MeshCom server lists (nodes.json, older servers nodes.html): a remote
+; station heard neither on HF nor in the stream gets its mail via DM if a
+; list shows it active within presence_max_age s. Fetched every
+; presence_interval s only by the mail server hub. Addresses comma separated
+; (a base address is completed to .../nodes.json). Default 3600 s = beacon
+; interval of the nodes (30 min) + fetch interval (1800 s).
 presence = yes
-presence_urls = https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html
+presence_urls = https://meshcom.oevsv.at/nodes.json | http://meshcom.oevsv.at/nodes.json, http://meshcom.hamnet.network/nodes.json | http://192.68.17.26/nodes.json
 presence_interval = 1800
 presence_max_age = 3600
 ; seconds for one server-list request
@@ -3076,7 +3077,7 @@ function Add-MissingMeshKeys([string]$Text) {
             "page_lines" = "3"
             "forward_timeout" = "900"
             "presence" = "yes"
-            "presence_urls" = "https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html"
+            "presence_urls" = "https://meshcom.oevsv.at/nodes.json | http://meshcom.oevsv.at/nodes.json, http://meshcom.hamnet.network/nodes.json | http://192.68.17.26/nodes.json"
             "presence_interval" = "1800"
             "presence_max_age" = "3600"
             "presence_timeout" = "20"

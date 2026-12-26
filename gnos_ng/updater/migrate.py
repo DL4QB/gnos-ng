@@ -388,6 +388,54 @@ def _step_presence_http_fallback(ctx):
     return "presence_urls updated"
 
 
+def _step_presence_json(ctx):
+    """[meshcom] presence_urls: alte Standard-HTML-Adressen auf nodes.json
+    umstellen (Server 4.40).  Eigene Benutzerwerte bleiben unveraendert."""
+    path = Path(ctx["config"])
+    if not path.is_file():
+        return "no config"
+    old_full = ("https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, "
+                "https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html")
+    old_34 = "https://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html"
+    old_oe = "https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html"
+    old_dl = "https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html"
+    new_full = ("https://meshcom.oevsv.at/nodes.json | http://meshcom.oevsv.at/nodes.json, "
+                "http://meshcom.hamnet.network/nodes.json | http://192.68.17.26/nodes.json")
+    new_oe = ("https://meshcom.oevsv.at/nodes.json | "
+              "http://meshcom.oevsv.at/nodes.json")
+    new_dl = ("http://meshcom.hamnet.network/nodes.json | "
+              "http://192.68.17.26/nodes.json")
+    mapping = {old_full: new_full, old_34: new_full,
+               old_oe: new_oe, old_dl: new_dl}
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    sec = _sections(lines).get("meshcom")
+    if not sec:
+        return "no [meshcom] section"
+    start, end, _keys = sec
+    changed = False
+    for i in range(start + 1, end):
+        m = re.match(r"^(\s*presence_urls\s*=\s*)([^;#\r\n]*)(.*)$", lines[i], re.IGNORECASE)
+        if m:
+            raw_val = m.group(2)
+            new_val = mapping.get(raw_val.strip())
+            if new_val is not None:
+                trail = raw_val[len(raw_val.rstrip()):]
+                lines[i] = m.group(1) + new_val + trail + m.group(3)
+                changed = True
+            break
+    if not changed:
+        return "nothing to change"
+    mode = path.stat().st_mode & 0o777
+    trailing = nl if raw.endswith(("\n", "\r")) else ""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes((nl.join(lines) + trailing).encode("utf-8"))
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+    return "presence_urls updated to nodes.json"
+
+
 def _step_clear_technik_default(ctx):
     """Alte bbs_sync.ini-Vorgabe (rubrics = Technik) bei Bestandsstationen leeren.
 
@@ -458,6 +506,7 @@ STEPS = [
     ("0.47.37", "MeshCom presence HTTP fallback", _step_presence_http_fallback),
     ("0.47.42", "Clear old default Technik BBS subscription", _step_clear_technik_default),
     ("0.47.78", "1:1 chat relay on by default", _step_chat_relay_on),
+    ("0.47.82", "MeshCom presence nodes.json", _step_presence_json),
 ]
 
 

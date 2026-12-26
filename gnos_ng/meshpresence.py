@@ -1,24 +1,30 @@
 """MeshCom-Serverlisten: wer ist im MeshCom-Netz online?
 
 Die MeshCom-Server (z. B. https://meshcom.oevsv.at/ und
-http://192.68.17.26/) zeigen unter ``nodes.html`` alle Knoten mit dem
-Zeitpunkt ihres letzten Pakets (Spalte ``LASTTIME``).  gnos fragt die
-Listen in festen Abstaenden ab (Standard 30 min) und nutzt sie als dritte
-Quelle fuer die Mail-Zustellung per MeshCom-DM: Eine entfernte Station,
-die weder auf HF noch im UDP-Strom des eigenen Knotens gehoert wurde,
-ist ueber das Internet-Gateway des Knotens trotzdem erreichbar, wenn sie
-laut Serverliste kuerzlich aktiv war.  So wird nicht blind an
-ausgeschaltete Stationen gesendet.
+http://meshcom.hamnet.network/) liefern seit Server 4.40 unter
+``nodes.json`` alle Knoten mit dem Zeitpunkt ihres letzten Pakets als
+Unix-Epoch (``generated`` und ``list[].time``).  Aeltere Server haben nur
+``nodes.html`` (Spalte ``LASTTIME``).  gnos fragt die Listen in festen
+Abstaenden ab (Standard 30 min) und nutzt sie als dritte Quelle fuer die
+Mail-Zustellung per MeshCom-DM: Eine entfernte Station, die weder auf HF
+noch im UDP-Strom des eigenen Knotens gehoert wurde, ist ueber das
+Internet-Gateway des Knotens trotzdem erreichbar, wenn sie laut Serverliste
+kuerzlich aktiv war.  So wird nicht blind an ausgeschaltete Stationen
+gesendet.  Die Listen ruft nur die Mailserver-Zentrale ab (``hub_mode`` in
+``app._start_mesh_presence``).
 
-Die Seiten sind HTML ohne dokumentierte Schnittstelle.  Ausgewertet
-werden nur die Spalten ``LASTTIME`` und ``CALL`` (per Kopfzeile gesucht)
-sowie die Serverzeit aus ``REGISTERED (...) JJJJ-MM-TT hh:mm:ss``; das
-Alter eines Eintrags ergibt sich als Serverzeit minus ``LASTTIME`` und ist
-damit unabhaengig von der Zeitzone.
+Die JSON-Schnittstelle ist ein undokumentiertes Dashboard-Internum; HTML
+dient nur als Rueckfall fuer aeltere Server.  Beim HTML werden die Spalten
+``LASTTIME`` und ``CALL`` (per Kopfzeile gesucht) sowie die Serverzeit aus
+``REGISTERED (...)`` oder ``license check omitted (...)`` gelesen; das Alter
+eines Eintrags ergibt sich als Serverzeit minus ``LASTTIME`` und ist damit
+unabhaengig von der Zeitzone.
 """
 from __future__ import annotations
 
 import html
+import json
+import math
 import re
 import ssl
 import threading
@@ -32,14 +38,17 @@ _ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
 _CELL_RE = re.compile(r"<t[hd][^>]*>(.*?)</t[hd]>", re.S | re.I)
 _TAG_RE = re.compile(r"<[^>]+>")
 _STAMP_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}:\d{2})")
-_REF_RE = re.compile(r"REGISTERED[^<]*?(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}:\d{2})", re.I)
+_REF_RE = re.compile(
+    r"(?:REGISTERED|license check omitted)[^<]*?(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}:\d{2})",
+    re.I)
 _CALL_RE = re.compile(r"^[A-Z0-9]{1,6}(-\d{1,2})?$")
 
-# Je Liste Alternativen mit "|": die erste erreichbare gilt (https vor http,
-# falls ein Server wie 192.68.17.26 nur HTTP anbietet).
+# Je Liste Alternativen mit "|": die erste erreichbare gilt.  Die JSON-Endpunkte
+# der neuen Server sind kleiner/robuster als die HTML-Tabelle; DL bietet kein
+# HTTPS an, deshalb Hostname und Direkt-IP als HTTP-Alternativen.
 DEFAULT_URLS = (
-    "https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, "
-    "https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html"
+    "https://meshcom.oevsv.at/nodes.json | http://meshcom.oevsv.at/nodes.json, "
+    "http://meshcom.hamnet.network/nodes.json | http://192.68.17.26/nodes.json"
 )
 
 
@@ -92,8 +101,68 @@ def parse_nodes_html(text: str) -> tuple[Optional[datetime], dict[str, datetime]
     return ref, nodes
 
 
+def _epoch(value) -> Optional[float]:
+    """Endliche, positive Unix-Epoch-Zahl oder None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number <= 0:
+        return None
+    return number
+
+
+def parse_nodes_json(text: str) -> tuple[Optional[datetime], dict[str, datetime]]:
+    """Liefert (Serverzeit, {RUFZEICHEN: letzte Aktivitaet}) einer nodes.json.
+
+    Top-Level ``generated`` und ``list[].time`` sind Unix-Epoch-Sekunden.
+    Fehlt ``generated`` (oder ist es ungueltig), bleibt die Serverzeit None;
+    der Aufrufer nimmt dann die lokale Abrufzeit.  Ungueltige Zeilen werden
+    uebersprungen, bei doppelten Rufzeichen gewinnt der juengste Zeitpunkt.
+    Wirft ``ValueError``, wenn keine Knotenliste erkannt wird.
+    """
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"invalid JSON: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("list"), list):
+        raise ValueError("no node list in JSON (list missing)")
+    generated = _epoch(data.get("generated"))
+    ref = None
+    if generated is not None:
+        try:
+            ref = datetime.fromtimestamp(generated)
+        except (OverflowError, OSError, ValueError):
+            ref = None
+    nodes: dict[str, datetime] = {}
+    for row in data["list"]:
+        if not isinstance(row, dict):
+            continue
+        call = str(row.get("call", "")).strip().upper()
+        if not _CALL_RE.match(call):
+            continue
+        stamp = _epoch(row.get("time"))
+        if stamp is None:
+            continue
+        try:
+            ts = datetime.fromtimestamp(stamp)
+        except (OverflowError, OSError, ValueError):
+            continue
+        if call not in nodes or ts > nodes[call]:
+            nodes[call] = ts
+    if not nodes:
+        raise ValueError("list is empty")
+    return ref, nodes
+
+
+def parse_nodes(text: str) -> tuple[Optional[datetime], dict[str, datetime]]:
+    """Erkennt das Format (JSON oder HTML) am Inhalt."""
+    if (text or "").lstrip().startswith("{"):
+        return parse_nodes_json(text)
+    return parse_nodes_html(text)
+
+
 def normalize_url(url: str) -> str:
-    """Basisadresse -> Knotenliste (``https://host/`` -> ``https://host/nodes.html``).
+    """Basisadresse -> Knotenliste (``https://host/`` -> ``https://host/nodes.json``).
     Ohne Schema wird https angenommen (siehe ``expand_url``)."""
     url = url.strip()
     if not url:
@@ -103,8 +172,15 @@ def normalize_url(url: str) -> str:
     parts = urllib.parse.urlsplit(url)
     path = parts.path or "/"
     if path.endswith("/"):
-        path += "nodes.html"
+        path += "nodes.json"
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
+
+
+def _html_fallback_url(url: str) -> Optional[str]:
+    """``.../nodes.json`` -> ``.../nodes.html`` fuer aeltere Server, sonst None."""
+    if url.lower().endswith("/nodes.json"):
+        return url[:-len("nodes.json")] + "nodes.html"
+    return None
 
 
 def expand_url(url: str) -> list[str]:
@@ -221,8 +297,18 @@ class PresenceList:
                 self._set_status(key, False, "; ".join(errors)[:400], t)
 
     def _load(self, url: str, t: float) -> dict[str, float]:
-        text = self._fetch(url)
-        ref, nodes = parse_nodes_html(text)
+        try:
+            text = self._fetch(url)
+            ref, nodes = parse_nodes(text)
+        except Exception:
+            # Aeltere Server kennen nodes.json noch nicht: gleiche Basis als
+            # nodes.html versuchen.  Bei expliziten HTML-Adressen gibt es
+            # keinen zweiten Versuch.
+            fallback = _html_fallback_url(url)
+            if fallback is None:
+                raise
+            text = self._fetch(fallback)
+            ref, nodes = parse_nodes_html(text)
         if not nodes:
             raise ValueError("list is empty")
         ref_epoch = ref.timestamp() if ref else None

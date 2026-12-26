@@ -384,13 +384,15 @@ DEFAULTS: dict[str, dict[str, str]] = {
         # Vorsatz fuer eigene Zeilen in Mesh Live (z. B. DL4QB-2), leer = keiner.
         "live_prefix": "",
         "stream_file": "",
-        # MeshCom-Serverlisten (nodes.html, Spalte LASTTIME): dritte Quelle
-        # fuer Mail per MeshCom-DM an entfernte Stationen (nach HF-MHeard
-        # und UDP-Strom).  Listen kommagetrennt, Alternativen einer Liste mit
-        # "|" (die erste erreichbare gilt, z. B. https vor http); eine
-        # Basisadresse wie https://host/ wird zu https://host/nodes.html
-        # ergaenzt, ohne Schema wird erst https, dann http versucht.
-        # HTTPS nutzt geprueftes TLS.
+        # MeshCom-Serverlisten (nodes.json, aeltere Server nodes.html): dritte
+        # Quelle fuer Mail per MeshCom-DM an entfernte Stationen (nach
+        # HF-MHeard und UDP-Strom).  Listen kommagetrennt, Alternativen einer
+        # Liste mit "|" (die erste erreichbare gilt, z. B. https vor http);
+        # eine Basisadresse wie https://host/ wird zu https://host/nodes.json
+        # ergaenzt, ohne Schema wird erst https, dann http versucht.  Abgefragt
+        # wird nur auf der Mailserver-Zentrale; Intervall 1800 s = 1-h-Fenster
+        # (presence_max_age) minus Beacon-Intervall (30 min).  HTTPS nutzt
+        # geprueftes TLS.
         # Mail per Mesh: erst genau die adressierte SSID, sonst beliebige
         # SSID desselben Rufzeichens (die SSID ist im Mesh egal).
         "mail_any_ssid": "yes",
@@ -457,7 +459,7 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "page_lines": "3",
         "forward_timeout": "900",
         "presence": "yes",
-        "presence_urls": "https://meshcom.oevsv.at/nodes.html | http://meshcom.oevsv.at/nodes.html, https://192.68.17.26/nodes.html | http://192.68.17.26/nodes.html",
+        "presence_urls": "https://meshcom.oevsv.at/nodes.json | http://meshcom.oevsv.at/nodes.json, http://meshcom.hamnet.network/nodes.json | http://192.68.17.26/nodes.json",
         "presence_interval": "1800",
         "presence_max_age": "3600",
         "presence_timeout": "20",
