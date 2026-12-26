@@ -201,7 +201,7 @@ class NeighborTable:
                 self.stats["ignored"] += 1
             return None
         if medium != "UKW":
-            if medium in ("HAMNET", "KW"):
+            if (medium or "").upper().split(":", 1)[0] in ("HAMNET", "KW"):
                 # Gespiegelte Frames duerfen keine UKW-Nachbarschaft erzeugen
                 with self._lock:
                     self.stats["ignored"] += 1
@@ -270,6 +270,12 @@ class NeighborTable:
                 n = self._table.get((call, m))
                 if n is not None:
                     return n
+            # portgetrennte HAMNET-Medien (Kaskade): HAMNET:<PORT> -
+            # den frischesten (bidirektionalen) Eintrag nehmen
+            cands = [n for (c, m), n in self._table.items()
+                     if c == call and str(m).startswith("HAMNET:")]
+            if cands:
+                return max(cands, key=lambda n: (bool(n.bidir), n.last_heard))
             return None
 
     def neighbors(self) -> list:
@@ -387,7 +393,9 @@ class NeighborTable:
                     continue
                 call = _normalize_call(rec.get("call", ""))
                 medium = rec.get("medium", "")
-                if not _valid_call(call) or medium not in ("UKW", "HAMNET", "KW"):
+                if not _valid_call(call) or not (
+                        medium in ("UKW", "HAMNET", "KW")
+                        or str(medium).startswith("HAMNET:")):
                     continue
                 n = Neighbor(
                     call=call, medium=medium,

@@ -1131,7 +1131,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/radio/connect":
             self._result(app.web_connect(str(body.get("call", ""))[:20],
                                          str(body.get("port", ""))[:40],
-                                         str(body.get("via", ""))[:40]))
+                                         str(body.get("via", ""))[:40],
+                                         relay=bool(body.get("relay", False))))
         elif path == "/api/mail/send":
             reply = body.get("reply_to")
             res = pages.mailbook_send(

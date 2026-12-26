@@ -146,7 +146,7 @@ class MeshCore:
             return False
         medium = (medium or "").upper()
         msg = mf.parse_any(text)
-        if msg is None or medium not in self.media or not direct:
+        if msg is None or not self._medium_enabled(medium) or not direct:
             self._count("ignored")
             return True
         src = (src or "").upper()
@@ -156,6 +156,13 @@ class MeshCore:
         else:
             self.dsr.handle(msg, src, port, medium)
         return True
+
+    def _medium_enabled(self, medium: str) -> bool:
+        """Medium aktiv?  Portgetrennte HAMNET-Medien (HAMNET:<PORT>, Kaskade)
+        zaehlen zur Familie HAMNET."""
+        medium = (medium or "").upper()
+        return medium in self.media or (
+            medium.split(":", 1)[0] == "HAMNET" and "HAMNET" in self.media)
 
     # -- Wer nimmt am Mesh teil? -----------------------------------------
     KNOWN_KEEP = 7 * 86400.0
@@ -212,7 +219,7 @@ class MeshCore:
     def observe_frame(self, src: str, port: str, medium: str, direct: bool) -> None:
         """Beliebigen Frame eines echten Funkports passiv beobachten."""
         medium = (medium or "").upper()
-        if medium == "HAMNET":
+        if medium.split(":", 1)[0] == "HAMNET":
             self._count("mirror_ignored")
         self.neighbors.observe_frame((src or "").upper(), port, medium, direct)
 
@@ -245,8 +252,8 @@ class MeshCore:
         with self._lock:
             self._down.discard((self.own, nb.call, medium))
             self._bidir_state[(nb.call, medium)] = now_bidir
-        self.dsr.link_up(self.own, nb.call)
-        self.dsr.link_up(nb.call, self.own)
+        self.dsr.link_up(self.own, nb.call, medium)
+        self.dsr.link_up(nb.call, self.own, medium)
         if is_new or prev_bidir != now_bidir:
             self._mark_medium_changed(medium)
         if is_new and self.settings.fast_hello:
@@ -306,7 +313,7 @@ class MeshCore:
                 floor = s.hello_interval * n / s.hello_density
                 reason = "density"
         floor = min(3600.0, floor)
-        max_med = s.hello_max_hamnet if medium == "HAMNET" else s.hello_max_ukw
+        max_med = s.hello_max_hamnet if medium.split(":", 1)[0] == "HAMNET" else s.hello_max_ukw
         cap = min(3600.0, max(floor, max_med))
         return (floor, cap, reason)
 
@@ -495,8 +502,8 @@ class MeshCore:
             count += self.routes.refresh_via(call, medium)
             with self._lock:
                 self._down.discard((self.own, call, medium))
-            self.dsr.link_up(self.own, call)
-            self.dsr.link_up(call, self.own)
+            self.dsr.link_up(self.own, call, medium)
+            self.dsr.link_up(call, self.own, medium)
         return count
 
     def _fail_s(self, nb) -> float:
@@ -510,8 +517,13 @@ class MeshCore:
         """Lebt derselbe Link (Grundrufzeichen) auf einem anderen Medium?"""
         base = (call or "").upper().split("-")[0]
         now = self._clock()
+        fam = (medium or "").upper().split(":", 1)[0]
         for nb in self.neighbors.neighbors():
             if nb.medium == medium or nb.heard_only or nb.last_hello <= 0.0:
+                continue
+            # Portgetrennte HAMNET-Medien (Kaskade) sind verschiedene Kanaele,
+            # kein Ersatzmedium: nur UKW vs. HAMNET zaehlt als anderes Medium.
+            if str(nb.medium).upper().split(":", 1)[0] == fam:
                 continue
             if nb.call.upper().split("-")[0] != base:
                 continue
@@ -531,7 +543,7 @@ class MeshCore:
             # abgelaufen, HAMNET-Nachbar/Client aktiv): kein Linkausfall, kein
             # RERR, keine Routensperre (sonst Dauer-RERR alle 10 s).
             return False
-        self.dsr.link_failed(self.own, call)
+        self.dsr.link_failed(self.own, call, med or None)
         return True
 
     def note_link_failure(self, call: str) -> bool:

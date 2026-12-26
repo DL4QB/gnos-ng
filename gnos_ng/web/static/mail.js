@@ -341,7 +341,19 @@ async function mailbookDialog() {
         data.contacts.splice(index, 1); draw();
       } }))));
     lists.replaceChildren(...data.lists.map((item, index) => el("div", { class: "list-row" },
-      el("span", { text: `${item.name} — ${item.calls.join(", ")}` }),
+      el("input", {
+        type: "text", class: "input-small", value: item.name || "",
+        maxlength: "60", "aria-label": t("mail.list.name"),
+        oninput: (ev) => { item.name = ev.target.value; },
+      }),
+      el("input", {
+        type: "text", class: "mono", value: (item.calls || []).join(", "),
+        placeholder: "DL4QB, DF4QB-1", "aria-label": t("mail.list.calls"),
+        oninput: (ev) => {
+          item.calls = ev.target.value.split(/[,;\s]+/)
+            .map((call) => call.trim().toUpperCase()).filter(Boolean);
+        },
+      }),
       el("button", { class: "btn btn-small btn-danger", type: "button", text: t("mail.remove"), onclick: () => {
         data.lists.splice(index, 1); draw();
       } }))));

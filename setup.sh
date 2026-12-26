@@ -957,7 +957,7 @@ PY
         ini_out="$(upgrade_ini_config "$stage" "$ini_path")" || die "Cannot stage configuration."
         echo "  Configuration updated: $real_ini"
         if echo "$ini_out" | grep -q "HAMNET_NO_KEY"; then
-            echo "  HAMNET: no key yet - enter it later in the web interface (Radio ports)"
+            echo "  HAMNET: no key set (optional - only needed if the server requires one)"
         fi
         run_upgrade_questions "$old_ver" "$ini_path" "$had_web_enabled" || die "Cannot stage setup settings."
         if [ "$had_web_enabled" = "yes" ] && python3 - "$ini_path" <<'PY'
@@ -2003,9 +2003,9 @@ if [ "$HAMNET" = yes ]; then
         read -r -p "TCP port [$HAMNET_PORT]: " answer
         HAMNET_PORT="${answer:-$HAMNET_PORT}"
         if [ -n "$HAMNET_KEY" ]; then
-            read -r -s -p "HAMNET key from the sysop of the central station (Enter = keep existing, - = none): " answer
+            read -r -s -p "HAMNET key (optional; Enter = keep existing, - = none): " answer
         else
-            read -r -s -p "HAMNET key from the sysop of the central station (empty = none): " answer
+            read -r -s -p "HAMNET key (optional - only if the server requires one; empty = none): " answer
         fi
         echo
         if [ "$answer" = "-" ]; then
@@ -2015,26 +2015,27 @@ if [ "$HAMNET" = yes ]; then
         fi
     fi
     [[ "$HAMNET_PORT" =~ ^[0-9]+$ ]] || die "Invalid HAMNET port '$HAMNET_PORT'."
+    echo "  Checking $HAMNET_HOST:$HAMNET_PORT (name, HAMNET, gnos) ..."
     if [ -n "$HAMNET_KEY" ]; then
-        echo "  Checking $HAMNET_HOST:$HAMNET_PORT (name, HAMNET, gnos) ..."
         HAMNET_CHECK="$(cd "$HERE" && GNOS_HAMNET_SECRET="$HAMNET_KEY" python3 -m gnos_ng.hamnet check "$HAMNET_HOST" "$HAMNET_PORT" --call "$CALL" 2>>"$SETUP_LOG")" \
             && HAMNET_OK=yes || HAMNET_OK=no
-        dbg "hamnet check: $(echo "$HAMNET_CHECK" | tr '\n' ' ')"
-        while read -r level text; do
-            [ -n "$level" ] || continue
-            case "$level" in
-                OK) echo "  OK    $text" ;;
-                WARN) warn "$text" ;;
-                *) warn "$text" ;;
-            esac
-        done <<<"$HAMNET_CHECK"
-        if [ "$HAMNET_OK" = yes ]; then
-            echo "  HAMNET: the central station answers."
-        else
-            warn "HAMNET not reachable."
-        fi
     else
-        echo "  HAMNET: no key yet - enter it later in the web interface (Radio ports)"
+        HAMNET_CHECK="$(cd "$HERE" && python3 -m gnos_ng.hamnet check "$HAMNET_HOST" "$HAMNET_PORT" --call "$CALL" 2>>"$SETUP_LOG")" \
+            && HAMNET_OK=yes || HAMNET_OK=no
+    fi
+    dbg "hamnet check: $(echo "$HAMNET_CHECK" | tr '\n' ' ')"
+    while read -r level text; do
+        [ -n "$level" ] || continue
+        case "$level" in
+            OK) echo "  OK    $text" ;;
+            WARN) warn "$text" ;;
+            *) warn "$text" ;;
+        esac
+    done <<<"$HAMNET_CHECK"
+    if [ "$HAMNET_OK" = yes ]; then
+        echo "  HAMNET: the central station answers."
+    else
+        warn "HAMNET not reachable."
     fi
 fi
 
@@ -2942,6 +2943,9 @@ default = $PORTS_DEFAULT
 ; allow =
 ; modem = hamnet-server: keys per callsign "CALL:key, CALL:key" (python3 -m gnos_ng.hamnet newkey)
 ; secrets =
+; modem = hamnet-server: require_key = no (default; open for every valid callsign, valid keys still accepted)
+; or require_key = yes for the old allow/key requirement
+; require_key = no
 ; modem = hamnet: own key from the sysop of the central station
 ; secret =
 
@@ -3330,6 +3334,13 @@ ack_timeout = 21600
 resend_after = 1800
 ; how often at most
 max_resends = 2
+; route each HAMNET port separately as HAMNET:<PORT>; ONLY needed for a
+; cascade (several HAMNET ports on one node, e.g. client to a central station
+; plus own HAMNET server) - NOT needed with one HAMNET port (star), leave off
+hamnet_port_split = no
+; 1:1 text chat over node chains (FlexNet-style; default on; fallback to via remains
+; for old stations or if relay is not available)
+chat_relay = yes
 
 [images]
 enabled = yes

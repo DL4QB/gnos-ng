@@ -2481,6 +2481,7 @@ export function settingsPage(main, hooks) {
   const sevenPlusBox = el("div", { class: "stack" });
   const ukwBox = el("div", { class: "stack" });
   const ukwCard = card(t("set.ukw.title"), "radio", ukwBox);
+  const meshRouteBox = el("div", { class: "stack" });
   const backupBox = el("div", { class: "stack" });
   main.replaceChildren(
     ...[
@@ -2489,6 +2490,7 @@ export function settingsPage(main, hooks) {
       el("div", { class: "split" }, card(t("set.appearance"), "sun", themeBox), card(t("set.password"), "key", pwBox)),
       el("div", { class: "split" }, card(t("set.session.title"), "clock", sessionBox), meshBox),
       ukwCard,
+      card(t("set.meshroute.title"), "mesh", meshRouteBox),
       el("div", { class: "split" }, card(t("set.media.title"), "image", mediaBox), card(t("set.7plus.title"), "file", sevenPlusBox)),
       card(t("set.backup.title"), "download", backupBox),
       ...(SHOW_CONFIG ? [cardWithActions(t("set.config"), "settings", filter, pathLine,
@@ -2941,6 +2943,7 @@ export function settingsPage(main, hooks) {
     renderConfig();
     page.ukwState = ukwRes.ok ? ukwRes.data : { available: false };
     renderUkw();
+    renderMeshRoute();
     loadMesh();
   }
   function renderUkw() {
@@ -3034,6 +3037,55 @@ export function settingsPage(main, hooks) {
         const lines = (r.data && r.data.lines) || [{ text: t("cmd.error"), tag: "warn" }];
         out.replaceChildren(outputLines(lines));
         return { ok: false, errors: lines.map((x) => Array.isArray(x) ? x[0] : x.text || x) };
+      },
+    });
+  }
+  function renderMeshRoute() {
+    const sec = page.sections.find((s) => s.name === "mesh_route");
+    const key = sec && sec.keys.find((k) => k.key === "hamnet_port_split");
+    let initial = !!(key && ["yes", "true", "1", "on"].includes(String(key.value).toLowerCase()));
+    const chk = el("input", { type: "checkbox", checked: initial,
+      "aria-label": t("set.meshroute.split") });
+    const relayKey = sec && sec.keys.find((k) => k.key === "chat_relay");
+    let initialRelay = !!(relayKey && ["yes", "true", "1", "on"].includes(String(relayKey.value).toLowerCase()));
+    const relayChk = el("input", { type: "checkbox", checked: initialRelay,
+      "aria-label": t("set.meshroute.relay") });
+    const out = el("div", { class: "form-out" });
+    chk.addEventListener("change", updateSaveButton);
+    relayChk.addEventListener("change", updateSaveButton);
+    meshRouteBox.replaceChildren(el("div", { class: "stack" },
+      el("label", { class: "mesh-toggle" }, chk, el("span", { text: t("set.meshroute.split") })),
+      el("p", { class: "muted", text: t("set.meshroute.hint") }),
+      el("label", { class: "mesh-toggle" }, relayChk, el("span", { text: t("set.meshroute.relay") })),
+      el("p", { class: "muted", text: t("set.meshroute.relay.hint") }),
+      el("p", { class: "msg msg-info", text: t("set.meshroute.warning") }),
+      out));
+    registerSaveParticipant({
+      id: "meshroute", label: t("set.meshroute.title"),
+      dirty: () => chk.checked !== initial || relayChk.checked !== initialRelay,
+      validate: async () => ({ ok: true, errors: [] }),
+      save: async () => {
+        const changes = [];
+        if (chk.checked !== initial) {
+          changes.push({ k: "hamnet_port_split", val: chk.checked ? "yes" : "no",
+            apply: (v) => { if (key) key.value = v; initial = chk.checked; } });
+        }
+        if (relayChk.checked !== initialRelay) {
+          changes.push({ k: "chat_relay", val: relayChk.checked ? "yes" : "no",
+            apply: (v) => { if (relayKey) relayKey.value = v; initialRelay = relayChk.checked; } });
+        }
+        for (const item of changes) {
+          const r = await api("/api/config/set", { section: "mesh_route", key: item.k, value: item.val });
+          if (r.ok && r.data.ok) {
+            item.apply(item.val);
+          } else {
+            const lines = (r.data && r.data.lines) || [{ text: t("cmd.error"), tag: "warn" }];
+            out.replaceChildren(outputLines(lines));
+            return { ok: false, errors: lines.map((x) => Array.isArray(x) ? x[0] : x.text || x) };
+          }
+        }
+        out.replaceChildren(el("p", { class: "msg msg-ok", text: t("set.meshroute.saved") }));
+        return { ok: true };
       },
     });
   }

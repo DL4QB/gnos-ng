@@ -34,6 +34,14 @@ def _valid_call(call) -> bool:
     return bool(_CALL_RE.match(_normalize_call(call)))
 
 
+def _scope_medium(medium) -> "str | None":
+    """Medium fuer RERR-/Blocksperren: nur portgetrennte HAMNET-Medien
+    (HAMNET:<PORT>, Kaskade) werden getrennt gesperrt; UKW/HAMNET bleiben
+    wie bisher medienuebergreifend (0.47.68-Verhalten)."""
+    m = (medium or "").upper()
+    return m if m.startswith("HAMNET:") else None
+
+
 @dataclass
 class DsrConfig:
     """Konfiguration der DSR-Engine (siehe Spec Abschnitt 1)."""
@@ -161,9 +169,9 @@ class DsrEngine:
         self._push(now + self._jitter(), key,
                    ("rrep", nh, orig, rid, path, flags, port, stat))
 
-    def _enqueue_rerr_fwd(self, ttl, a, b, now) -> None:
-        key = f"rerr:{a}:{b}"
-        self._push(now + self._jitter(), key, ("rerr", ttl, a, b))
+    def _enqueue_rerr_fwd(self, ttl, a, b, now, medium=None) -> None:
+        key = f"rerr:{a}:{b}:{medium or ''}"
+        self._push(now + self._jitter(), key, ("rerr", ttl, a, b, medium))
 
     def _process_queue(self, now) -> None:
         while self._queue and self._queue[0][0] <= now:
@@ -183,7 +191,7 @@ class DsrEngine:
                 self._send_rrep(nh, orig, rid, path, flags, port)
                 self.stats[stat] += 1
             elif kind == "rerr":
-                _, ttl, a, b = action
+                _, ttl, a, b = action[:4]
                 self._send_rerr(ttl, a, b)
                 self.stats["rerr_fwd"] += 1
 
@@ -521,10 +529,11 @@ class DsrEngine:
         self._rrep_seen_add(dkey, now)
         self._enqueue_rrep(prev, orig, rid, path, flags, port, now, "rrep_fwd")
 
-    def _rerr_allowed(self, a, b, now) -> bool:
+    def _rerr_allowed(self, a, b, now, medium=None) -> bool:
         """Backoff je Kante: 1. Meldung sofort, dann rerr_min_interval, verdoppelt
-        bis rerr_backoff_max (Sturmschutz)."""
-        st = self._rerr_state.get((a, b))
+        bis rerr_backoff_max (Sturmschutz).  medium (Kaskade) trennt die
+        portgetrennten HAMNET-Medien."""
+        st = self._rerr_state.get((a, b, medium))
         if st is None:
             return True
         last, count = st
@@ -532,10 +541,10 @@ class DsrEngine:
         gap = min(gap, max(self.cfg.rerr_backoff_max, self.cfg.rerr_min_interval))
         return now - last >= gap
 
-    def _rerr_note(self, a, b, now) -> None:
-        st = self._rerr_state.get((a, b))
+    def _rerr_note(self, a, b, now, medium=None) -> None:
+        st = self._rerr_state.get((a, b, medium))
         if st is None:
-            self._rerr_state[(a, b)] = [now, 1]
+            self._rerr_state[(a, b, medium)] = [now, 1]
         else:
             st[0] = now
             st[1] = min(st[1] + 1, 30)
@@ -545,22 +554,27 @@ class DsrEngine:
             times.popleft()
         return len(times) < max(1, int(limit))
 
-    def link_up(self, a, b) -> None:
+    def link_up(self, a, b, medium=None) -> None:
         """Link lebt wieder (HELLO/Verbindung): RERR-Backoff der Kante zuruecksetzen."""
         a = _normalize_call(a)
         b = _normalize_call(b)
+        medium = _scope_medium(medium)
         with self._lock:
-            self._rerr_state.pop((a, b), None)
+            self._rerr_state.pop((a, b, medium), None)
 
     def _handle_rerr(self, msg, src, port, medium, now) -> None:
         a = _normalize_call(msg.a)
         b = _normalize_call(msg.b)
+        # Ein RERR-Frame traegt kein Medium.  Deshalb gilt er fuer die Kante
+        # (a, b) mediumuebergreifend (Sperre, Backoff, Weiterleitung wie
+        # bisher); nur lokale Linkausfaelle (link_failed) sind portgenau.
+        med = None
         ttl = msg.ttl if isinstance(msg.ttl, int) else 0
         if not _valid_call(a) or not _valid_call(b) or a == b:
             return
-        if not self._rerr_allowed(a, b, now):
+        if not self._rerr_allowed(a, b, now, med):
             return
-        n = self.routes.block_link(a, b, self.cfg.block_s)
+        n = self.routes.block_link(a, b, self.cfg.block_s, med)
         self.stats["rerr_rx"] += 1
         if a == self.own:
             return      # eigene Meldung kommt zurueck: nicht noch einmal weiterreichen
@@ -569,25 +583,26 @@ class DsrEngine:
                                         self.cfg.rerr_fwd_rate_max, now):
                 self.stats["rerr_limited"] += 1
                 return
-            self._rerr_note(a, b, now)
+            self._rerr_note(a, b, now, med)
             self._rerr_fwd_times.append(now)
-            self._enqueue_rerr_fwd(ttl - 1, a, b, now)
+            self._enqueue_rerr_fwd(ttl - 1, a, b, now, med)
 
     # -- Linkfehler ------------------------------------------------------
-    def link_failed(self, a, b) -> None:
+    def link_failed(self, a, b, medium=None) -> None:
         a = _normalize_call(a)
         b = _normalize_call(b)
+        med = _scope_medium(medium)
         now = self._now()
         with self._lock:
             if not _valid_call(a) or not _valid_call(b) or a == b:
                 return
-            self.routes.block_link(a, b, self.cfg.block_s)
-            if not self._rerr_allowed(a, b, now):
+            self.routes.block_link(a, b, self.cfg.block_s, med)
+            if not self._rerr_allowed(a, b, now, med):
                 return
             if not self._rerr_window_ok(self._rerr_times, self.cfg.rerr_rate_max, now):
                 self.stats["rerr_limited"] += 1
                 return
-            self._rerr_note(a, b, now)
+            self._rerr_note(a, b, now, med)
             self._rerr_times.append(now)
             self._send_rerr(self.cfg.rerr_ttl, a, b)
             self.stats["rerr_tx"] += 1

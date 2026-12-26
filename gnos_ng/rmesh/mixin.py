@@ -72,10 +72,35 @@ class RMeshMixin:
             names.add("HAMNET")
         return names
 
-    @staticmethod
-    def _rmesh_kind(port) -> str:
+    def _rmesh_kind(self, port) -> str:
+        """Mesh-Medium eines Ports.  Mit ``[mesh_route] hamnet_port_split = yes``
+        bekommt jeder HAMNET-Port ein eigenes Medium ``HAMNET:<PORTNAME>``.
+        Nur fuer eine Kaskade noetig (mehrere HAMNET-Ports an einem Knoten,
+        z. B. Client zu einer Zentrale und eigener HAMNET-Server); im
+        Normalbetrieb mit einem HAMNET-Port (Stern) NICHT benoetigt - dann
+        bleibt der Standard aus."""
         from ..web.state import port_kind
-        return port_kind(port)
+        kind = port_kind(port)
+        if kind == "HAMNET" and self._hamnet_split():
+            name = (getattr(port, "name", "") or "").strip().upper()
+            if name:
+                return "HAMNET:" + name
+        return kind
+
+    def _hamnet_split(self) -> bool:
+        try:
+            return self.cfg.getbool(SECTION, "hamnet_port_split", False)
+        except Exception:
+            return False
+
+    @staticmethod
+    def _rmesh_family(medium: str) -> str:
+        return (medium or "").upper().split(":", 1)[0]
+
+    def _rmesh_media_ok(self, kind: str) -> bool:
+        media = self._rmesh_media()
+        kind = (kind or "").upper()
+        return kind in media or (self._rmesh_family(kind) == "HAMNET" and "HAMNET" in media)
 
     def rmesh_stop(self) -> None:
         """Beim Beenden Zustand sichern (nie fatal)."""
@@ -101,13 +126,13 @@ class RMeshMixin:
             if frame.type == "UI" and mf.is_mesh_text(frame.text(300)):
                 assume_bidir = False
                 modem = getattr(getattr(port, "cfg", None), "modem", "")
-                if kind == "HAMNET" and modem == "hamnet-server":
+                if self._rmesh_family(kind) == "HAMNET" and modem == "hamnet-server":
                     try:
                         from ..hamnet import reachable_bases
                         assume_bidir = src.split("-")[0] in reachable_bases(port)
                     except Exception:
                         assume_bidir = False
-                elif kind == "HAMNET" and modem == "hamnet":
+                elif self._rmesh_family(kind) == "HAMNET" and modem == "hamnet":
                     # 0.47.72: Gemeinsamer HAMNET-Client-Kanal.  Der Server
                     # verteilt eigene Frames an alle angemeldeten Clients;
                     # Sender im Kanal sind daher bidirektional erreichbar,
@@ -132,14 +157,13 @@ class RMeshMixin:
 
     def _rmesh_send(self, text: str, port_name: Optional[str] = None) -> None:
         """Mesh-Frame als UI senden: auf einem Port oder auf allen HELLO-Ports."""
-        media = self._rmesh_media()
         data = text.encode("ascii", "replace")
         for pname, port in list(getattr(self, "ports", {}).items()):
             if port_name is not None and pname != port_name:
                 continue
             if not getattr(port, "running", False) or getattr(port, "tx_hold", False):
                 continue
-            if self._rmesh_kind(port) not in media or "ui" not in getattr(port, "caps", ()):
+            if not self._rmesh_media_ok(self._rmesh_kind(port)) or "ui" not in getattr(port, "caps", ()):
                 continue
             link = getattr(port, "link", None)
             if link is None:
@@ -154,14 +178,13 @@ class RMeshMixin:
             return
         core = self._rmesh_core
         mono = time.monotonic()
-        media = self._rmesh_media()
         for _pname in core.pop_hello_requests():
             # 0.47.72: Schnell-HELLO auf allen HELLO-Ports (auch anderen
             # Medien), damit entfernte Stationen neue 2-Hop-Routen sofort
             # lernen (z. B. UKW-Clients einen neuen HAMNET-Nachbarn).
             for other, port in list(getattr(self, "ports", {}).items()):
                 if (not getattr(port, "running", False)
-                        or self._rmesh_kind(port) not in media
+                        or not self._rmesh_media_ok(self._rmesh_kind(port))
                         or "ui" not in getattr(port, "caps", ())):
                     continue
                 due = self._rmesh_next.get(other)
@@ -172,7 +195,7 @@ class RMeshMixin:
             if not getattr(port, "running", False):
                 continue
             kind = self._rmesh_kind(port)
-            if kind not in media or "ui" not in getattr(port, "caps", ()):
+            if not self._rmesh_media_ok(kind) or "ui" not in getattr(port, "caps", ()):
                 continue
             due = self._rmesh_next.get(pname)
             if due is None:
@@ -182,7 +205,7 @@ class RMeshMixin:
             if mono < due:
                 continue
             # HAMNET ist TCP: kein belegter Kanal, eine offene Verbindung stoert nicht
-            wired = kind == "HAMNET"
+            wired = self._rmesh_family(kind) == "HAMNET"
             if getattr(port, "tx_hold", False) or (not wired and (
                     getattr(port, "dcd", "") == "busy" or self._link_connected(port))):
                 self._rmesh_next[pname] = mono + random.uniform(*BUSY_RETRY)
@@ -240,9 +263,10 @@ class RMeshMixin:
                     continue
                 if getattr(getattr(port, "cfg", None), "modem", "") != "hamnet-server":
                     continue
+                medium = self._rmesh_kind(port)
                 for base in reachable_bases(port):
                     try:
-                        core.link_alive(base, "HAMNET")
+                        core.link_alive(base, medium)
                     except Exception:
                         pass
         except Exception:
@@ -254,7 +278,7 @@ class RMeshMixin:
             if not getattr(port, "running", False):
                 continue
             kind = self._rmesh_kind(port)
-            if kind not in self._rmesh_media():
+            if not self._rmesh_media_ok(kind):
                 continue
             for slot in list(getattr(port, "slots", None) or []):
                 link = getattr(slot, "link", None)
@@ -297,6 +321,126 @@ class RMeshMixin:
     def _rmesh_chat_on(self) -> bool:
         return bool(getattr(self, "_rmesh_on", False)
                     and self.cfg.getbool(SECTION, "chat_routing", True))
+
+    def _rmesh_relay_on(self) -> bool:
+        return bool(getattr(self, "_rmesh_on", False)
+                    and self.cfg.getbool(SECTION, "chat_relay", True))
+
+    def rmesh_relay_routes(self, dest: str) -> list:
+        """Passende Mesh-Routen fuer 1:1-Chat-Relay ohne MAX_DIGIS-Deckel.
+
+        Nur Routen mit mindestens 2 Hops bis ``settings.max_hops`` (Standard 16);
+        direkte Nachbarn (``hops < 2``) werden ignoriert.  Clients duerfen Ziel
+        sein, aber keine Zwischenstation (``path[:-1]``).
+        """
+        if not self._rmesh_relay_on():
+            return []
+        try:
+            dest_u = (dest or "").strip().upper()
+            if not dest_u:
+                return []
+            cands = self._rmesh_routes_for(dest_u)
+            if not cands or any(route.hops < 2 for route in cands):
+                return []
+            core = self._rmesh_core
+            max_hops = max(2, int(getattr(core.settings, "max_hops", 16) or 16))
+            max_alt = max(1, self.cfg.getint(SECTION, "max_alternatives", 3))
+            out, seen = [], set()
+            for route in cands:
+                if route.hops < 2 or route.hops > max_hops:
+                    continue
+                intermediates = list(route.path[:-1])
+                if not intermediates:
+                    continue
+                if any(core.is_client(str(call)) for call in intermediates):
+                    continue
+                try:
+                    for call in intermediates:
+                        ax25.parse_call(str(call))
+                except ValueError:
+                    continue
+                key = tuple(intermediates)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append({
+                    "intermediates": intermediates,
+                    "target": dest_u,
+                    "medium": route.medium,
+                    "source": route.source,
+                    "hops": route.hops,
+                    "first_hop": route.next_hop,
+                    "path": list(route.path),
+                })
+                if len(out) >= max_alt:
+                    break
+            return out
+        except Exception:
+            self.log.exception("mesh routing: relay routes failed")
+            return []
+
+    def rmesh_relay_next_port(self, call: str) -> str:
+        """Portname fuer einen direkt erreichbaren naechsten Relay-Hop."""
+        if not getattr(self, "_rmesh_on", False):
+            return ""
+        want = (call or "").strip().upper()
+        if want.endswith("-0"):
+            want = want[:-2]
+        if not want:
+            return ""
+        want_base = want.split("-", 1)[0]
+
+        def _port_ok(port_name: str) -> bool:
+            if not port_name:
+                return False
+            port = getattr(self, "ports", {}).get(port_name)
+            if port is None or not getattr(port, "running", False):
+                return False
+            if hasattr(self, "_usable_ports"):
+                usable = {getattr(p, "name", "") for p in self._usable_ports()}
+                if port_name not in usable:
+                    return False
+            if getattr(port, "link_mode", "") != "ax25":
+                return False
+            if hasattr(self, "_has_cap") and self._has_cap("vara", port):
+                return False
+            return True
+
+        try:
+            core = getattr(self, "_rmesh_core", None)
+            if core is not None:
+                cands = []
+                for nb in core.neighbors.neighbors():
+                    if getattr(nb, "heard_only", False) or not getattr(nb, "port", ""):
+                        continue
+                    nb_call = (getattr(nb, "call", "") or "").strip().upper()
+                    if nb_call == want:
+                        exact = 1
+                    elif nb_call.split("-", 1)[0] == want_base:
+                        exact = 0
+                    else:
+                        continue
+                    if not _port_ok(nb.port):
+                        continue
+                    cands.append((
+                        1 if getattr(nb, "bidir", False) else 0,
+                        exact,
+                        float(getattr(nb, "last_heard", 0.0)),
+                        nb.port,
+                    ))
+                if cands:
+                    cands.sort(reverse=True)
+                    return cands[0][3]
+            mheard = getattr(self, "mheard", None)
+            if mheard is not None:
+                entry = mheard.get_exact(want) if hasattr(mheard, "get_exact") else None
+                if entry is None and hasattr(mheard, "get"):
+                    entry = mheard.get(want)
+                if entry and getattr(entry, "port", "") and _port_ok(entry.port):
+                    return entry.port
+        except Exception:
+            pass
+        return ""
 
     def rmesh_chat_routes(self, dest: str) -> list:
         """Passende Mesh-Routen als AX.25-Digipeaterpfad (max. MAX_DIGIS).
@@ -915,10 +1059,9 @@ class RMeshMixin:
         if not limited:
             self._rmesh_kick_at = mono
             self._rmesh_core.hello_reset()
-            media = self._rmesh_media()
             for pname, port in list(getattr(self, "ports", {}).items()):
                 kind = self._rmesh_kind(port)
-                if (not getattr(port, "running", False) or kind not in media
+                if (not getattr(port, "running", False) or not self._rmesh_media_ok(kind)
                         or "ui" not in getattr(port, "caps", ())
                         or getattr(port, "tx_hold", False)):
                     continue
@@ -944,12 +1087,12 @@ class RMeshMixin:
         return self._rmesh_core.find(call, reason="manual")
 
     def rmesh_snapshot(self) -> dict:
-        media = self._rmesh_media()
         ports = []
         for pname, port in getattr(self, "ports", {}).items():
             kind = self._rmesh_kind(port)
             if kind:
-                ports.append({"name": pname, "kind": kind, "hello": kind in media})
+                ports.append({"name": pname, "kind": kind,
+                              "hello": self._rmesh_media_ok(kind)})
         if not self._rmesh_on:
             return {"enabled": False, "own_call": (self.cfg.local_call or "").upper(),
                     "ports": ports, "neighbors": [], "routes": [], "down_links": [],

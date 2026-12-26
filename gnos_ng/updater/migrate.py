@@ -135,6 +135,40 @@ def _step_ax25_air(ctx):
     return ", ".join(changes)
 
 
+def _step_chat_relay_on(ctx):
+    """[mesh_route] chat_relay = no auf yes setzen (0.47.78).
+
+    Der 1:1-Chat nutzt standardmaessig die Relay-Knotenkette; alte Stationen
+    im Pfad fallen automatisch auf via zurueck.  Fehlende Schluessel setzt
+    der Nachtrag aus DEFAULTS (dort ebenfalls yes)."""
+    path = Path(ctx["config"])
+    if not path.is_file():
+        return "no config"
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    sec = _sections(lines).get("mesh_route")
+    if not sec:
+        return "nothing to do"
+    changed = False
+    for i in range(sec[0], sec[1]):
+        swapped = _swap_value(lines[i], "chat_relay", "no", "yes")
+        if swapped is not None:
+            lines[i] = swapped
+            changed = True
+    if not changed:
+        return "nothing to do"
+    tmp = path.with_name(path.name + ".gnos-update")
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(nl.join(lines) + nl)
+    try:
+        os.chmod(tmp, path.stat().st_mode & 0o777)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return "chat_relay no->yes"
+
+
 def _step_mesh_timing(ctx):
     """[mesh_route]: alte Standardzeiten durch die neuen ersetzen.
 
@@ -423,6 +457,7 @@ STEPS = [
     ("0.47.29", "Digipeat on by default", _step_digipeat_on),
     ("0.47.37", "MeshCom presence HTTP fallback", _step_presence_http_fallback),
     ("0.47.42", "Clear old default Technik BBS subscription", _step_clear_technik_default),
+    ("0.47.78", "1:1 chat relay on by default", _step_chat_relay_on),
 ]
 
 

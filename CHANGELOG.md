@@ -9,6 +9,26 @@ fünf kurze Punkte. Ältere Details bleiben in der Git-Historie dieser Datei.
 
 - Interne Umzugswerkzeuge übertragen Installation und Nutzdaten mit SQLite-Online-Sicherungen, Inhaltsprüfung und wiederholbarem Nachsync. Startsperren schützen die vorbereitete Zielinstanz.
 
+## 0.47.78 – 26.12.2026
+
+- 1:1-Chat-Relay (FlexNet-nahe Knotenkette) ist jetzt Standard (`[mesh_route] chat_relay = yes`; Update setzt alte `no`-Werte auf `yes`): bekannte Mesh-Routen werden bevorzugt hop-by-hop über die Zwischenknoten aufgebaut, alte Stationen/Fehler fallen automatisch auf den Via-Digipeater-Pfad zurück.
+- Desktop-Chat startet bei fehlender Route automatisch eine DSR-Suche (wie gnos-mobile) und baut dann das Relay auf; manueller Digipeater-Weg hat Vorrang.
+- HAMNET: neue Server-Option `[port:hamnet] require_key` (Standard `no`): offen für jedes gültige Rufzeichen ohne Schlüssel; mitgelieferte gültige Schlüssel werden weiter akzeptiert und gemeldet, `require_key = yes` schaltet die alte Allow-/Key-Pflicht wieder ein. HAMNET-Clients verbinden auch ohne `secret`.
+- Web/Setup: HAMNET-Hinweis „Schlüssel optional“, Verteiler im Adressbuch (Postfach) nachträglich bearbeitbar (Name und Rufzeichenliste direkt änderbar), Beispiele angepasst; Tests Relay-Kaskade 4/6 Knoten und HAMNET offen/strikt.
+
+## 0.47.77 – 26.12.2026
+
+- 1:1-Chat über Knotenketten (FlexNet-nah): neue Option `[mesh_route] chat_relay` (Standard `no`; V1 nur Text): Ziel bestätigt den Aufbau, jeder Abschnitt ist eine eigene AX.25-Verbindung (Hop-to-Hop-ARQ), Zwischenknoten bleiben unsichtbar (2 Slots), Linkverlust baut die Kette ab, neuer Aufruf sucht eine neue Route; Fallback auf `via` bei Fehler oder alten Zielen.
+- Relay-Dienst unter Basisruf-15 mit `GNOS/1 RELAY OPEN/OK/FAIL/DATA/CLOSE`; `rmesh_relay_routes` ohne `MAX_DIGIS`-Deckel bis `max_hops` (Clients nicht als Transit), `rmesh_relay_next_port` mit Port-/Medienwahl je Abschnitt.
+- Web: Relay-Auswahl im Verbindungsdialog und in der Einstellungskarte „Mesh-Routing (HAMNET-Ports)“; `/api/radio/connect` reicht `relay` weiter; `chat_relay = no` in `setup.sh`, Windows-Setup und Beispiel-INIs.
+- Tests `tests/test_relay.py`, `tests/test_rmesh_relay.py`, `tests/test_relay_integration.py` (Kette UKW/HAMNET, Abbruch/Neustart, Via-Fallback).
+
+## 0.47.76 – 26.12.2026
+
+- Mesh-Routing: optionale Porttrennung für eine Kaskade (`[mesh_route] hamnet_port_split`, Standard `no`): jeder HAMNET-Port eines Knotens wird getrennt als Medium `HAMNET:<PORT>` geroutet (Nachbarn, Routen, Linkfehler, Digipeat/Via-Rückweg, Anzeige); im Normalbetrieb mit einem HAMNET-Port (Stern) nicht nötig, Standard bleibt abwärtskompatibel.
+- Web-Einstellungen: neue Karte „Mesh-Routing (HAMNET-Ports)“ mit Hinweis „nur für Kaskade, im Stern aus lassen“ und Neustarthinweis; `hamnet_port_split = no` samt Kommentar in `setup.sh`, Windows-Setup und Beispiel-INIs.
+- Abgleich nach Review: RERR (`E1`) trägt kein Medium und sperrt/drosselt die Kante mediumübergreifend, lokale Linkausfälle bleiben portgenau; `_other_medium_alive` vergleicht nur die Medium-Familie (UKW vs. HAMNET); Tests `tests/test_rmesh_port_split.py`.
+
 ## 0.47.75 – 26.12.2026
 
 - Via-Pfad und Digipeat bis 3 Digipeater (`MAX_DIGIS = 3`; Chat-Routing bis 4 Hops, Meldung „At most 3 digipeaters“).

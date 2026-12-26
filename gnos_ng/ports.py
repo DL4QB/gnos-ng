@@ -288,6 +288,8 @@ class PortConfig:
     # HAMNET-Server: Schluessel je Rufzeichen; Client: eigener Schluessel
     secrets: str = ""
     secret: str = ""
+    # HAMNET-Server: Schluesselpflicht (Standard aus = offen)
+    require_key: bool = False
 
 
 def caps_for_modem(modem: str) -> set[str]:
@@ -1019,7 +1021,7 @@ class RadioPort:
             kiss_port = p.kiss_port or DEFAULT_PORT
             self.transport = HamnetServer(
                 host=p.host, port=kiss_port, local_call=cfg.local_call,
-                allow=p.allow, secrets=p.secrets,
+                allow=p.allow, secrets=p.secrets, require_key=p.require_key,
                 on_packet=self.callback(app.on_transport_packet,
                                         keyword="radio_port"),
                 on_status=self.callback(app.on_kiss_status),
@@ -1043,26 +1045,16 @@ class RadioPort:
             elif modem == "direwolf":
                 # Klassischer Direwolf-Port: eigener command.
                 self._autostart_modem()
-            if modem == "hamnet" and not (p.secret or "").strip():
-                # HAMNET-Client ohne Schluessel: keine TCP-Verbindung, kein
-                # KissClient, kein Wiederverbinden.  Der Port bleibt "idle:
-                # no key", bis ueber die Weboberflaeche ein Schluessel gesetzt
-                # wird (set_hamnet_secret baut dann den KissClient auf).
-                self.transport = None
-                self.link_mode = "ax25"
+            self._start_hamnet_client(host, kiss_port)
+            self.link_mode = "ax25"
+            if modem == "direwolf":
+                app.system(f"Transport: KISS/TCP {host}:{kiss_port} "
+                           f"(Direwolf, port {p.name})")
+            elif modem == "hamnet":
                 app.system(f"Transport: HAMNET {host}:{kiss_port} "
-                           f"(port {p.name}, no key - idle)")
+                           f"(port {p.name})")
             else:
-                self._start_hamnet_client(host, kiss_port)
-                self.link_mode = "ax25"
-                if modem == "direwolf":
-                    app.system(f"Transport: KISS/TCP {host}:{kiss_port} "
-                               f"(Direwolf, port {p.name})")
-                elif modem == "hamnet":
-                    app.system(f"Transport: HAMNET {host}:{kiss_port} "
-                               f"(port {p.name})")
-                else:
-                    app.system(f"Transport: KISS/TCP {host}:{kiss_port}")
+                app.system(f"Transport: KISS/TCP {host}:{kiss_port}")
 
         if modem in ("mercury", "none"):
             from .mercury_link import MercuryLink
@@ -1204,6 +1196,16 @@ class RadioPort:
             pass
         if not own:
             return True
+        # 1:1-Chat-Relay (FlexNet-nah): Dienst-Adresse Basis-15, nur wenn
+        # [mesh_route] chat_relay = yes (sonst wie bisher ignorieren).
+        try:
+            if cfg.getbool("mesh_route", "chat_relay", False):
+                from .relay import relay_address
+                from . import ax25 as _ax25
+                rc = relay_address(cfg.local_call)
+                own.append(_ax25.parse_call(rc))
+        except Exception:
+            pass
         return any(frame.dst == addr for addr in own)
 
     def _slot_for_frame(self, frame) -> Optional[LinkSlot]:
@@ -1219,6 +1221,32 @@ class RadioPort:
 
     def _accept_sabm(self, frame) -> None:
         """Eingehenden SABM auf einen freien/neuen Slot legen, sonst DM."""
+        app = self.__dict__.get("app")
+        cfg = getattr(app, "cfg", None) if app is not None else None
+        relay = False
+        try:
+            if cfg is not None and cfg.getbool("mesh_route", "chat_relay", False):
+                from .relay import relay_address
+                if str(frame.dst) == relay_address(cfg.local_call):
+                    relay = True
+        except Exception:
+            relay = False
+        if relay:
+            slot = self.acquire_slot()
+            if slot is None:
+                self._reject_sabm(frame)
+                return
+            slot.purpose = "relay"
+            slot.busy = True
+            slot.link.local = frame.dst
+            hook = getattr(app, "_relay_incoming_slot", None)
+            if callable(hook):
+                try:
+                    hook(self, slot)
+                except Exception:
+                    pass
+            slot.link.handle_frame(frame)
+            return
         if self._is_box_address(frame.dst):
             slot = self.acquire_slot(box=True)
             if slot is not None:
@@ -2450,12 +2478,10 @@ class RadioPort:
                 link.transport = self.transport
 
     def set_hamnet_secret(self, secret: str) -> None:
-        """Eigenen Schluessel im Betrieb setzen/entfernen und sofort umschalten.
-
-        Ohne Schluessel baut der Port keine TCP-Verbindung auf ("idle: no
-        key").  Wird ein Schluessel gesetzt, entsteht der KissClient und
-        verbindet sofort; wird er entfernt, trennt der Port und geht zurueck
-        auf "no key"."""
+        """Eigenen Schluessel im Betrieb setzen/entfernen und sofort neu
+        anmelden.  Ein Schluessel ist optional: ohne Schluessel verbindet der
+        HAMNET-Client sofort (offener Server); ist einer gesetzt, wird er
+        beim Anmelden mitgeschickt."""
         secret = (secret or "").strip()
         self.cfg.secret = secret
         self._hamnet_last_err = ""
@@ -2463,19 +2489,9 @@ class RadioPort:
         self.hamnet_error = ""
         if self.cfg.modem != "hamnet":
             return
-        if not secret:
-            # Schluessel entfernt: Verbindung trennen, zurueck auf "no key".
-            transport = self.transport
-            if transport is not None:
-                try:
-                    transport.stop()
-                except Exception:
-                    pass
-                self.transport = None
-                self._update_link_transports()
-            return
-        # Schluessel gesetzt: KissClient ggf. nachholen und sofort verbinden.
         if self.transport is None:
+            if not getattr(self, "running", False):
+                return
             from .hamnet import DEFAULT_PORT
             kiss_port = self.cfg.kiss_port or DEFAULT_PORT
             self._start_hamnet_client(self.cfg.host, kiss_port)
@@ -2647,7 +2663,8 @@ class RadioPort:
         return self.dcd
 
     def _hamnet_no_key(self) -> bool:
-        """True, wenn dieser HAMNET-Client ohne Schluessel laeuft (kein TCP)."""
+        """True, wenn dieser HAMNET-Client ohne Schluessel arbeitet (erlaubt;
+        der Server entscheidet ueber die Schluesselpflicht)."""
         return (self.cfg.modem == "hamnet"
                 and not (getattr(self.cfg, "secret", "") or "").strip())
 
@@ -2655,13 +2672,10 @@ class RadioPort:
         """Kurze Beschreibung fuer ``status``/``ports`` (Phase 3, 6).
 
         AX.25-Ports zeigen ``links N/M: DL1ABC-1, DL2XYZ``; Mercury hat
-        genau einen Slot.  Ein HAMNET-Client ohne Schluessel zeigt
-        ``idle: no key``.
+        genau einen Slot.
         """
         active = self.active_links()
-        if self._hamnet_no_key():
-            state = "idle: no key"
-        elif active:
+        if active:
             peers = ", ".join((l.peer_call or "?") for l in active)
             state = f"links {len(active)}/{self.max_links}: {peers}"
         else:

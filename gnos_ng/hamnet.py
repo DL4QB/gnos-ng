@@ -13,8 +13,9 @@ Broadcasts, Baken, MHeard, Monitor.
   Kanal: Was ein Client sendet, geht in den eigenen AX.25-Stack und an alle
   anderen angemeldeten Clients; was die Station sendet, geht an alle.
 
-Zugang: alle IP-Adressen, aber nur Rufzeichen aus ``allow`` bzw. ``secrets``
-(Grundrufzeichen, jede SSID).  Das erste gueltige Quellrufzeichen bindet die
+Zugang: alle IP-Adressen.  Standardmaessig offen fuer jedes gueltige
+Rufzeichen (Schluesselpflicht aus, ``require_key = no``); mit
+``require_key = yes`` gilt wieder ``allow``/``secrets`` (siehe unten).  Das erste gueltige Quellrufzeichen bindet die
 Verbindung; spaetere Rahmen mit anderem Grundrufzeichen werden verworfen.
 Ausnahme Digipeat (Betreiber 26.12.2026): Reicht ein angemeldeter Knoten
 einen AX.25-Rahmen einer fremden Station weiter und steht dabei selbst mit
@@ -266,12 +267,17 @@ class HamnetServer:
                  version: str = "", send_timeout: float = 5.0,
                  secrets=None, login_timeout: float = LOGIN_TIMEOUT,
                  filter_ui=None,
-                 client_queue_size: int = CLIENT_SENDQ_MAX) -> None:
+                 client_queue_size: int = CLIENT_SENDQ_MAX,
+                 require_key: bool = False) -> None:
         self.host = host or "0.0.0.0"
         self.port = int(port or DEFAULT_PORT)
         self.local_call = local_call
         self.keys = parse_secrets(secrets)
         self.allow = parse_allow(allow) | set(self.keys)
+        # Schluesselpflicht: bei False ist HAMNET offen fuer jedes gueltige
+        # Rufzeichen; mitgelieferte (gueltige) Schluessel werden weiter
+        # akzeptiert und als "with key" gemeldet.
+        self.require_key = bool(require_key)
         self.login_timeout = float(login_timeout)
         self.on_packet = on_packet
         self.on_status = on_status or (lambda state, detail: None)
@@ -326,18 +332,24 @@ class HamnetServer:
         with self._lock:
             return [{"call": c.call, "addr": c.addr} for c in self._clients]
 
-    def set_access(self, allow, secrets) -> None:
-        """Zugangsliste und Schluessel im Betrieb ersetzen (Weboberflaeche).
+    def set_access(self, allow, secrets, require_key=None) -> None:
+        """Zugangsliste, Schluessel und Schluesselpflicht im Betrieb ersetzen.
 
         Angemeldete Verbindungen von Rufzeichen, die nicht mehr erlaubt
-        sind, werden getrennt."""
+        sind, werden getrennt; ohne Schluesselpflicht bleibt jede gueltige
+        Verbindung offen."""
         keys = parse_secrets(secrets)
         with self._lock:
             old_keys = self.keys
             self.keys = keys
             self.allow = parse_allow(allow) | set(keys)
-            gone = [c for c in self._clients if c.call and
-                    (c.call not in self.allow or old_keys.get(c.call) != keys.get(c.call))]
+            if require_key is not None:
+                self.require_key = bool(require_key)
+            if self.require_key:
+                gone = [c for c in self._clients if c.call and
+                        (c.call not in self.allow or old_keys.get(c.call) != keys.get(c.call))]
+            else:
+                gone = []
             for client in gone:
                 client.alive = False
         for client in gone:
@@ -411,10 +423,11 @@ class HamnetServer:
             self._listening.set()
             self.on_status("connected", f"listening on {self.host}:{self.bound_port}")
             if self.log:
-                self.log.info("HAMNET: listening on %s:%s, allowed: %s (with key: %s)",
+                self.log.info("HAMNET: listening on %s:%s, allowed: %s (with key: %s, require key: %s)",
                               self.host, self.bound_port,
                               ", ".join(sorted(self.allow)) or "nobody",
-                              ", ".join(sorted(self.keys)) or "none")
+                              ", ".join(sorted(self.keys)) or "none",
+                              "yes" if self.require_key else "no")
             while not self._stop.is_set():
                 try:
                     conn, addr = srv.accept()
@@ -559,26 +572,28 @@ class HamnetServer:
         base = frame.src.base.upper()
         if not client.call:
             with self._lock:
-                allowed, keys = self.allow, self.keys
-            if base not in allowed:
-                self.throttle.failed(client.ip)
-                self._reject(client, "not on the allow list",
-                             f"{frame.src} is not on the allow list")
-                return False
+                allowed, keys, require_key = self.allow, self.keys, self.require_key
             is_id = frame.type == "UI" and frame.dst.call == ID_DEST
             key = keys.get(base)
-            if key:
-                if not is_id:
-                    # Vor der Anmeldung (z. B. alte Rahmen aus der Sendeschlange)
-                    self.dropped += 1
-                    return True
-                got = parse_auth(frame.info)
-                want = auth_code(key, client.nonce, base)
-                if not got or not hmac.compare_digest(got.lower(), want):
+            got = parse_auth(frame.info) if is_id else ""
+            valid_key = bool(key and got and hmac.compare_digest(
+                got.lower(), auth_code(key, client.nonce, base)))
+            if require_key:
+                if base not in allowed:
                     self.throttle.failed(client.ip)
-                    self._reject(client, "authentication failed",
-                                 f"{frame.src} authentication failed (wrong or missing key)")
+                    self._reject(client, "not on the allow list",
+                                 f"{frame.src} is not on the allow list")
                     return False
+                if key:
+                    if not is_id:
+                        # Vor der Anmeldung (z. B. alte Rahmen aus der Sendeschlange)
+                        self.dropped += 1
+                        return True
+                    if not valid_key:
+                        self.throttle.failed(client.ip)
+                        self._reject(client, "authentication failed",
+                                     f"{frame.src} authentication failed (wrong or missing key)")
+                        return False
             # Bestaetigung vor dem ersten weitergeleiteten Rahmen (Vorrede)
             with self._lock:
                 if keys is not self.keys or not client.alive:
@@ -587,7 +602,10 @@ class HamnetServer:
                     return False
                 client.call = base
             self.throttle.success(client.ip)
-            how = "with key" if key else "without key"
+            if require_key:
+                how = "with key" if key else "without key"
+            else:
+                how = "with key" if valid_key else "without key"
             self._note(f"{frame.src} logged in from {client.addr} ({how})")
         elif not client.alive:
             return False

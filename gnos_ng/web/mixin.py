@@ -578,9 +578,10 @@ class WebMixin:
             return {"ok": False, "error": "window", "lines": []}
         return {"ok": True, "sent": bool(self.notify_local_typing(win))}
 
-    def web_connect(self, call: str, port: str = "", via: str = "") -> dict:
+    def web_connect(self, call: str, port: str = "", via: str = "",
+                    relay: bool = False) -> dict:
         """Funkverbindung aus dem Browser: ``c [port:]CALL [via DIGI[,DIGI]]``
-        in einem freien Funkfenster (dort erscheinen alle Meldungen)."""
+        bzw. ``c relay [port:]CALL`` in einem freien Funkfenster."""
         if self.simple_ui:
             return {"ok": False, "error": "profile", "window": None,
                     "lines": [("'c' does not exist in the MeshCom client.", "warn")]}
@@ -613,11 +614,13 @@ class WebMixin:
         # Ohne SSID: Basisruf (SSID 0) rufen.  GNOS-Stationen nehmen den
         # Basisruf zusaetzlich als 1:1-Chat-Adresse an (chat_base_alias).
         # Digipeater: Komma oder Leerzeichen getrennt, Pruefung macht ``c``
-        digis = [d for d in re.split(r"[\s,;]+", _clean(via).upper()) if d]
-        if any(not re.fullmatch(r"[A-Z0-9]{1,6}(-[0-9]{1,2})?", d) for d in digis):
-            return {"ok": False, "error": "via", "window": None,
-                    "lines": [("Invalid digipeater.", "warn")]}
-        via_arg = f" via {','.join(digis)}" if digis else ""
+        via_arg = ""
+        if not relay:
+            digis = [d for d in re.split(r"[\s,;]+", _clean(via).upper()) if d]
+            if any(not re.fullmatch(r"[A-Z0-9]{1,6}(-[0-9]{1,2})?", d) for d in digis):
+                return {"ok": False, "error": "via", "window": None,
+                        "lines": [("Invalid digipeater.", "warn")]}
+            via_arg = f" via {','.join(digis)}" if digis else ""
         win = next((w for w in list(self.windows) if self.web_window_kind(w) == "radio"
                     and (w.target or "").upper() == call
                     and w.status in ("connected", "calling", "incoming")), None)
@@ -627,7 +630,8 @@ class WebMixin:
         win = self._web_free_radio_window()
         if win is None:
             return {"ok": False, "error": "window", "window": None, "lines": []}
-        res = self.web_window_input(win.index, f":c {port + ':' if port else ''}{call}{via_arg}")
+        prefix = "relay " if relay else ""
+        res = self.web_window_input(win.index, f":c {prefix}{port + ':' if port else ''}{call}{via_arg}")
         target = next((w for w in list(self.windows) if self.web_window_kind(w) == "radio"
                        and (w.target or "").upper() == call), win)
         res["window"] = target.index

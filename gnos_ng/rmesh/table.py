@@ -65,7 +65,7 @@ class RouteTable:
         age_s = max(0.0, self._clock() - route.learned)
         return route.hops * 100 + (1.0 - route.quality) * 60 + age_s / 60.0
 
-    def _is_blocked(self, path) -> bool:
+    def _is_blocked(self, path, medium=None) -> bool:
         now = self._clock()
         for c in path:
             exp = self._block_nodes.get(c)
@@ -76,10 +76,14 @@ class RouteTable:
             exp = self._block_links.get((a, b))
             if exp is not None and exp > now:
                 return True
+            if medium:
+                exp = self._block_links.get((a, b, medium))
+                if exp is not None and exp > now:
+                    return True
         return False
 
     def _effective(self, route: Route) -> Route:
-        return replace(route, blocked=self._is_blocked(route.path))
+        return replace(route, blocked=self._is_blocked(route.path, route.medium))
 
     def _valid(self, route: Route) -> bool:
         return route.expires > self._clock()
@@ -185,7 +189,7 @@ class RouteTable:
         dest = _normalize_call(dest)
         with self._lock:
             routes = [r for r in self._routes.get(dest, [])
-                      if self._valid(r) and not self._is_blocked(r.path)]
+                      if self._valid(r) and not self._is_blocked(r.path, r.medium)]
             if not routes:
                 return None
             return min(routes, key=self.score)
@@ -198,7 +202,7 @@ class RouteTable:
         with self._lock:
             routes = [r for lst in self._routes.values() for r in lst
                       if r.dest.split("-")[0] == dest and self._valid(r)
-                      and not self._is_blocked(r.path)]
+                      and not self._is_blocked(r.path, r.medium)]
             return min(routes, key=self.score) if routes else None
 
     def alternatives(self, dest) -> list:
@@ -206,7 +210,7 @@ class RouteTable:
         dest = _normalize_call(dest)
         with self._lock:
             routes = [r for r in self._routes.get(dest, [])
-                      if self._valid(r) and not self._is_blocked(r.path)]
+                      if self._valid(r) and not self._is_blocked(r.path, r.medium)]
             return sorted(routes, key=self.score)
 
     def routes(self, include_blocked=False) -> list:
@@ -217,28 +221,35 @@ class RouteTable:
                 for r in routes:
                     if not self._valid(r):
                         continue
-                    if not include_blocked and self._is_blocked(r.path):
+                    if not include_blocked and self._is_blocked(r.path, r.medium):
                         continue
                     out.append(self._effective(r))
             return sorted(out, key=lambda r: (r.dest, self.score(r)))
 
-    def block_link(self, a, b, seconds) -> int:
-        """Kante a->b sperren; liefert Anzahl betroffener Routen."""
+    def block_link(self, a, b, seconds, medium=None) -> int:
+        """Kante a->b sperren; liefert Anzahl betroffener Routen.
+
+        ``medium`` (0.47.76, Kaskade): Sperre nur fuer dieses Medium
+        (portgetrennte HAMNET-Medien HAMNET:<PORT>); ohne Angabe global."""
         a = _normalize_call(a)
         b = _normalize_call(b)
+        medium = (medium or "").upper() or None
         now = self._clock()
         try:
             secs = max(0.0, float(seconds))
         except (TypeError, ValueError):
             secs = 0.0
         exp = now + secs
+        key = (a, b, medium) if medium else (a, b)
         with self._lock:
-            self._block_links[(a, b)] = max(self._block_links.get((a, b), 0.0), exp)
+            self._block_links[key] = max(self._block_links.get(key, 0.0), exp)
             if exp <= now:
                 return 0
             count = 0
             for routes in self._routes.values():
                 for r in routes:
+                    if medium and (r.medium or "").upper() != medium:
+                        continue
                     chain = [self.own_call] + list(r.path)
                     if any(chain[i] == a and chain[i + 1] == b
                            for i in range(len(chain) - 1)):
@@ -270,9 +281,13 @@ class RouteTable:
         now = self._clock()
         with self._lock:
             out = []
-            for (a, b), exp in sorted(self._block_links.items()):
+            for key, exp in sorted(self._block_links.items(), key=lambda kv: str(kv[0])):
                 if exp > now:
-                    out.append({"a": a, "b": b, "expires_in": exp - now})
+                    a, b = key[0], key[1]
+                    item = {"a": a, "b": b, "expires_in": exp - now}
+                    if len(key) > 2 and key[2]:
+                        item["medium"] = key[2]
+                    out.append(item)
             return out
 
     def remove_transit_via(self, call) -> int:

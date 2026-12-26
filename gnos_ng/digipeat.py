@@ -365,9 +365,12 @@ class DigipeatMixin:
         core = getattr(self, "_rmesh_core", None)
         if core is not None:
             try:
+                pname = getattr(port, "name", "") or ""
                 for nb in core.neighbors.neighbors():
-                    if (getattr(nb, "medium", "") == "HAMNET"
-                            and nb.call.upper().split("-")[0] == want):
+                    if (str(getattr(nb, "medium", "")).split(":")[0] == "HAMNET"
+                            and nb.call.upper().split("-")[0] == want
+                            and (not pname or not getattr(nb, "port", "")
+                                 or getattr(nb, "port", "") == pname)):
                         return True
             except Exception:
                 pass

@@ -54,8 +54,8 @@ def check_hamnet(app, body: dict[str, Any]) -> dict[str, Any]:
     secret = str(wanted.get("secret") or "").strip()
     if not secret:
         secret = (app.cfg.get("port:hamnet", "secret", "") or "").strip()
-    if not secret:
-        return {"ok": False, "error": "HAMNET activation requires a key from DL4QB."}
+    # Schluessel sind optional (Standard offener Server); nur wenn einer
+    # angegeben ist, prueft hamnet.check die Schluesselanmeldung mit.
     callsign = str(body.get("callsign") or state["callsign"]).strip().upper()
     try:
         ssid = int(body.get("ssid", state["ssid"]))

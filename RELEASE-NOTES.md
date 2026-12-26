@@ -2,6 +2,25 @@
 
 ## Unveröffentlicht
 
+## 0.47.78 – 26.12.2026
+
+- 1:1-Chat-Relay (FlexNet-nahe Knotenkette) standardmaessig aktiv; alte Stationen/Fehler -> Via-Fallback.
+- Desktop-Chat startet bei unbekannter Route automatisch eine DSR-Suche; manueller Digipeater-Weg hat Vorrang.
+- HAMNET-Zugang ohne Schluessel (require_key = no Standard); gueltige Schluessel bleiben erlaubt, require_key = yes erzwingt sie wieder.
+- HAMNET-Clients verbinden auch ohne secret; Verteiler im Postfach-Adressbuch nachtraeglich bearbeitbar; Setup, Beispiele, Web-Hinweise und READMEs angepasst.
+
+## 0.47.77 – 26.12.2026
+
+- Neue Option [mesh_route] chat_relay (Standard no, nur Text): 1:1-Chat ueber Knotenketten FlexNet-nah; erst Ziel-OK schaltet auf connected.
+- Jeder Abschnitt eigene AX.25-Verbindung (Hop-to-Hop-ARQ), Zwischenknoten unsichtbar, Abbruch bei Linkverlust, Fallback auf via.
+- Web-Verbindungsdialog und Einstellungen um Relay-Auswahl ergaenzt; setup.sh, Windows-Setup und Beispiel-INIs mit chat_relay = no.
+
+## 0.47.76 – 26.12.2026
+
+- Neue Option [mesh_route] hamnet_port_split (Standard no): HAMNET-Ports fuer Kaskaden getrennt als Medium HAMNET:<PORT>; Stern unveraendert.
+- Web-Einstellungen: Karte "Mesh-Routing (HAMNET-Ports)" mit Hinweis nur fuer Kaskade; setup.sh, Windows-Setup und Beispiel-INIs ergaenzt.
+- RERR sperrt die Kante mediumuebergreifend, lokale Linkausfaelle bleiben portgenau; neuer Test tests/test_rmesh_port_split.py.
+
 ## 0.47.75 – 26.12.2026
 
 - Via-Pfad/Digipeat bis 3 Digipeater (MAX_DIGIS 3); Chat-Routing bis 4 Hops.

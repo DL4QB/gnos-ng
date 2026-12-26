@@ -873,6 +873,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self._mhsync_setup()
         self._meshsync_setup()
         self._rmesh_setup()
+        # 1:1-Chat-Relay (FlexNet-nah): Manager/Context lazy
+        self._relay_manager = None
+        self._relay_init_lock = threading.RLock()
+        self._relay_ctx = {}
         self._imgsync_setup()
         self.monitor: deque[dict] = deque(maxlen=2000)
         self._monitor_seq = 0        # laufende Nummer je Eintrag (Weboberflaeche)
@@ -1605,6 +1609,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             slot = port.find_slot_for_call(win.full_call)
             if slot is not None:
                 return slot.index
+            for slot in port.slots:
+                if (getattr(slot, "purpose", "") == "relay"
+                        and (getattr(slot, "relay_peer", "") or "").upper()
+                        == win.full_call.upper()):
+                    return slot.index
         if win is not None and win.target:
             for slot in port.slots:
                 link = slot.link
@@ -1614,6 +1623,499 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 if peer and peer.split("-")[0] == win.target.upper():
                     return slot.index
         return 0
+
+    # -- 1:1-Chat-Relay (FlexNet-nah, Knotenketten) ---------------------
+    def _relay(self):
+        """RelayManager lazy laden (Modul gnos_ng/relay.py)."""
+        mgr = getattr(self, "_relay_manager", None)
+        if mgr is None:
+            lock = getattr(self, "_relay_init_lock", None)
+            if lock is None:
+                lock = threading.RLock()
+                self._relay_init_lock = lock
+            with lock:
+                mgr = getattr(self, "_relay_manager", None)
+                if mgr is None:
+                    from .relay import RelayManager
+                    mgr = RelayManager(self)
+                    self._relay_manager = mgr
+        return mgr
+
+    def _relay_on(self) -> bool:
+        try:
+            return bool(self.cfg.getbool("mesh_route", "chat_relay", False))
+        except Exception:
+            return False
+
+    def _relay_slot(self, port_name, slot_index):
+        port = self.ports.get(str(port_name or ""))
+        if port is None:
+            return None
+        slots = getattr(port, "slots", None) or []
+        try:
+            index = int(slot_index)
+        except (TypeError, ValueError):
+            return None
+        if not (0 <= index < len(slots)):
+            return None
+        return port, slots[index]
+
+    def _relay_slot_current(self):
+        port = self._ctx_port()
+        slot = self._slot_for(port)
+        if slot is None and getattr(self, "win", None) is not None:
+            try:
+                index = self._window_slot(self.win)
+                slots = getattr(port, "slots", None) or []
+                if 0 <= index < len(slots):
+                    slot = slots[index]
+            except Exception:
+                slot = None
+        return port, slot
+
+    def _relay_slot_for_window(self, win):
+        port = self.window_port(win)
+        index = self._window_slot(win)
+        slots = getattr(port, "slots", None) or []
+        if 0 <= index < len(slots) and getattr(slots[index], "purpose", "") == "relay":
+            return port, slots[index]
+        return None
+
+    def _slot_peer(self, port, slot) -> str:
+        if slot is not None and getattr(slot, "purpose", "") == "relay":
+            try:
+                return (self._relay().peer_for_slot(port.name, slot.index) or "").upper()
+            except Exception:
+                return (getattr(slot, "relay_peer", "") or "").upper()
+        link = (getattr(slot, "link", None) if slot is not None
+                else getattr(port, "link", None))
+        return (getattr(link, "peer_call", "") or "").upper() if link else ""
+
+    def _relay_line_send(self, line: str) -> bool:
+        """Eine GNOS/1-Zeile senden: ueber Relay-Slot oder normalen Link."""
+        port, slot = self._relay_slot_current()
+        if (port is not None and slot is not None
+                and getattr(slot, "purpose", "") == "relay"):
+            try:
+                return bool(self._relay().send_from_endpoint(port.name, slot.index, line))
+            except Exception:
+                self.log.exception("relay send failed")
+                return False
+        link = self.link
+        if not link or not link.connected:
+            return False
+        try:
+            return bool(link.send_data((line + "\n").encode("utf-8", "replace")))
+        except Exception:
+            return False
+
+    def _relay_incoming_slot(self, port, slot) -> None:
+        try:
+            self._relay().attach_incoming(port.name, slot.index)
+        except Exception:
+            self.log.exception("relay attach failed")
+
+    # Hooks fuer gnos_ng.relay.RelayManager
+    def relay_hook_resolve_port(self, next_call: str) -> str:
+        try:
+            return self.rmesh_relay_next_port(next_call) or ""
+        except Exception:
+            return ""
+
+    def relay_hook_start_link(self, circuit, side: str, next_call: str):
+        port_name = self.relay_hook_resolve_port(next_call)
+        if not port_name:
+            return None
+        port = self.ports.get(port_name)
+        if port is None or port not in self._usable_ports():
+            return None
+        if getattr(port, "link_mode", "") != "ax25" or self._has_cap("vara", port):
+            return None
+        try:
+            slot = port.acquire_slot(reserve=30.0)
+        except TypeError:
+            slot = port.acquire_slot()
+        if slot is None:
+            return None
+        from .relay import relay_address
+        from . import ax25 as _ax25
+        with self.port_context(port, slot.index):
+            slot.purpose = "relay"
+            slot.busy = True
+            slot.relay_peer = (circuit.dst
+                               if getattr(circuit, "role", "") == "caller" else "")
+            link = slot.link
+            ok = False
+            if link is not None:
+                try:
+                    link._default_local = _ax25.parse_call(self.cfg.local_call)
+                    ok = bool(link.connect(relay_address(next_call), tries=2))
+                except Exception:
+                    self.log.exception("relay connect failed")
+            if not ok:
+                self.log.info("relay: connect to %s failed (%s, sid=%s)",
+                              next_call, port.name,
+                              getattr(circuit, "sid", ""))
+                slot.purpose = "chat"
+                slot.busy = False
+                slot.relay_peer = ""
+                try:
+                    port.release_slot(slot)
+                except Exception:
+                    pass
+                return None
+            self.log.info("relay: calling %s (%s, sid=%s, role=%s)",
+                          relay_address(next_call), port.name,
+                          getattr(circuit, "sid", ""),
+                          getattr(circuit, "role", ""))
+        try:
+            port.release_slot(slot)
+        except Exception:
+            pass
+        return (port.name, slot.index)
+
+    def relay_hook_send_line(self, port_name: str, slot_index: int, text: str) -> bool:
+        found = self._relay_slot(port_name, slot_index)
+        if found is None:
+            return False
+        port, slot = found
+        link = slot.link
+        if link is None or not getattr(link, "connected", False):
+            return False
+        with self.port_context(port, slot.index):
+            try:
+                return bool(link.send_data((text + "\n").encode("utf-8", "replace")))
+            except Exception:
+                return False
+
+    def relay_hook_pending(self, port_name: str, slot_index: int) -> int:
+        found = self._relay_slot(port_name, slot_index)
+        if found is None:
+            return 999
+        link = found[1].link
+        if link is None or not getattr(link, "connected", False):
+            return 999
+        try:
+            return int(link.pending_frames())
+        except Exception:
+            return 999
+
+    def relay_hook_close_link(self, port_name: str, slot_index: int,
+                              reason: str) -> None:
+        found = self._relay_slot(port_name, slot_index)
+        if found is None:
+            return
+        port, slot = found
+        with self.port_context(port, slot.index):
+            link = slot.link
+            if link is not None and str(getattr(link, "state", "")) != "disconnected":
+                try:
+                    if getattr(link, "connected", False):
+                        link.hard_disconnect(reason or "relay closed")
+                    else:
+                        link.disconnect()
+                except Exception:
+                    self.log.exception("relay close link")
+            slot.purpose = "chat"
+            slot.busy = False
+            slot.relay_peer = ""
+            try:
+                slot.session.mode = "command"
+            except Exception:
+                pass
+            try:
+                port.release_slot(slot)
+            except Exception:
+                pass
+
+    def relay_hook_endpoint(self, circuit, event: str, info: dict) -> None:
+        info = dict(info or {})
+        role = info.get("role") or getattr(circuit, "role", "")
+        peer = info.get("peer") or (circuit.dst if role == "caller" else circuit.src)
+        peer = (peer or "").upper()
+        port_name = info.get("port", "")
+        try:
+            slot_index = int(info.get("slot", 0) or 0)
+        except (TypeError, ValueError):
+            slot_index = 0
+        reason = str(info.get("reason", "") or "")
+        found = self._relay_slot(port_name, slot_index)
+        if found is None:
+            return
+        port, slot = found
+        with self.port_context(port, slot.index):
+            if event == "connected":
+                slot.purpose = "relay"
+                slot.busy = True
+                slot.relay_peer = peer
+                self._prepare_slot(slot)
+                win = self.ensure_window(peer, port, exact=True,
+                                         prefer=self.win if role == "caller" else None)
+                win.set_target(peer)
+                win.set_status("connected", peer)
+                if role == "caller":
+                    win.add(f"*** Connected to {peer} (relay).", "info")
+                    self.set_active(win.index - 1)
+                    self.mode = "chat"
+                    self.sound("chat")
+                    self.send_hello()
+                else:
+                    win.add(f"*** Relay incoming from {peer}.", "info")
+                    self.mode = "chat"
+                    self.sound("chat")
+                self.link_busy = True
+                self._stats_daily("conn_total")
+                self._log_monitor("SYS", None,
+                                  error=f"relay connected: {peer} ({role})")
+                self.log.info("relay connected: peer=%s role=%s port=%s slot=%s sid=%s",
+                              peer, role, port.name, slot.index,
+                              getattr(circuit, "sid", ""))
+                return
+            if event in ("failed", "closed"):
+                win = self.find_window(peer, port) if peer else None
+                if win is not None:
+                    win.set_status("disconnected", peer)
+                    if event == "failed":
+                        win.add(f"*** Relay connection to {peer} failed: "
+                                f"{reason or 'error'}.", "warn")
+                    else:
+                        win.add(f"*** Relay connection closed ({reason or 'closed'}).",
+                                "info")
+                self._log_monitor("SYS", None,
+                                  error=f"relay {event}: {peer} {reason}".strip())
+                self.log.info("relay %s: peer=%s role=%s reason=%s port=%s slot=%s sid=%s",
+                              event, peer, role, reason or "-", port.name,
+                              slot.index, getattr(circuit, "sid", ""))
+                slot.purpose = "chat"
+                slot.busy = False
+                slot.relay_peer = ""
+                try:
+                    slot.session.mode = "command"
+                except Exception:
+                    pass
+                if role == "caller":
+                    ctx = self._relay_ctx.pop(getattr(circuit, "sid", ""), None)
+                    if (event == "failed" and ctx and not ctx.get("forced")
+                            and reason != "manual"):
+                        self._relay_retry_fallback(ctx, reason)
+                return
+
+    def relay_hook_deliver(self, circuit, port_name: str, slot_index: int,
+                           line: str) -> None:
+        found = self._relay_slot(port_name, slot_index)
+        if found is None:
+            return
+        port, slot = found
+        role = getattr(circuit, "role", "")
+        peer = (circuit.dst if role == "caller" else circuit.src).upper()
+        with self.port_context(port, slot.index):
+            self._prepare_slot(slot)
+            slot.relay_peer = peer
+            cmd = line.split(" ", 2)[1] if line.startswith("GNOS/1 ") else line.split(" ", 1)[0]
+            self.log.info("relay data: %s from %s (sid=%s)", cmd, peer,
+                          getattr(circuit, "sid", ""))
+            try:
+                slot.session.chat.handle(line, peer)
+            except Exception:
+                self.log.exception("relay deliver failed")
+
+    def _relay_fallback_via(self, target: str, explicit,
+                            reason: str, routes: Optional[list] = None) -> None:
+        routes = list(routes or [])
+        if routes:
+            if self._start_relay_connect(target, explicit, routes, forced=False):
+                return
+        attempts = []
+        try:
+            attempts = self._chat_route_attempts(target, explicit) or []
+        except Exception:
+            attempts = []
+        if attempts:
+            first = attempts[0]
+            self.system(f"Relay failed ({reason or 'error'}); trying via "
+                        f"{', '.join(first.get('digis') or [])}.", "warn")
+            threading.Thread(
+                target=self._connect_target,
+                args=(target, first.get("port"), list(first.get("digis") or [])),
+                kwargs={"attempts": attempts, "attempt_index": 0},
+                name="relay-fallback-via", daemon=True).start()
+            return
+        self.system(f"Relay connection to {target} failed: {reason or 'error'}.",
+                    "warn")
+
+    def _relay_retry_fallback(self, ctx: dict, reason: str) -> None:
+        target = ctx.get("target", "")
+        explicit = ctx.get("port") or None
+        routes = list(ctx.get("routes") or [])
+        tried = set(ctx.get("tried") or ())
+        base = dict(ctx)
+        base["routes"] = routes
+        base["tried"] = tried
+        remaining = []
+        for route in routes:
+            key = tuple(route.get("intermediates") or ())
+            if key and key not in tried:
+                remaining.append(route)
+        if remaining:
+            if self._start_relay_connect(target, explicit, remaining,
+                                         forced=False, base_ctx=base):
+                return
+        self._relay_fallback_via(target, explicit, reason)
+
+    def _relay_target_direct(self, target: str) -> bool:
+        """Ziel ist direkter Nachbar (dann kein Relay/keine Routensuche)."""
+        try:
+            routes = self._rmesh_routes_for((target or "").strip().upper())
+            if any(route.hops < 2 for route in routes):
+                return True
+        except Exception:
+            pass
+        try:
+            if self.rmesh_direct_ports((target or "").strip().upper()):
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _start_relay_route_search(self, target: str, explicit,
+                                  forced: bool = False) -> None:
+        """Ohne bekannte Mesh-Route: DSR-Suche starten und im Hintergrund auf
+        die Route warten; danach Relay starten, sonst Via-Fallback."""
+        target = (target or "").strip().upper()
+        if not target:
+            return
+        lock = getattr(self, "_relay_search_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._relay_search_lock = lock
+        searches = getattr(self, "_relay_searches", None)
+        if searches is None:
+            searches = set()
+            self._relay_searches = searches
+        with lock:
+            if target in searches:
+                self.system(f"Route search for {target} is already running.", "info")
+                return
+            searches.add(target)
+        self.system(f"Searching mesh route to {target} (DSR) ...", "info")
+
+        def worker() -> None:
+            routes = []
+            try:
+                state = ""
+                core = getattr(self, "_rmesh_core", None)
+                if core is not None:
+                    try:
+                        res = core.find(target, reason="chat")
+                        if isinstance(res, dict):
+                            state = str(res.get("state", ""))
+                    except Exception:
+                        self.log.exception("relay route search failed")
+                deadline = time.time() + 30.0
+                while time.time() < deadline:
+                    try:
+                        routes = self.rmesh_relay_routes(target) or []
+                    except Exception:
+                        routes = []
+                    if routes:
+                        break
+                    if state in ("backoff", "rate_limited"):
+                        break
+                    state = ""
+                    time.sleep(0.25)
+                if routes:
+                    if not self._start_relay_connect(target, explicit, routes,
+                                                     forced=forced):
+                        if forced:
+                            return
+                        self._relay_fallback_via(target, explicit, "no_relay_route")
+                    return
+                if forced:
+                    self.system(f"No relay route to {target} (DSR search without answer).",
+                                "warn")
+                    return
+                attempts = []
+                try:
+                    attempts = self._chat_route_attempts(target, explicit) or []
+                except Exception:
+                    attempts = []
+                if attempts:
+                    first = attempts[0]
+                    self.system(f"No relay route to {target} after DSR search; "
+                                f"trying via {', '.join(first.get('digis') or [])}.",
+                                "warn")
+                    self._connect_target(
+                        target, first.get("port"), list(first.get("digis") or []),
+                        attempts=attempts,
+                    )
+                else:
+                    self._connect_target(target, explicit)
+            finally:
+                with lock:
+                    searches.discard(target)
+
+        threading.Thread(target=worker, name="relay-route-search", daemon=True).start()
+
+    def _start_relay_connect(self, target: str, explicit,
+                             relay_routes: list, forced: bool = False,
+                             base_ctx: Optional[dict] = None) -> bool:
+        target = (target or "").strip().upper()
+        routes = list(relay_routes or [])
+        if not routes:
+            return False
+        route = routes[0]
+        intermediates = [str(c).upper() for c in (route.get("intermediates") or [])]
+        if not intermediates:
+            return False
+        try:
+            res = self._relay().start_call(target, intermediates)
+        except Exception:
+            self.log.exception("relay start failed")
+            res = {"ok": False, "error": "error"}
+        if not res.get("ok"):
+            err = str(res.get("error", "error") or "error")
+            if forced:
+                self.system(f"Relay connection to {target} not started: {err}.",
+                            "warn")
+                return True
+            base = dict(base_ctx or {})
+            base["intermediates"] = tuple(intermediates)
+            base["tried"] = set(base.get("tried") or ()) | {tuple(intermediates)}
+            base["routes"] = routes[1:] + list(base.get("routes") or [])
+            next_routes = [r for r in base["routes"]
+                           if tuple(r.get("intermediates") or ()) not in base["tried"]]
+            if next_routes:
+                base["routes"] = [r for r in base["routes"] if r not in next_routes]
+                if self._start_relay_connect(target, explicit, next_routes,
+                                             forced=False, base_ctx=base):
+                    return True
+            self._relay_fallback_via(target, explicit, err)
+            return True
+        sid = str(res.get("sid", "") or "")
+        port_name = str(res.get("port", "") or "")
+        try:
+            slot_index = int(res.get("slot", 0) or 0)
+        except (TypeError, ValueError):
+            slot_index = 0
+        ctx = dict(base_ctx or {})
+        ctx.update({
+            "target": target, "port": explicit or "", "forced": bool(forced),
+            "intermediates": tuple(intermediates),
+            "routes": list(routes[1:]) + list(ctx.get("routes") or []),
+            "tried": set(ctx.get("tried") or ()) | {tuple(intermediates)},
+            "sid": sid, "slot": (port_name, slot_index),
+        })
+        self._relay_ctx[sid] = ctx
+        port = self.ports.get(port_name)
+        if port is not None:
+            with self.port_context(port, slot_index):
+                win = self.ensure_window(target, port, exact=True, prefer=self.win)
+                win.set_target(target)
+                win.set_status("calling", target)
+                win.add(f"*** Connecting to {target} (relay via "
+                        f"{','.join(intermediates)}) ...", "info")
+                self.set_active(win.index - 1)
+        return True
 
     def _run_in_port(self, port: RadioPort, func, *args, **kwargs):
         return self._run_in_slot(port, 0, func, *args, **kwargs)
@@ -2372,6 +2874,12 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self.running = False
         self._stop.set()
         try:
+            _relay = getattr(self, "_relay_manager", None)
+            if _relay is not None:
+                _relay.shutdown()
+        except Exception:
+            self.log.exception("relay shutdown")
+        try:
             from . import txtest
             txtest.shutdown()     # laufender Sendepegel-Test: PTT sicher aus
         except Exception:
@@ -2477,7 +2985,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if self.simple_ui:
             return self.win          # HF-Fenster sind dort nicht sichtbar
         port = port or self._ctx_port()
-        peer = port.link.peer_call if port.link else None
+        slot = self._slot_for(port)
+        if slot is not None and getattr(slot, "purpose", "") == "relay":
+            peer = self._slot_peer(port, slot) or None
+        else:
+            peer = port.link.peer_call if port.link else None
         win = self.find_window(peer, port) if peer else None
         return win or self.windows[self.last_chat_index]
 
@@ -2493,10 +3005,18 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             port = self._ctx_port()
             return bool(port.link and port.link.connected)
         port = self.window_port(self.win)
-        link = port.link
+        slot = None
+        try:
+            idx = self._window_slot(self.win)
+            slots = getattr(port, "slots", None) or []
+            if 0 <= idx < len(slots):
+                slot = slots[idx]
+        except Exception:
+            slot = None
+        link = (slot.link if slot is not None else None) or port.link
         if not (link and link.connected):
             return False
-        peer = link.peer_call
+        peer = self._slot_peer(port, slot) if slot is not None else (link.peer_call or "")
         if not peer:
             return False
         win = self.find_window(peer, port)
@@ -3066,6 +3586,16 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         peer = info.get("peer", "")
         reason = info.get("reason", "")
         incoming = info.get("incoming", False)
+        relay_port = port or self._ctx_port()
+        relay_slot = self._slot_for(relay_port)
+        if relay_slot is not None and getattr(relay_slot, "purpose", "") == "relay":
+            try:
+                self._relay().on_link_state(
+                    relay_port.name, relay_slot.index, str(state).lower(),
+                    dict(info or {}))
+            except Exception:
+                self.log.exception("relay link state")
+            return
         if (state == LinkState.CONNECTED and self.log and peer
                 and not self._has_cap("vara", port)):
             self.log.info("AX.25 connected: %s (%s) %s", peer,
@@ -3396,8 +3926,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         self._hello_sent = True
         line = (f"GNOS/1 HELLO {self.cfg.local_call} "
-                f"{self.cfg.get('station', 'hostname')} {HELLO_CAPS}\n")
-        self.link.send_data(line.encode())
+                f"{self.cfg.get('station', 'hostname')} {HELLO_CAPS}")
+        self._relay_line_send(line)
 
     def on_remote_hello(self, peer: str, arg: str) -> None:
         words = arg.split()
@@ -3423,6 +3953,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self.send_hello()
 
     def on_link_data(self, data: bytes, *, port=None) -> None:
+        relay_port = port or self._ctx_port()
+        relay_slot = self._slot_for(relay_port)
+        if relay_slot is not None and getattr(relay_slot, "purpose", "") == "relay":
+            try:
+                self._relay().on_link_data(relay_port.name, relay_slot.index, data)
+            except Exception:
+                self.log.exception("relay link data")
+            return
         box = self.box
         if box is not None:
             box.feed(data)
@@ -3840,7 +4378,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return False
         win.typing_sent_at = now
         try:
-            return bool(link.send_data(b"GNOS/1 TYPING\n"))
+            port = self.window_port(win)
+            idx = self._window_slot(win)
+            with self.port_context(port, idx):
+                return bool(self._relay_line_send("GNOS/1 TYPING"))
         except Exception:
             return False
 
@@ -3848,7 +4389,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if not self.link or not self.link.connected or self.mode != "chat":
             self.system("Not connected. Connect with 'c <call>'.", "warn")
             return
-        if not self.link.send_data(f"GNOS/1 CHAT {text}\n".encode("utf-8", "replace")):
+        if not self._relay_line_send(f"GNOS/1 CHAT {text}"):
             self.system("Sending failed (link busy).", "warn")
             return
         # Die eigene Zeile gehoert immer in das Fenster der Verbindung, nie
@@ -4230,6 +4771,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
     def cmd_convers(self, args: list[str]) -> None:
         if not self.link or not self.link.connected or self.mode not in ("chat", "convers"):
             self._conv_sys("Convers only in to active chat connection.", "warn")
+            return
+        _rport, _rslot = self._relay_slot_current()
+        if _rslot is not None and getattr(_rslot, "purpose", "") == "relay":
+            self._conv_sys("Convers is not available over relay yet.", "warn")
             return
         try:
             channel = convmod.normalize_channel(args[0] if args else convmod.DEFAULT_CHANNEL)
@@ -5594,6 +6139,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if not self.link or not self.link.connected or self.mode != "chat":
             self.system("File transfer only in to active chat connection.", "warn")
             return
+        _rport, _rslot = self._relay_slot_current()
+        if _rslot is not None and getattr(_rslot, "purpose", "") == "relay":
+            self.system("File transfer is not available over relay yet.", "warn")
+            return
         with self.file_lock:
             if self.file_sender is not None:
                 self.system("A file transfer is already running.", "warn")
@@ -6777,7 +7326,16 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         explicit: Optional[str] = None
         target_args: list[str] = []
         # Digipeater: "c DL3MC DL4QB-2", "c DL3MC via DL4QB-2[,DB0XX]"
-        args = [a for part in args for a in part.replace(",", " ").split()]
+        # Relay: "c relay DL2ABC" (FlexNet-nahe Knotenkette, Text-Chat).
+        want_relay = False
+        flat: list[str] = []
+        for part in args:
+            for a in part.replace(",", " ").split():
+                if a.lower() == "relay":
+                    want_relay = True
+                else:
+                    flat.append(a)
+        args = flat
         for arg in args:
             if ":" in arg:
                 prefix, rest = arg.split(":", 1)
@@ -6836,6 +7394,23 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             explicit = direct_hamnet.name
             digis = []
         elif not digis:
+            if want_relay or self._relay_on():
+                if not self._relay_target_direct(target):
+                    rroutes = []
+                    try:
+                        rroutes = self.rmesh_relay_routes(target) or []
+                    except Exception:
+                        rroutes = []
+                    if rroutes:
+                        if self._start_relay_connect(target, explicit, rroutes,
+                                                     forced=want_relay):
+                            return
+                        if want_relay:
+                            return
+                    else:
+                        self._start_relay_route_search(target, explicit,
+                                                       forced=want_relay)
+                        return
             attempts = self._chat_route_attempts(target, explicit)
         if attempts:
             first = attempts[0]
@@ -6893,11 +7468,6 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             with self.port_context(port):
                 self.system("MeshCom only (no radio/Mercury): HF connections are "
                             "not possible ([mercury] transport = none).", "warn")
-            return
-        if getattr(port, "_hamnet_no_key", lambda: False)():
-            with self.port_context(port):
-                self.system("HAMNET: no key - enter it in the web interface "
-                            "(Radio ports)", "warn")
             return
         if self._has_cap("vara", port):
             # Mercury/VARA: genau eine Verbindung (Slot 0).
@@ -7157,6 +7727,14 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         # Aufbaus (Review 27.11.: ``d`` brach einen unbeantworteten Anruf
         # nicht mehr ab).
         if self._is_radio_window(win) and win.full_call:
+            rs = self._relay_slot_for_window(win)
+            if rs is not None:
+                port, slot = rs
+                try:
+                    self._relay().disconnect_slot(port.name, slot.index)
+                except Exception:
+                    self.log.exception("relay disconnect")
+                return
             port = self.window_port(win)
             finder = getattr(port, "find_slot_for_call", None)
             slot = finder(win.full_call) if callable(finder) else None
@@ -7229,7 +7807,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 link = slot.link
                 if not self._slot_active(slot):
                     continue
-                peer = norm(getattr(link, "peer_call", "") or "")
+                if getattr(slot, "purpose", "") == "relay":
+                    peer = norm(self._slot_peer(port, slot))
+                else:
+                    peer = norm(getattr(link, "peer_call", "") or "")
                 if peer == want:
                     exact.append((port, slot, peer))
                 elif base and peer.split("-")[0] == base:
@@ -7263,6 +7844,15 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                             or getattr(link, "connected", False)
                             or _port_link_active(link)):
             self.system("No connection.", "info")
+            return
+        rport = self._ctx_port()
+        rslot = self._slot_for(rport)
+        if rslot is not None and getattr(rslot, "purpose", "") == "relay":
+            self._cancel_connect_attempts()
+            try:
+                self._relay().disconnect_slot(rport.name, rslot.index)
+            except Exception:
+                self.log.exception("relay disconnect")
             return
         transfer = (self.file_sender is not None
                     or bool(self.file_receiver.ids()))
@@ -8656,8 +9246,6 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
     def cmd_beacon(self, text: str, silent: bool = False,
                    _dcd_checked: bool = False) -> None:
         port = self._ctx_port()
-        if getattr(port, "_hamnet_no_key", lambda: False)():
-            return                      # HAMNET ohne Schluessel: Bake still auslassen
         timeout = self._dcd_wait_seconds(port)
         if (_dcd_checked or port.dcd != "busy" or timeout <= 0
                 or self._link_connected(port)):
@@ -8851,8 +9439,6 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             win.set_event("Broadcast empty \u00b7 enter text", "warn")
             return
         port = self._ctx_port()
-        if getattr(port, "_hamnet_no_key", lambda: False)():
-            return                      # HAMNET ohne Schluessel: Rundruf still auslassen
         timeout = self._dcd_wait_seconds(port)
         if (not _dcd_checked and port.dcd == "busy" and timeout > 0
                 and not self._link_connected(port)):
@@ -10466,6 +11052,12 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self._tick_rmesh(now)
             except Exception:
                 self.log.exception("mesh routing tick")
+            try:
+                _relay = getattr(self, "_relay_manager", None)
+                if _relay is not None:
+                    _relay.tick(now)
+            except Exception:
+                self.log.exception("relay tick")
             try:
                 self._tick_meshpromo(now)
             except Exception:

@@ -1533,7 +1533,7 @@ function Invoke-Install {
                 Add-Progress "   Firewall: rules not changed (administrator rights declined)"
             }
             if ($res.HamnetNoKey) {
-                Add-Progress "   HAMNET: no key yet - enter it later in the web interface (Radio ports)"
+                Add-Progress "   HAMNET: no key set (optional - only needed if the server requires one)"
             }
             # UKW/UHF: Geraet auf FM-D mit breitestem Filter stellen (nie fatal).
             Set-GnosRadioPacketFm -PythonExe $S.PythonExe -IniPath $res.IniPath
@@ -1867,7 +1867,7 @@ function Update-HamnetFields {
     $tbHamnetHost.Enabled = $on
     $tbHamnetPort.Enabled = $on
     $tbHamnetKey.Enabled = $on
-    $btnHamnet.Enabled = ($on -and ($tbHamnetKey.Text.Trim().Length -gt 0))
+    $btnHamnet.Enabled = $on
 }
 function Invoke-HamnetTest {
     # Name, HAMNET aktiv, gnos-Server antwortet (gnos_ng.hamnet check)
@@ -1876,7 +1876,11 @@ function Invoke-HamnetTest {
     $py = if ($S.PythonExe) { $S.PythonExe } else { Join-Path $Root "python\python.exe" }
     $checkArgs = @("-m", "gnos_ng.hamnet", "check", $h, $hp)
     if ($call) { $checkArgs += @("--call", $call) }
-    $env:GNOS_HAMNET_SECRET = $tbHamnetKey.Text
+    if ($tbHamnetKey.Text.Trim().Length -gt 0) {
+        $env:GNOS_HAMNET_SECRET = $tbHamnetKey.Text
+    } else {
+        Remove-Item Env:GNOS_HAMNET_SECRET -ErrorAction SilentlyContinue
+    }
     try {
         $x = Invoke-Hidden $py $checkArgs 30 $Root
     } finally {

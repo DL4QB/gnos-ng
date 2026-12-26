@@ -494,6 +494,15 @@ DEFAULTS: dict[str, dict[str, str]] = {
         # bei Timeout weitere Routen probieren.  Standard an; nur in der
         # gnos.ini abschaltbar (Setup fragt den Wert nicht ab).
         "chat_routing": "yes",
+        # Nur fuer eine Kaskade (mehrere HAMNET-Ports an einem Knoten, z. B.
+        # Client zu einer Zentrale UND eigener HAMNET-Server fuer eigene
+        # Clients): jeder HAMNET-Port wird dann getrennt als Medium
+        # HAMNET:<PORT> geroutet.  Im Normalbetrieb mit einem HAMNET-Port
+        # (Stern) NICHT benoetigt - aus lassen (Standard).
+        "hamnet_port_split": "no",
+        # 1:1-Chat ueber Knotenketten (FlexNet-aehnlich, nur Text).  Standard
+        # an; alte Stationen im Pfad -> automatischer Fallback auf via.
+        "chat_relay": "yes",
     },
     "images": {
         "enabled": "yes",
@@ -583,6 +592,10 @@ PORT_DEFAULTS: dict[str, str] = {
     # HAMNET-Server: Schluessel je Rufzeichen "DL3MC:<key>, DF4QB:<key>";
     # Rufzeichen mit Schluessel muessen sich per HMAC anmelden.
     "secrets": "",
+    # HAMNET-Server: Schluesselpflicht (yes/no).  Standard no = offen fuer
+    # jedes gueltige Rufzeichen; mitgelieferte gueltige Schluessel bleiben
+    # erlaubt.  yes = alte Pflicht (allow/secrets).
+    "require_key": "no",
     # HAMNET-Client (modem = hamnet): eigener Schluessel vom Sysop des Servers
     "secret": "",
 }

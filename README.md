@@ -69,7 +69,7 @@
   </tr>
 </table>
 
-> **🔑 HAMNET-Zugang:** Wer über das **HAMNET** auf die zentrale Station zugreifen möchte, benötigt einen persönlichen Aktivierungsschlüssel (Key). Diesen kannst du ganz einfach unter **Angabe deines Rufzeichens** per E-Mail an **dl4qb (ät) darc (punkt) de** beantragen.
+> **📡 HAMNET-Zugang:** Das **HAMNET** ist ohne Aktivierungsschlüssel nutzbar – mit deinem Amateurfunk-Rufzeichen verbinden und loslegen. Ein Schlüssel ist optional und wird nur benötigt, wenn der Betreiber eines Servers die Schlüsselpflicht einschaltet.
 >
 > **🌐 HAMNET per VPN nutzen:** Du kannst das HAMNET auch ganz simpel per VPN nutzen — ohne eigene HAMNET-Richtfunkanbindung. Die Einrichtung unter **[vpn.hamnet.network/w/](https://vpn.hamnet.network/w/)** funktioniert ganz unkompliziert über deinen **DARC-Login**.
 
@@ -410,7 +410,7 @@ Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Stati
   </tr>
 </table>
 
-> **🔑 HAMNET Access:** Want to connect via **HAMNET** to the central station? You need a personal activation key — request yours by e-mail to **dl4qb (ät) darc (punkt) de** and make sure to include your **callsign**.
+> **📡 HAMNET Access:** **HAMNET** works without an activation key — connect with your amateur radio callsign and start. A key is optional and only needed when a server operator enables the key requirement.
 >
 > **🌐 Using HAMNET via VPN:** You can also access HAMNET very easily via VPN — no dedicated RF HAMNET link required. Setup at **[vpn.hamnet.network/w/](https://vpn.hamnet.network/w/)** works simply with your **DARC login**.
 

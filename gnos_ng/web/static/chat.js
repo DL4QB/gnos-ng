@@ -430,6 +430,7 @@ export function chatPage(main, mode) {
     // Digipeater (Betreiber 05.12.2026): z. B. DL4QB-2, hoechstens zwei
     const viaIn = el("input", { type: "text", class: "mono", autocomplete: "off", spellcheck: "false",
                                 placeholder: "DL4QB-2", "aria-label": t("chat.via") });
+    const relayChk = el("input", { type: "checkbox", "aria-label": t("chat.relay") });
     const portSel = el("select", {}, el("option", { value: "", text: t("chat.port.auto") }),
       ports.map((p) => el("option", { value: p.name, text: `${p.name} (${p.kind ? portKind(p.kind) : p.modem})` })));
     const out = el("div", { class: "form-out" });
@@ -437,7 +438,10 @@ export function chatPage(main, mode) {
     const form2 = el("form", { class: "stack", onsubmit: async (ev) => {
       ev.preventDefault();
       submit.disabled = true;
-      const res = await api("/api/radio/connect", { call: callIn.value.trim(), port: portSel.value, via: viaIn.value.trim() });
+      const res = await api("/api/radio/connect", {
+        call: callIn.value.trim(), port: portSel.value,
+        via: viaIn.value.trim(), relay: relayChk.checked,
+      });
       submit.disabled = false;
       if (res.data.ok && res.data.window) {
         dlg.close();
@@ -450,7 +454,11 @@ export function chatPage(main, mode) {
       }
     } }, el("h2", { text: t("chat.connect.title") }),
       field(t("mh.call"), callIn), quick.length ? el("div", { class: "segmented" }, quick) : null,
-      field(t("chat.via"), viaIn, t("chat.via.hint")), ports.length > 1 ? field(t("port.name"), portSel) : null, out,
+      field(t("chat.via"), viaIn, t("chat.via.hint")),
+      el("div", { class: "stack" },
+        el("label", { class: "mesh-toggle" }, relayChk, el("span", { text: t("chat.relay") })),
+        el("p", { class: "muted", text: t("chat.relay.hint") })),
+      ports.length > 1 ? field(t("port.name"), portSel) : null, out,
       el("div", { class: "dialog-actions" },
         el("button", { class: "btn", type: "button", onclick: () => dlg.close(), text: t("common.cancel") }), submit));
     dlg.replaceChildren(form2);

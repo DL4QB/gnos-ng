@@ -1611,6 +1611,9 @@ default = $portsDefault
 ; allow =
 ; modem = hamnet-server: keys per callsign "CALL:key, CALL:key" (python3 -m gnos_ng.hamnet newkey)
 ; secrets =
+; modem = hamnet-server: require_key = no (default; open for every valid callsign, valid keys still accepted)
+; or require_key = yes for the old allow/key requirement
+; require_key = no
 ; modem = hamnet: own key from the sysop of the central station
 ; secret =
 
@@ -2001,6 +2004,13 @@ ack_timeout = 21600
 resend_after = 1800
 ; how often at most
 max_resends = 2
+; route each HAMNET port separately as HAMNET:<PORT>; ONLY needed for a
+; cascade (several HAMNET ports on one node, e.g. client to a central station
+; plus own HAMNET server) - NOT needed with one HAMNET port (star), leave off
+hamnet_port_split = no
+; 1:1 text chat over node chains (FlexNet-style; default on; fallback to via remains
+; for old stations or if relay is not available)
+chat_relay = yes
 
 [images]
 enabled = yes
@@ -3098,6 +3108,8 @@ function Add-MissingMeshKeys([string]$Text) {
             "ack_timeout" = "21600"
             "resend_after" = "1800"
             "max_resends" = "2"
+            "hamnet_port_split" = "no"
+            "chat_relay" = "yes"
         }
         "images" = [ordered]@{
             "enabled" = "yes"

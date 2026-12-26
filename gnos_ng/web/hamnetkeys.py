@@ -79,7 +79,7 @@ def _client_state(app, port) -> dict:
     if port is None:
         return {"port": "", "host": DEFAULT_CLIENT_HOST,
                 "kiss_port": hamnet.DEFAULT_PORT, "key_set": False,
-                "state": "no_key", "connected": False,
+                "state": "idle", "connected": False,
                 "login": "", "error": ""}
     transport = port.transport
     try:
@@ -87,9 +87,9 @@ def _client_state(app, port) -> dict:
     except Exception:
         connected = False
     key_set = bool((port.cfg.secret or "").strip())
-    if not key_set:
-        state = "no_key"
-    elif port.hamnet_login == "refused":
+    # Ein Schluessel ist optional; ohne Schluessel verbindet der Client
+    # sofort (offener Server) und meldet sich ohne Key an.
+    if port.hamnet_login == "refused":
         state = "refused"
     elif port.hamnet_login == "ok":
         state = "ok"
@@ -116,7 +116,9 @@ def state(app) -> dict:
             for c in transport.clients():
                 if c.get("call"):
                     online.setdefault(c["call"], c.get("addr", ""))
-        data["server"] = {"port": port.name, "stations": [
+        data["server"] = {"port": port.name,
+                          "require_key": bool(getattr(port.cfg, "require_key", False)),
+                          "stations": [
             {"call": base, "key": base in keys, "online": base in online,
              "addr": online.get(base, "")} for base in _allow_list(port)]}
     # Client-Karte: immer auf Stationen ohne hamnet-server-Port, ausser im
@@ -137,7 +139,8 @@ def _save_port(app, port, **values) -> None:
 def _apply_server(app, port) -> None:
     transport = port.transport
     if transport is not None and hasattr(transport, "set_access"):
-        transport.set_access(port.cfg.allow, port.cfg.secrets)
+        transport.set_access(port.cfg.allow, port.cfg.secrets,
+                             getattr(port.cfg, "require_key", False))
 
 
 def _note(app, text: str) -> None:

@@ -152,7 +152,7 @@ if (-not $Fresh) {
                 Warn "Firewall rules not changed (administrator rights declined)."
             }
             if ($res.HamnetNoKey) {
-                Write-Host "  HAMNET: no key yet - enter it later in the web interface (Radio ports)"
+                Write-Host "  HAMNET: no key set (optional - only needed if the server requires one)"
             }
             # UKW/UHF: Geraet auf FM-D mit breitestem Filter stellen (nie fatal).
             $fmPy = $upgPy
@@ -361,30 +361,30 @@ if ($Hamnet) {
         if ($answer) { $HamnetHost = $answer.Trim() }
         $answer = Read-Host "TCP port [$HamnetPort]"
         if ($answer) { $HamnetPort = $answer.Trim() }
-        $secKey = Read-Host "HAMNET key from the sysop of the central station (empty = none)" -AsSecureString
+        $secKey = Read-Host "HAMNET key (optional - only if the server requires one; empty = none)" -AsSecureString
         $keyPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secKey))
         if ($keyPlain) { $HamnetKey = $keyPlain }
     }
     if ($HamnetPort -notmatch '^[0-9]+$') { throw "Invalid HAMNET port: $HamnetPort" }
+    $hamnetPy = Join-Path (Split-Path $PSScriptRoot -Parent) "python\python.exe"
+    if (-not (Test-Path $hamnetPy)) { $hamnetPy = "python" }
+    Push-Location (Split-Path $PSScriptRoot -Parent)
     if ($HamnetKey) {
-        $hamnetPy = Join-Path (Split-Path $PSScriptRoot -Parent) "python\python.exe"
-        if (-not (Test-Path $hamnetPy)) { $hamnetPy = "python" }
-        Push-Location (Split-Path $PSScriptRoot -Parent)
         $env:GNOS_HAMNET_SECRET = $HamnetKey
-        try {
-            $checkArgs = @("-m", "gnos_ng.hamnet", "check", $HamnetHost, $HamnetPort)
-            if ($Callsign) { $checkArgs += @("--call", $Callsign.Trim().ToUpper()) }
-            $out = & $hamnetPy @checkArgs 2>&1
-            $hamnetOk = ($LASTEXITCODE -eq 0)
-        } catch { $out = @("ERR $_"); $hamnetOk = $false }
-        Remove-Item Env:GNOS_HAMNET_SECRET -ErrorAction SilentlyContinue
-        Pop-Location
-        foreach ($l in @($out)) { Write-Host "  $l" }
-        if (-not $hamnetOk) {
-            Warn "The central station does not answer yet. Check the HAMNET VPN (or the LAN address), ask the sysop to put your callsign on the allow list, and check the HAMNET key; gnos keeps trying."
-        }
     } else {
-        Write-Host "  HAMNET: no key yet - enter it later in the web interface (Radio ports)"
+        Remove-Item Env:GNOS_HAMNET_SECRET -ErrorAction SilentlyContinue
+    }
+    try {
+        $checkArgs = @("-m", "gnos_ng.hamnet", "check", $HamnetHost, $HamnetPort)
+        if ($Callsign) { $checkArgs += @("--call", $Callsign.Trim().ToUpper()) }
+        $out = & $hamnetPy @checkArgs 2>&1
+        $hamnetOk = ($LASTEXITCODE -eq 0)
+    } catch { $out = @("ERR $_"); $hamnetOk = $false }
+    Remove-Item Env:GNOS_HAMNET_SECRET -ErrorAction SilentlyContinue
+    Pop-Location
+    foreach ($l in @($out)) { Write-Host "  $l" }
+    if (-not $hamnetOk) {
+        Warn "The central station does not answer yet. Check the HAMNET VPN (or LAN address), the callsign/allow list, and a key only if the server requires one; gnos keeps trying."
     }
 }
 if ($meshOn -and -not $NodeIp) { Warn "No node IP given; set [meshcom] node_ip later." }
