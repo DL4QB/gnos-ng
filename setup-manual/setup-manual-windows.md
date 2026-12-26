@@ -1,4 +1,4 @@
-<!-- setup-stand: 0.47.81 060400e703 -->
+<!-- setup-stand: 0.47.81 4293f4c83b -->
 # gnos-ng Handbuch: Setup für Windows
 
 **Setup Windows** · gnos-ng Version __VERSION__ · für Einsteiger
@@ -59,19 +59,13 @@ sind.
 Du kannst gnos-ng auch auf einem Rechner ohne angeschlossenes Funkgerät
 nutzen. Der Assistent bietet dafür zwei Betriebsarten an:
 
-> **⚠️ Wichtig: „MeshCom only“ ist stark eingeschränkt.** Ohne UKW- oder
-> HAMNET-Anbindung funktioniert gnos-ng nur sehr eingeschränkt: Es bleiben im
-> Wesentlichen kurze MeshCom-Nachrichten (Chat, Gruppen, Live). Postfach-Mail
-> (besonders das Senden), Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und
-> die vollständige Mailzustellung stehen nicht oder nur eingeschränkt zur
-> Verfügung. **Alle Funktionen von gnos-ng gibt es erst mit einer UKW- oder
-> HAMNET-Verbindung.** Für den vollen Funktionsumfang wähle „Mit Funkgerät“
-> (UKW/KW) oder „Hamnet only“.
+> <small>**Hinweis zu „MeshCom only“:** Der **volle Funktionsumfang** von gnos-ng – Postfach, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung – steht mit einer **UKW- oder HAMNET-Verbindung (auch HAMNET per VPN)** zur Verfügung. In diesem Zusammenspiel ist **MeshCom hervorragend integriert**. Wer gnos-ng nur mit MeshCom betreibt, sollte sich bewusst sein, dass in dieser Betriebsart nur ein eingeschränkter Teil der Funktionen verfügbar ist; der volle Funktionsumfang setzt eine UKW- oder HAMNET-Anbindung voraus.</small>
 
 - **MeshCom only:** Du verbindest gnos-ng ausschließlich mit deinem eigenen
     MeshCom-Knoten im Heimnetz. Du brauchst kein Funkgerät, keine Soundkarte
-    und kein Kurzwellen-Modem (Mercury). Die Oberfläche ist sichtbar, der
-    Funktionsumfang aber stark eingeschränkt (siehe Hinweis oben).
+    und kein Kurzwellen-Modem (Mercury). Die Oberfläche ist sichtbar; der volle
+    Funktionsumfang steht erst mit UKW- oder HAMNET-Verbindung zur Verfügung
+    (siehe Hinweis oben).
 - **Hamnet only:** Du verbindest gnos-ng über TCP/IP (HAMNET) direkt mit
     der zentralen Station. Damit nutzt du Mail, Mailbox, Convers und Rundrufe
     genau wie über Funk – nur eben über das Datennetz. Optional kannst du

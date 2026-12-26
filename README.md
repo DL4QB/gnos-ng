@@ -56,11 +56,7 @@
 >
 > **Fast nichts manuell konfigurieren:** Im Wesentlichen nur das eigene **Rufzeichen** eintragen (Funkgerät/Schnittstelle werden automatisch erkannt bzw. ausgewählt) — **Mailbox, Mail-Abholung, Rundrufe, Medien-Pinnwand und Convers** arbeiten mit **DB0SEP** als eigentlicher Mailbox zusammen.
 
-> ## ⚠️ Wichtig: MeshCom only ist stark eingeschränkt
->
-> Mit der Betriebsart **MeshCom only** funktioniert gnos-ng **nur sehr eingeschränkt**. Ohne eigene Funk- oder HAMNET-Anbindung stehen im Wesentlichen nur kurze MeshCom-Nachrichten (Chat, Gruppen, Live) zur Verfügung; **Postfach-Mails senden/empfangen, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung funktionieren nicht oder nur eingeschränkt.**
->
-> **Alle Funktionen von gnos-ng sind erst mit einer UKW- oder HAMNET-Verbindung verfügbar.** Für den vollen Funktionsumfang eine UKW- (Packet Radio/Direwolf) oder HAMNET-Verbindung einrichten.
+> <sub>ℹ️ **Hinweis zu „MeshCom only“:** Der **volle Funktionsumfang** von gnos-ng – Postfach, Mailbox/BBS, Rundrufe, Convers, Dateien/Medien und die vollständige Mailzustellung – steht mit einer **UKW- oder HAMNET-Verbindung (auch HAMNET per VPN)** zur Verfügung. In diesem Zusammenspiel ist **MeshCom hervorragend integriert**. Wer gnos-ng nur mit MeshCom betreibt, sollte sich bewusst sein, dass in dieser Betriebsart nur ein eingeschränkter Teil der Funktionen verfügbar ist; der volle Funktionsumfang setzt eine UKW- oder HAMNET-Anbindung voraus.</sub>
 
 <table>
   <tr>
@@ -403,11 +399,7 @@ Bestimmte zentrale Funktionen und Dienste stehen **ausschließlich bei der Stati
 >
 > **Almost nothing to configure manually:** In essence, just enter your own **callsign** (radio/interface are detected or selected automatically) — **mailbox, mail retrieval, broadcasts, media board and Convers** work with **DB0SEP** as the actual mailbox.
 
-> ## ⚠️ Important: MeshCom only is very limited
->
-> With the **MeshCom only** installation mode, gnos-ng works **only in a very limited way**. Without a VHF/UHF radio or HAMNET connection, essentially only short MeshCom messages (chat, groups, live) are available; **sending/receiving mailbox mail, mailbox/BBS, broadcasts, Convers, files/media and full mail delivery do not work or are severely limited.**
->
-> **All gnos-ng features are available only with a VHF/UHF or HAMNET connection.** For the full feature set, configure a VHF/UHF (packet radio/Direwolf) or HAMNET connection.
+> <sub>ℹ️ **Note on "MeshCom only":** The **full feature set** of gnos-ng – mailbox, BBS, broadcasts, Convers, files/media and complete mail delivery – is available with a **VHF/UHF or HAMNET connection (including HAMNET via VPN)**. In this combination, **MeshCom is excellently integrated**. If you run gnos-ng with MeshCom only, please be aware that only a limited subset of functions is available in this mode; the full feature set requires a VHF/UHF or HAMNET connection.</sub>
 
 <table>
   <tr>
