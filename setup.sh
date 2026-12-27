@@ -2855,7 +2855,7 @@ hostname = $HOSTNAME_DEFAULT
 sysopname = $BASE_CALL
 motd = $CALL gnos-ng
 ; disconnect a radio chat after this many seconds without data (0 = never)
-chat_timeout = 900
+chat_timeout = 3600
 
 [mercury]
 host = 127.0.0.1

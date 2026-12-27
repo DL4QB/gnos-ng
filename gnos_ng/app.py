@@ -13672,11 +13672,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                     self._hard_disconnect("no data")
 
     def _chat_timeout_seconds(self) -> int:
-        return max(0, self.cfg.getint("station", "chat_timeout", 900))
+        return max(0, self.cfg.getint("station", "chat_timeout", 3600))
 
     def _check_chat_idle(self, now: Optional[float] = None) -> None:
         """Funk-Chatverbindung ohne Nutzdaten nach ``[station] chat_timeout``
-        Sekunden (Standard 15 min, 0 = nie) geordnet trennen.
+        Sekunden (Standard 60 min, 0 = nie) geordnet trennen.
 
         Zaehlt nur Nutzdaten in beide Richtungen (keine Keepalive-Abfragen);
         Mail-, Datei- und Ping-Verbindungen sind ausgenommen."""

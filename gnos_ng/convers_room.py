@@ -49,7 +49,7 @@ MAX_TEXT = 256          # Zeichen je Nachricht
 MAX_STORED = 400        # Zeichen je Verlaufszeile (auch fremde Zugaenge)
 JOIN_LINES = 3          # so viel Verlauf beim Betreten (mehr mit /up)
 MAX_LINE = 1024
-# Eine gnos-Gegenstelle trennt nach [station] chat_timeout (15 min) ohne
+# Eine gnos-Gegenstelle trennt nach [station] chat_timeout (60 min) ohne
 # Daten.  Lebenszeichen davor: ein PONG ohne vorheriges PING verwerfen alle
 # Versionen kommentarlos (andere unbekannte Zeilen zeigten sie als Text).
 KEEPALIVE = 600.0

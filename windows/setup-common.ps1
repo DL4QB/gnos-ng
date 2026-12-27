@@ -1523,7 +1523,7 @@ hostname = $($base.ToLower())
 sysopname = $base
 motd = $Callsign gnos-ng
 ; disconnect a radio chat after this many seconds without data (0 = never)
-chat_timeout = 900
+chat_timeout = 3600
 
 [mercury]
 host = 127.0.0.1
@@ -2851,7 +2851,7 @@ function Add-MissingMeshKeys([string]$Text) {
         "station" = [ordered]@{
             "callsign" = "DL1ABC"
             "ssid" = "0"
-            "chat_timeout" = "900"
+            "chat_timeout" = "3600"
             "hostname" = "gnos"
             "sysopname" = "Operator"
             "motd" = "Welcome to gnos-ng"

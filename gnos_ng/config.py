@@ -28,8 +28,8 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "callsign": "DL1ABC",
         "ssid": "0",
         # Chatverbindung (Funk) nach so vielen Sekunden ohne Nutzdaten in
-        # beide Richtungen trennen; 0 = nie.  Standard 15 min.
-        "chat_timeout": "900",
+        # beide Richtungen trennen; 0 = nie.  Standard 60 min.
+        "chat_timeout": "3600",
         "hostname": "gnos",
         "sysopname": "Operator",
         "motd": "Welcome to gnos-ng",

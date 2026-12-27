@@ -526,6 +526,40 @@ def _step_pickup_hold_168(ctx):
     return ", ".join(changes)
 
 
+def _step_chat_timeout_3600(ctx):
+    """[station] chat_timeout: alten Standard 900 s (15 min) auf 3600 s
+    (60 min) setzen (Betreiberentscheidung 27.12.2026: offener Chat soll
+    erst nach einer Stunde ohne Nutzdaten getrennt werden).  Eigene Werte
+    bleiben unveraendert."""
+    path = Path(ctx["config"])
+    if not path.is_file():
+        return "no config"
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    sec = _sections(lines).get("station")
+    if not sec:
+        return "nothing to do"
+    changes = []
+    for i in range(sec[0], sec[1]):
+        swapped = _swap_value(lines[i], "chat_timeout", "900", "3600")
+        if swapped is not None:
+            lines[i] = swapped
+            changes.append("chat_timeout 900->3600")
+            break
+    if not changes:
+        return "nothing to do"
+    tmp = path.with_name(path.name + ".gnos-update")
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(nl.join(lines) + nl)
+    try:
+        os.chmod(tmp, path.stat().st_mode & 0o777)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return ", ".join(changes)
+
+
 STEPS = [
     ("0.42.0", "self-update support", _step_noop),
     ("0.42.6", "AX.25 air defaults", _step_ax25_air),
@@ -543,6 +577,7 @@ STEPS = [
     ("0.47.78", "1:1 chat relay on by default", _step_chat_relay_on),
     ("0.47.82", "MeshCom presence nodes.json", _step_presence_json),
     ("0.47.83", "MeshCom pickup hold 7 days", _step_pickup_hold_168),
+    ("0.47.84", "Chat timeout 1 hour", _step_chat_timeout_3600),
 ]
 
 

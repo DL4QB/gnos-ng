@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.84 – 27.12.2026
+
+- Chat-Leerlaufzeit: offener Funk-Chat trennt erst nach 60 min ohne Nutzdaten (chat_timeout Standard 3600 s statt 900 s).
+- Migration setzt den alten Standardwert 900 auf 3600 s; eigene Werte bleiben unveraendert.
+- Setup, Windows-Setup und Beispiele verwenden 3600 s.
+
 ## 0.47.83 – 26.12.2026
 
 - MeshCom-Abholhinweis-Mails: Frist pickup_hold Standard 7 Tage (168 h).

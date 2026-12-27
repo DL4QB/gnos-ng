@@ -4,6 +4,11 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.84 – 27.12.2026
+
+- Chat-Leerlaufzeit `[station] chat_timeout`: Standard 1 Stunde (3600 s) statt 15 Minuten (900 s); ein offener Chat wird erst nach 60 min ohne Nutzdaten getrennt.
+- Migration setzt den alten Standardwert 900 auf 3600 (eigene Werte bleiben); Setup, Windows-Setup, Beispiele und Referenz angepasst.
+
 ## 0.47.83 – 26.12.2026
 
 - MeshCom-Abholhinweis-Mails: `pickup_hold` Standard 7 Tage (168 h).
