@@ -2,6 +2,16 @@
 
 ## Unveröffentlicht
 
+## 0.47.88 – 27.12.2026
+
+- Updates: GitHub ist die primaere Quelle; HiDrive ist nur noch Rueckfall, wenn GitHub nicht erreichbar ist oder keine gueltige Version liefert.
+- Scheitert der Download einer Version, wird nur dieselbe Version von der anderen Quelle versucht (keine hoehere HiDrive-Version mehr).
+- Testkanal und die festen Quellen github/hidrive bleiben unveraendert.
+
+## 0.47.87 – 27.12.2026
+
+- Mesh-Routing-Grafik zeigt Rufzeichen ohne SSID und je Medium (UKW, HAMNET, KW) nur einmal; reine Darstellungsaenderung ohne Aenderung am Routing.
+
 ## 0.47.86 – 27.12.2026
 
 - Dateianhaenge im 1:1-Chat: hoechstens 10 KB und nur Textdateien; gueltige .c2-Sprachnachrichten bleiben als interne Ausnahme erlaubt.

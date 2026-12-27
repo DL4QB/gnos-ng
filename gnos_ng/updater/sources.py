@@ -1,8 +1,11 @@
 """Mehrere Update-Quellen: ``MultiSource`` und ``build_source``.
 
-HiDrive wird bald abgeschaltet; GitHub wird zweite, spaeter einzige Quelle.
-``build_source`` waehlt die Quellen je nach Modus und Testkanal, ``MultiSource``
-fragt sie der Reihe nach und faellt beim Laden auf Alternativen zurueck.  Die
+GitHub ist die primaere Quelle; HiDrive (wird abgeschaltet) ist nur noch
+Rueckfall.  ``build_source`` waehlt die Quellen je nach Modus und Testkanal,
+``MultiSource`` befragt die Quellen in ihrer Reihenfolge und nimmt die erste
+mit gueltigen Releases; erst wenn diese fehlt oder keine gueltige Version
+liefert, kommt die naechste Quelle zum Zug.  Beim Download wird bei einem
+Fehler auf dieselbe Version der anderen Quelle zurueckgefallen.  Die
 Signaturpruefung bleibt unveraendert und quellenunabhaengig.
 """
 
@@ -32,11 +35,12 @@ def build_source(share, root, mode="auto", github_repo="DL4QB/gnos-ng", log=None
     """Baut die Update-Quelle(n) fuer Share/Root und Modus.
 
     ``mode``: ``"auto"`` (Vorgabe, unbekannte Werte wie auto) -> bei Root ``/``
-    ``[GithubSource, HiDriveSource]`` in dieser Reihenfolge, sonst (Testkanal)
-    nur HiDrive.  ``"github"`` -> nur GitHub, ``"hidrive"`` -> nur HiDrive.
-    Bei nur einer Quelle wird diese direkt zurueckgegeben, sonst ``MultiSource``.
-    ``*_api``/``github_web`` sind nur zum Testen (an die Konstruktoren
-    durchgereicht); ``log`` geht an alle Quellen.
+    ``[GithubSource, HiDriveSource]`` in dieser Reihenfolge (GitHub primaer,
+    HiDrive nur Rueckfall), sonst (Testkanal) nur HiDrive.  ``"github"`` -> nur
+    GitHub, ``"hidrive"`` -> nur HiDrive.  Bei nur einer Quelle wird diese
+    direkt zurueckgegeben, sonst ``MultiSource``.  ``*_api``/``github_web``
+    sind nur zum Testen (an die Konstruktoren durchgereicht); ``log`` geht an
+    alle Quellen.
     """
     mode = (mode or "auto").strip().lower()
 
@@ -62,14 +66,23 @@ def build_source(share, root, mode="auto", github_repo="DL4QB/gnos-ng", log=None
 
 
 class MultiSource:
-    """Fragt mehrere Quellen der Reihe nach und faellt auf Alternativen zurueck."""
+    """Befragt Quellen in ihrer Reihenfolge: erste Quelle mit Releases gewinnt.
+
+    Die erste Quelle ist primaer; weitere sind nur Rueckfall, wenn die primaere
+    nicht antwortet oder keine gueltige Version liefert.  Beim Download bzw.
+    ``fetch_small`` wird bei einem Fehler auf genau dieselbe Version der
+    anderen Quelle ausgewichen, falls sie sie anbietet.
+    """
 
     def __init__(self, sources, log=None):
         self.sources = list(sources)
         self.log = log
         self._by_origin = {s.origin: s for s in self.sources}
         self._lock = threading.Lock()
-        self._alternatives = {}  # (version, platform) -> [Release, ...]
+        # platform -> {origin: [Release]} (nur erfolgreiche Abfragen)
+        self._lists = {}
+        # (version, platform) -> {origin: Release} (fuer Rueckfall gleicher Version)
+        self._fallbacks = {}
         self._used = {}          # (version, platform) -> origin
 
     # -- Logging -------------------------------------------------------
@@ -85,101 +98,116 @@ class MultiSource:
         return self._by_origin.get(release.origin)
 
     # -- Sammlung ------------------------------------------------------
-    def _collect(self, platform):
-        """Fragt alle Quellen ab; liefert (merged, errors, answered, versions).
+    def _list_source(self, source, platform):
+        """Eine Quelle abfragen (Ergebnis je Plattform zwischengespeichert).
 
-        ``merged`` ist die vereinigte Liste (je Version das Release der
-        frueheren Quelle), absteigend sortiert.  ``answered`` ist True, wenn
-        mindestens eine Quelle ohne Fehler geantwortet hat.
+        Liefert ``(releases, error)``; ``releases`` ist absteigend sortiert.
+        Fehler werden geloggt und nicht zwischengespeichert, damit ein
+        spaeterer Rueckfall erneut fragen kann.
         """
-        alternatives = {}
-        versions = {}
+        with self._lock:
+            cached = self._lists.get(platform, {}).get(source.origin)
+        if cached is not None:
+            return list(cached), None
+        try:
+            releases = source.list_releases(platform)
+        except SourceError as exc:
+            self._warning("%s: %s (%r)", source.origin, exc, exc.__cause__)
+            return None, str(exc)
+        releases = sorted(releases, key=lambda r: parse_version(r.version), reverse=True)
+        with self._lock:
+            self._lists.setdefault(platform, {})[source.origin] = list(releases)
+            for release in releases:
+                self._fallbacks.setdefault(
+                    (release.version, release.platform), {})[source.origin] = release
+        return releases, None
+
+    def _first_available(self, platform):
+        """Erste Quelle mit gueltigen Releases (in Listenreihenfolge).
+
+        Liefert ``(source, releases, errors, answered, versions)``.
+        """
         errors = []
+        versions = {}
         answered = False
         for source in self.sources:
-            try:
-                releases = source.list_releases(platform)
-            except SourceError as exc:
-                self._warning("%s: %s (%r)", source.origin, exc, exc.__cause__)
-                errors.append((source.origin, str(exc)))
+            releases, error = self._list_source(source, platform)
+            if error is not None:
+                errors.append((source.origin, error))
                 continue
             answered = True
             versions[source.origin] = releases[0].version if releases else None
-            for release in releases:
-                key = (release.version, release.platform)
-                alternatives.setdefault(key, []).append(release)
-        merged = [alts[0] for alts in alternatives.values()]
-        merged.sort(key=lambda r: parse_version(r.version), reverse=True)
-        with self._lock:
-            self._alternatives = alternatives
-        return merged, errors, answered, versions
+            if releases:
+                return source, releases, errors, answered, versions
+        return None, [], errors, answered, versions
 
-    def _candidates(self, release):
-        """Alternativen dieser Version/Plattform (gewinnende zuerst)."""
-        with self._lock:
-            alts = self._alternatives.get((release.version, release.platform))
-        if alts:
-            return list(alts)
-        return [release]
+    def _same_version_fallbacks(self, release, exclude):
+        """Weitere Quellen mit genau derselben Version/Plattform.
 
-    def _ordered(self, release, fetch=False):
-        """Geordnete Paare ``(source, candidate_release)``.
-
-        Fuer den Download: Alternativen der Reihe nach (gewinnende zuerst).
-        Fuer ``fetch_small``: zuerst die zuletzt benutzte Quelle (oder
-        ``release.origin``), dann die uebrigen Alternativen.
+        ``exclude`` sind bereits versuchte Quellen (Origin-Namen).  Nicht
+        zuletzt gefragte Quellen werden jetzt erst abgefragt.
         """
-        with self._lock:
-            used = self._used.get((release.version, release.platform))
-        candidates = self._candidates(release)
-        if fetch:
-            primary_origin = used or release.origin
-            primary = None
-            for candidate in candidates:
-                if candidate.origin == primary_origin:
-                    primary = candidate
-                    break
-            ordered = []
-            if primary is not None:
-                ordered.append(primary)
-            for candidate in candidates:
-                if candidate is not primary:
-                    ordered.append(candidate)
-        else:
-            ordered = candidates
-        pairs = []
-        for candidate in ordered:
-            source = self._source_for(candidate)
-            if source is not None:
-                pairs.append((source, candidate))
-        return pairs
+        out = []
+        for source in self.sources:
+            if source.origin in exclude:
+                continue
+            if source.origin == release.origin:
+                out.append((source, release))
+                continue
+            with self._lock:
+                candidate = self._fallbacks.get(
+                    (release.version, release.platform), {}).get(source.origin)
+            if candidate is None:
+                releases, error = self._list_source(source, release.platform)
+                if error is not None or not releases:
+                    continue
+                candidate = next(
+                    (r for r in releases
+                     if r.version == release.version
+                     and r.platform == release.platform), None)
+            if candidate is not None:
+                out.append((source, candidate))
+        return out
 
     # -- oeffentliche Methoden ----------------------------------------
     def latest(self, platform):
-        merged, errors, answered, versions = self._collect(platform)
-        if not merged:
+        source, releases, errors, answered, versions = self._first_available(platform)
+        if source is None:
             if answered:
                 return None
             raise SourceError(_combined(errors))
-        best = merged[0]
-        self._info("latest: %s wins (%s)", best.origin, best.version)
-        for source in self.sources:
-            if source.origin in versions:
-                self._info("latest: %s -> %s", source.origin, versions[source.origin])
+        best = releases[0]
+        self._info("latest: %s primary -> %s", source.origin, best.version)
+        for origin, version in versions.items():
+            self._info("latest: %s -> %s", origin, version)
         return best
 
     def list_releases(self, platform):
-        merged, errors, answered, _versions = self._collect(platform)
-        if not answered:
+        source, releases, errors, answered, _versions = self._first_available(platform)
+        if source is None:
+            if answered:
+                return []
             raise SourceError(_combined(errors))
-        return merged
+        return list(releases)
 
     def download(self, release, dest_dir, progress=None, cancel=None, on_retry=None):
-        pairs = self._ordered(release, fetch=False)
-        if not pairs:
+        source = self._source_for(release)
+        if source is None:
             raise SourceError("no source for release")
+        pairs = [(source, release)]
+        tried = {release.origin}
+        index = 0
         last_error = None
-        for index, (source, candidate) in enumerate(pairs):
+        while True:
+            if index >= len(pairs):
+                more = self._same_version_fallbacks(release, tried)
+                for src, candidate in more:
+                    if src.origin not in tried:
+                        tried.add(src.origin)
+                        pairs.append((src, candidate))
+                if index >= len(pairs):
+                    break
+            src, candidate = pairs[index]
             if index > 0:
                 # Bytes verschiedener Quellen nie mischen.
                 part = Path(dest_dir) / (candidate.archive + ".part")
@@ -189,26 +217,57 @@ class MultiSource:
                     pass
                 self._info("falling back to %s", candidate.origin)
             try:
-                result = source.download(candidate, dest_dir, progress=progress,
-                                         cancel=cancel, on_retry=on_retry)
+                result = src.download(candidate, dest_dir, progress=progress,
+                                      cancel=cancel, on_retry=on_retry)
             except SourceError as exc:
                 if str(exc) == "cancelled":
                     raise
                 last_error = exc
+                index += 1
                 continue
             with self._lock:
                 self._used[(release.version, release.platform)] = candidate.origin
+                self._fallbacks.setdefault(
+                    (release.version, release.platform), {})[candidate.origin] = candidate
             return result
-        raise last_error
+        if last_error is not None:
+            raise last_error
+        raise SourceError("no source for release")
 
     def fetch_small(self, release, name, limit=1_000_000):
-        pairs = self._ordered(release, fetch=True)
-        if not pairs:
-            raise SourceError("no source for release")
+        key = (release.version, release.platform)
+        with self._lock:
+            used = self._used.get(key)
+            known = dict(self._fallbacks.get(key, {}))
+        primary_origin = used or release.origin
+        if primary_origin == release.origin:
+            primary_release = release
+        else:
+            primary_release = known.get(primary_origin)
+        source = self._source_for(primary_release or release)
+        pairs = []
+        tried = set()
+        if primary_release is not None and source is not None:
+            pairs.append((source, primary_release))
+            tried.add(primary_release.origin)
+        index = 0
         last_error = None
-        for source, candidate in pairs:
+        while True:
+            if index >= len(pairs):
+                more = self._same_version_fallbacks(release, tried)
+                for src, candidate in more:
+                    if src.origin not in tried:
+                        tried.add(src.origin)
+                        pairs.append((src, candidate))
+                if index >= len(pairs):
+                    break
+            src, candidate = pairs[index]
             try:
-                return source.fetch_small(candidate, name, limit=limit)
+                return src.fetch_small(candidate, name, limit=limit)
             except SourceError as exc:
                 last_error = exc
-        raise last_error
+                index += 1
+                continue
+        if last_error is not None:
+            raise last_error
+        raise SourceError("no source for release")

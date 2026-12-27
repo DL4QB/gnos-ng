@@ -1845,33 +1845,64 @@ function mrSvgEl(tag, attrs = {}, text = null) {
   return node;
 }
 
+function mrBaseCall(call) {
+  const clean = String(call || "").trim().toUpperCase();
+  return clean.split("-")[0] || "";
+}
+
+function mrNormMedium(medium) {
+  const m = String(medium || "").trim().toUpperCase();
+  if (!m) return "";
+  const head = m.split(":")[0];
+  return head === "VHF" ? "UKW" : head;
+}
+
 function mrTopology(d) {
-  const own = d.own_call || (state.status && state.status.station) || t("mroute.topo.own");
+  const ownRaw = d.own_call || (state.status && state.status.station) || t("mroute.topo.own");
+  const own = mrBaseCall(ownRaw) || t("mroute.topo.own");
+  const ownKey = `${own}|own`;
   const neighbors = Array.isArray(d.neighbors) ? d.neighbors : [];
   const routes = Array.isArray(d.routes) ? d.routes : [];
   const downLinks = Array.isArray(d.down_links) ? d.down_links : [];
 
   const ringOf = new Map();
-  ringOf.set(own, 0);
-  const nbByCall = new Map();
+  ringOf.set(ownKey, 0);
+  const nbByKey = new Map();
+  const nodeMedium = new Map([[ownKey, ""]]);
+  const nodeLabel = new Map([[ownKey, own]]);
+  const keyFor = (call, medium) => {
+    const base = mrBaseCall(call);
+    if (!base) return null;
+    if (base === own) return ownKey;
+    const med = mrNormMedium(medium) || "?";
+    const key = `${base}|${med}`;
+    nodeMedium.set(key, med);
+    nodeLabel.set(key, base);
+    return key;
+  };
+
   for (const n of neighbors) {
-    if (!n.call || n.call === own) continue;
-    ringOf.set(n.call, 1);
-    if (!nbByCall.has(n.call) || n.bidir) nbByCall.set(n.call, n);
+    const key = keyFor(n.call, n.medium);
+    if (!key || key === ownKey) continue;
+    const prevLvl = ringOf.get(key);
+    if (prevLvl === undefined || 1 < prevLvl) ringOf.set(key, 1);
+    const prev = nbByKey.get(key);
+    if (!prev || (n.bidir && !prev.bidir)) nbByKey.set(key, n);
   }
   for (const r of routes) {
     const path = Array.isArray(r.path) ? r.path : [];
     path.forEach((call, idx) => {
-      if (!call || call === own) return;
+      const key = keyFor(call, r.medium);
+      if (!key || key === ownKey) return;
       const hop = Math.min(3, idx + 1);
-      const prev = ringOf.get(call);
-      if (prev === undefined || hop < prev) ringOf.set(call, hop);
+      const prev = ringOf.get(key);
+      if (prev === undefined || hop < prev) ringOf.set(key, hop);
     });
   }
 
   const rings = { 1: [], 2: [], 3: [] };
-  for (const [call, lvl] of ringOf.entries()) {
-    if (lvl >= 1 && lvl <= 3) rings[lvl].push(call);
+  for (const [key, lvl] of ringOf.entries()) {
+    if (key !== ownKey && lvl >= 1 && lvl <= 3) rings[lvl].push(key);
   }
   if (!rings[1].length && !rings[2].length && !rings[3].length) {
     return el("p", { class: "empty", text: t("mroute.topo.empty") });
@@ -1879,47 +1910,56 @@ function mrTopology(d) {
 
   const W = 640, H = 440, CX = 320, CY = 220;
   const RADII = { 1: 110, 2: 165, 3: 205 };
-  const pos = new Map([[own, { x: CX, y: CY }]]);
+  const pos = new Map([[ownKey, { x: CX, y: CY }]]);
   for (const lvl of [1, 2, 3]) {
     const list = rings[lvl];
     const r = RADII[lvl];
-    list.forEach((call, i) => {
+    list.forEach((key, i) => {
       const angle = (2 * Math.PI * i) / list.length - Math.PI / 2 + (lvl * 0.35);
-      pos.set(call, { x: CX + r * Math.cos(angle), y: CY + r * Math.sin(angle) });
+      pos.set(key, { x: CX + r * Math.cos(angle), y: CY + r * Math.sin(angle) });
     });
   }
 
-  const downSet = new Set();
+  const downBasePair = new Set();
+  const downMedPair = new Set();
   for (const dl of downLinks) {
-    if (dl.a && dl.b) {
-      downSet.add(`${dl.a}|${dl.b}`);
-      downSet.add(`${dl.b}|${dl.a}`);
-    }
+    const a = mrBaseCall(dl.a), b = mrBaseCall(dl.b);
+    if (!a || !b) continue;
+    const pair = a < b ? `${a}|${b}` : `${b}|${a}`;
+    const med = mrNormMedium(dl.medium);
+    if (med) downMedPair.add(`${pair}|${med}`);
+    else downBasePair.add(pair);
   }
 
   const edges = new Map();
   const addEdge = (a, b, medium, solid, blocked) => {
     if (!a || !b || a === b || !pos.has(a) || !pos.has(b)) return;
     const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-    const isDown = blocked || downSet.has(`${a}|${b}`);
+    const med = mrNormMedium(medium) || mrNormMedium(nodeMedium.get(a)) || mrNormMedium(nodeMedium.get(b));
+    const la = nodeLabel.get(a) || "", lb = nodeLabel.get(b) || "";
+    const pair = la < lb ? `${la}|${lb}` : `${lb}|${la}`;
+    const isDown = blocked || downBasePair.has(pair) || (!!med && downMedPair.has(`${pair}|${med}`));
     const cur = edges.get(key);
     if (!cur) {
-      edges.set(key, { a, b, medium, solid, blocked: isDown });
+      edges.set(key, { a, b, medium: med, solid, blocked: isDown });
     } else {
       if (solid && !cur.solid) cur.solid = true;
       if (cur.blocked && !isDown) cur.blocked = false;
-      if (!cur.medium && medium) cur.medium = medium;
+      if (!cur.medium && med) cur.medium = med;
     }
   };
 
   for (const n of neighbors) {
-    addEdge(own, n.call, n.medium, !!n.bidir, false);
+    const key = keyFor(n.call, n.medium);
+    if (key) addEdge(ownKey, key, n.medium, !!n.bidir, false);
   }
   for (const r of routes) {
-    const full = [own, ...(Array.isArray(r.path) ? r.path : [])];
+    const full = [ownKey, ...(Array.isArray(r.path) ? r.path : []).map((c) => keyFor(c, r.medium))]
+      .filter(Boolean);
     for (let i = 0; i + 1 < full.length; i += 1) {
       const u = full[i], v = full[i + 1];
-      const solid = u === own ? !!(nbByCall.get(v) && nbByCall.get(v).bidir) : !r.blocked;
+      if (u === ownKey && v === ownKey) continue;
+      const solid = u === ownKey ? !!(nbByKey.get(v) && nbByKey.get(v).bidir) : !r.blocked;
       addEdge(u, v, r.medium, solid, !!r.blocked);
     }
   }
@@ -1952,10 +1992,12 @@ function mrTopology(d) {
     }));
   }
 
-  for (const [call, pt] of pos.entries()) {
-    const isOwn = call === own;
-    const nb = nbByCall.get(call);
-    const nodeColor = isOwn ? "var(--accent)" : (nb ? mrMediumColor(nb.medium) : "var(--muted)");
+  for (const [key, pt] of pos.entries()) {
+    const isOwn = key === ownKey;
+    const nb = nbByKey.get(key);
+    const med = nodeMedium.get(key) || (nb && mrNormMedium(nb.medium));
+    const label = nodeLabel.get(key) || key.split("|")[0];
+    const nodeColor = isOwn ? "var(--accent)" : (nb ? mrMediumColor(nb.medium) : mrMediumColor(med));
     svg.append(mrSvgEl("circle", {
       cx: pt.x.toFixed(1), cy: pt.y.toFixed(1),
       r: isOwn ? 20 : 14,
@@ -1971,7 +2013,7 @@ function mrTopology(d) {
       "font-family": "var(--mono)",
       "font-size": isOwn ? 16 : 15,
       "font-weight": isOwn ? 700 : 600,
-    }, call));
+    }, label));
   }
 
   const legend = el("div", { class: "mr-topo-legend" },

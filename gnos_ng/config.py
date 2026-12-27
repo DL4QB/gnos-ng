@@ -224,7 +224,7 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "enabled": "yes",
         # hours between checks (1-168)
         "check_hours": "6",
-        # update source: auto = GitHub first, HiDrive as fallback (a root other than / = HiDrive only),
+        # update source: auto = GitHub primary, HiDrive only as fallback (a root other than / = HiDrive only),
         # github = GitHub only, hidrive = HiDrive only
         "source": "auto",
         # GitHub repository (owner/name) with the signed release packages

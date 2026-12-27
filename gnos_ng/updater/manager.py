@@ -87,7 +87,7 @@ class UpdateManager:
             self.keep_versions = 2
         self.share = (cfg.get("update", "share", "2nyxm4gfpg") or "").strip()
         self.root_folder = (cfg.get("update", "root", "/") or "/").strip()
-        # Quelle: auto (GitHub, HiDrive als Rueckfall), github, hidrive
+        # Quelle: auto (GitHub primaer, HiDrive nur Rueckfall), github, hidrive
         self.source_mode = (cfg.get("update", "source", "auto") or "auto").strip().lower()
         self.github_repo = (cfg.get("update", "github_repo", "DL4QB/gnos-ng")
                             or "DL4QB/gnos-ng").strip()
