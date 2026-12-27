@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.86 – 27.12.2026
+
+- Dateianhaenge im 1:1-Chat: hoechstens 10 KB und nur Textdateien; gueltige .c2-Sprachnachrichten bleiben als interne Ausnahme erlaubt.
+- Relay-Verbindungen: Popup erklaert, dass Datei und Sprache nur direkt im selben Medium (HAMNET oder UKW) gehen; ueber Relay nur Text.
+- Pruefung beim Senden, Empfangen und in der Dateiauswahl; keine Aenderung am Relay-Protokoll und kein Mail-Weg fuer Sprachnachrichten.
+
 ## 0.47.85 – 27.12.2026
 
 - Sprachnachrichten im 1:1-Funk-Chat: Mikrofonsymbol, Aufnahme max. 15 s mit Restzeitanzeige, Codec2 3200 ueber die bestehende Dateiuebertragung.

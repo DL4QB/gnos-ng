@@ -399,6 +399,10 @@ class WebMixin:
             data["port"] = self.window_port(win).name
             data["plain"] = self._web_plain_window(win)
             data["convers"] = self._web_is_convers(win, data)
+            try:
+                data["relay"] = self._relay_slot_for_window(win) is not None
+            except Exception:
+                data["relay"] = False
             typing_until = getattr(win, "typing_until", 0.0)
             typing = bool(win.status == "connected" and time.time() < typing_until)
             data["typing"] = typing

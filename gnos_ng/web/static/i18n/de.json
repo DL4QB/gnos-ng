@@ -398,7 +398,7 @@
   "files.received": "Empfangene Dateien",
   "files.send": "Datei senden",
   "files.send.go": "Senden",
-  "files.send.hint": "An die gewählte verbundene Station, höchstens {max}. Der Fortschritt steht hier und im Funk-Chat.",
+  "files.send.hint": "Nur Textdateien (max. {max}) an die gewählte verbundene Station. Der Fortschritt steht hier und im Funk-Chat.",
   "files.size": "Größe",
   "files.to": "An Station",
   "files.toolarge": "Datei zu groß (höchstens {max}).",
@@ -1460,5 +1460,7 @@
   "chat.voice.record": "Sprachnachricht aufnehmen",
   "chat.voice.remaining": "Noch {sec} s",
   "chat.voice.send": "Stoppen und senden",
-  "chat.voice.sending": "Sprachnachricht wird kodiert und gesendet …"
+  "chat.voice.sending": "Sprachnachricht wird kodiert und gesendet …",
+  "chat.relay_file.title": "Nur direkte Verbindung",
+  "chat.relay_file.text": "Dateien und Sprachnachrichten funktionieren nur in einer direkten 1:1-Verbindung, wenn sich beide Stationen auf demselben Medium (HAMNET oder UKW) direkt hören. Über mehrere Zwischenstationen (Relay) werden nur Textnachrichten übertragen."
 }

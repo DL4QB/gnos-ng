@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import ax25
+from . import chat_files
 from . import chat_voice
 from . import backup
 from . import blocklist
@@ -1547,7 +1548,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if session.file_receiver is None:
             session.file_receiver = FileReceiver(
                 receive_dir=self.cfg.get("files", "receive_dir"),
-                max_size=self.cfg.getint("files", "max_size", 1048576),
+                max_size=min(self.cfg.getint("files", "max_size", 1048576),
+                             chat_files.MAX_CHAT_FILE_BYTES),
                 logger=self.log,
             )
         return session
@@ -2317,7 +2319,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if session.file_receiver is None:
             session.file_receiver = FileReceiver(
                 receive_dir=self.cfg.get("files", "receive_dir"),
-                max_size=self.cfg.getint("files", "max_size", 1048576),
+                max_size=min(self.cfg.getint("files", "max_size", 1048576),
+                             chat_files.MAX_CHAT_FILE_BYTES),
                 logger=self.log,
             )
         return session.file_receiver
@@ -5726,6 +5729,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self._send_file_ack(tid, False, "automatic acceptance disabled")
             self.system(f"File transfer refused: {name} ({size} bytes)", "warn")
             return
+        if size > chat_files.MAX_CHAT_FILE_BYTES or not chat_files.is_potential_chat_file(name):
+            self._send_file_ack(tid, False, chat_files.REJECT_TEXT, "START")
+            self._file_notice(f"File transfer refused: {chat_files.REJECT_TEXT}", "warn")
+            return
         repeated = self.file_receiver.progress(tid) is not None
         ok, message = self.file_receiver.start(arg)
         self._send_file_ack(tid, ok, message, "START")
@@ -5769,14 +5776,27 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
 
     def on_file_end(self, tid: str) -> None:
         self.clear_file_progress()
-        ok, message = self.file_receiver.finish(tid.strip())
-        self._send_file_ack(tid.strip(), ok, message, "END")
+        tid_clean = tid.strip()
+        ok, message = self.file_receiver.finish(tid_clean)
+        data = b""
+        if ok:
+            path = Path(message)
+            try:
+                data = path.read_bytes()
+            except OSError as exc:
+                ok, message = False, f"cannot read: {exc}"
+            else:
+                if not chat_files.is_allowed_chat_file(path.name, data):
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    ok, message = False, chat_files.REJECT_TEXT
+        self._send_file_ack(tid_clean, ok, message, "END")
         win = self._file_window()
         if ok:
             name = Path(message).name
             try:
-                path = Path(message)
-                data = path.read_bytes() if path.suffix.lower() == ".c2" and path.stat().st_size <= 6004 else b""
                 meta = self.web_window_meta(win) if chat_voice.duration(data, name) is not None else {}
                 if meta.get("kind") == "radio" and not meta.get("plain") and not meta.get("convers"):
                     voice = chat_voice.store_voice(self, name, data)
@@ -5786,7 +5806,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 if self.log:
                     self.log.exception("Could not store voice message")
             if self.log:
-                self.log.info("File transfer %s: FEND OK, file %s", tid.strip(), message)
+                self.log.info("File transfer %s: FEND OK, file %s", tid_clean, message)
             win.set_event(f"\u2193 file received \u00b7 {name}", "ok", message)
             if "mailbox" in (self.peer_caps or ()):
                 # Dialog mit der Mailbox: den Speicherort sichtbar nennen
@@ -5796,7 +5816,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         else:
             if self.log:
                 self.log.warning("File transfer %s: FEND ERROR: %s",
-                                 tid.strip(), message)
+                                 tid_clean, message)
             win.set_event(f"File transfer failed \u00b7 {message}", "err", message)
             self._log_monitor("SYS", None, error=f"File transfer failed: {message}")
 
@@ -6169,7 +6189,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             return
         _rport, _rslot = self._relay_slot_current()
         if _rslot is not None and getattr(_rslot, "purpose", "") == "relay":
-            self.system("File transfer is not available over relay yet.", "warn")
+            self.system("Files and voice messages only work in a direct 1:1 connection on the same medium (HAMNET or VHF); relay transfers text only.", "warn")
             return
         with self.file_lock:
             if self.file_sender is not None:
@@ -6183,6 +6203,15 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         if resolved is None:
             self.system(f"File not found: {path} "
                         f"(searched in {Path.cwd()} and {Path.home()})", "warn")
+            return
+        try:
+            data = resolved.read_bytes()
+        except OSError as exc:
+            self.system(f"File cannot be read: {exc}", "warn")
+            return
+        reason = chat_files.reject_reason(resolved.name, data)
+        if reason is not None:
+            self.system(f"File not sent: {reason}.", "warn")
             return
         ev = self._peer_hello_event()
         wait = self.cfg.getint("files", "hello_wait", 30)
@@ -6223,7 +6252,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 return
         sender = FileSender(
             resolved,
-            max_size=self.cfg.getint("files", "max_size", 1048576),
+            max_size=min(self.cfg.getint("files", "max_size", 1048576),
+                         chat_files.MAX_CHAT_FILE_BYTES),
             chunk_size=self.cfg.getint("files", "chunk_size", 200),
             compress=self._file_compress_enabled(),
         )

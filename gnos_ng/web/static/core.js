@@ -398,3 +398,16 @@ export async function initSession({ showLogin, onAuthenticated, onTheme, onPassw
   };
   return attempt();
 }
+
+
+/** Hinweis: Dateien/Sprachnachrichten nur in direkter 1:1-Verbindung. */
+export function directOnlyNotice() {
+  const dlg = document.getElementById("form-dialog");
+  if (!dlg) return;
+  dlg.replaceChildren(el("div", { class: "stack" },
+    el("h2", { text: t("chat.relay_file.title") }),
+    el("p", { text: t("chat.relay_file.text") }),
+    el("div", { class: "dialog-actions" },
+      el("button", { class: "btn btn-primary", type: "button", onclick: () => dlg.close(), text: t("common.close") }))));
+  if (!dlg.open) dlg.showModal();
+}

@@ -26,6 +26,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urlsplit
 
 from . import auth
+from .. import chat_files
 from . import blocklist as webblocklist
 from . import hamnetkeys
 from . import mailviews
@@ -839,7 +840,9 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/files":
             self._json(HTTPStatus.OK, {"dir": str(pages.receive_dir(app)),
                                        "files": pages.received_files(app),
-                                       "max_size": app.cfg.getint("files", "max_size", 1048576),
+                                       "max_size": min(app.cfg.getint("files", "max_size", 1048576),
+                                                       chat_files.MAX_CHAT_FILE_BYTES),
+                                       "text_only": True,
                                        "transfers": pages.transfers(app)})
         elif path == "/api/chat/voice":
             file = pages.voice_file(app, q.get("name", ""))
@@ -1632,7 +1635,8 @@ class _Handler(BaseHTTPRequestHandler):
         Funkfensters senden: ``send <datei>`` wie an der Konsole."""
         app = self.web.app
         q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items() if v}
-        limit = app.cfg.getint("files", "max_size", 1048576)
+        limit = min(app.cfg.getint("files", "max_size", 1048576),
+                    chat_files.MAX_CHAT_FILE_BYTES)
         try:
             length = int(self.headers.get("Content-Length", "-1"))
         except ValueError:
@@ -1655,6 +1659,13 @@ class _Handler(BaseHTTPRequestHandler):
         name = pages._clean(q.get("name", ""))[:120]
         if not name or not data:
             self._result({"ok": False, "lines": [("No file.", "warn")]})
+            return
+        reason = chat_files.reject_reason(name, data)
+        if reason is not None:
+            self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE if reason == chat_files.REJECT_TEXT
+                       else HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                       {"ok": False, "error": "not_text" if reason == chat_files.REJECT_TEXT else "too_large",
+                        "lines": [{"text": reason[0].upper() + reason[1:] + ".", "tag": "warn"}]})
             return
         try:
             path = pages.store_upload(app, name, data)

@@ -398,7 +398,7 @@
   "files.received": "Received files",
   "files.send": "Send file",
   "files.send.go": "Send",
-  "files.send.hint": "To the selected connected station, max {max}. Progress is shown here and in Radio chat.",
+  "files.send.hint": "Text files only (max {max}) to the selected connected station. Progress is shown here and in Radio chat.",
   "files.size": "Size",
   "files.to": "To station",
   "files.toolarge": "File too large (max {max}).",
@@ -1460,5 +1460,7 @@
   "chat.voice.record": "Record voice message",
   "chat.voice.remaining": "{sec} s remaining",
   "chat.voice.send": "Stop and send",
-  "chat.voice.sending": "Voice message is being encoded and sent …"
+  "chat.voice.sending": "Voice message is being encoded and sent …",
+  "chat.relay_file.title": "Direct connection only",
+  "chat.relay_file.text": "Files and voice messages only work in a direct 1:1 connection when both stations hear each other directly on the same medium (HAMNET or VHF). Only text messages are transferred over multiple intermediate stations (relay)."
 }

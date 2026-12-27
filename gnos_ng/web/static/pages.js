@@ -4,7 +4,7 @@
 // Regel: Daten von aussen nur als Text einsetzen (textContent), nie als HTML.
 
 import { state, t, el, icon, badge, hhmm, dateTime, dateLocale, shortDate, ago, api, toast, toastLines,
-         outputLines, debounce, field, go, stationColorClass, extractCallsign, isOwnCall, portKind, saveLang, isPlainLine, linkifyText, countSpecialChars } from "./core.js";
+         outputLines, debounce, field, go, stationColorClass, extractCallsign, isOwnCall, portKind, saveLang, isPlainLine, linkifyText, countSpecialChars, directOnlyNotice } from "./core.js";
 import { chatPage } from "./chat.js";
 import { confirmDialog, composeDialog } from "./mail.js";
 import { isSoundEnabled, setSoundEnabled, playTestSound } from "./sound.js";
@@ -438,7 +438,7 @@ export function bbsPage(main) {
     body.value = prefill.body || "";
     const maxNormal = page.info.max_attach || 0;
     const max7p = page.info.max_attach_7plus || (500 * 1024);
-    const file = el("input", { type: "file", hidden: true });
+    const file = el("input", { type: "file", hidden: true, accept: ".txt,.text,.md,.markdown,.csv,.tsv,.log,.json,.xml,.ini,.cfg,.conf,.yaml,.yml,.nmea,.htm,.html,text/*" });
     const fname = el("span", { class: "file-name muted", text: t("files.none") });
     const clear = btn(t("bbs.att.remove"), () => { file.value = ""; showFile(); }, "btn btn-small", "trash");
     const encode7p = el("input", { type: "checkbox", checked: true });
@@ -1331,6 +1331,8 @@ export function filesPage(main) {
         ev.preventDefault();
         const f = file.files && file.files[0];
         if (!f) return;
+        const chosen = (wins.data.windows || []).find((w) => String(w.index) === sel.value);
+        if (chosen && chosen.relay) { directOnlyNotice(); return; }
         if (f.size > d.max_size) { toast(t("files.toolarge", { max: size(d.max_size) }), "warn"); return; }
         let r;
         try {

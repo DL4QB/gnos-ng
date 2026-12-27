@@ -4,6 +4,12 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.86 – 27.12.2026
+
+- Dateianhänge im 1:1-Chat: höchstens 10 KB und nur Textdateien (gültige .c2-Sprachnachrichten bleiben als interne Ausnahme erlaubt); Prüfung beim Senden (Konsole/Web-Upload), Empfangen und in der Dateiauswahl.
+- Relay-Verbindungen: Beim Klick auf Datei oder Mikrofon erscheint ein Popup, das verständlich erklärt, dass Dateien/Sprachnachrichten nur in direkter 1:1-Verbindung auf demselben Medium (HAMNET oder UKW) funktionieren und über Relay nur Text übertragen wird.
+- Hinweis: Relay-Dateitransfer selbst ist nicht implementiert; Mail-Weg für Sprachnachrichten wurde bewusst verworfen.
+
 ## 0.47.85 – 27.12.2026
 
 - Sprachnachrichten im 1:1-Funk-Chat (Web): Mikrofonsymbol, Aufnahme max. 15 s mit Restzeitanzeige, Codec2 3200, Versand über die bestehende Dateiübertragung.

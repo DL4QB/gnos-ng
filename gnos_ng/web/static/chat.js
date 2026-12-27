@@ -1,7 +1,7 @@
 // Seiten Funk-Chat und MeshCom: ein Reiter je Fenster des Kerns.
 // Eingaben gehen an das Fenster, als waeren sie dort eingetippt.
 
-import { state, t, el, icon, badge, hhmm, api, toastLines, toast, debounce, utf8len, field, stationColorClass, extractCallsign, portKind, snapshotInputs, restoreInputs, isOwnCall, isPlainLine } from "./core.js";
+import { state, t, el, icon, badge, hhmm, api, toastLines, toast, debounce, utf8len, field, stationColorClass, extractCallsign, portKind, snapshotInputs, restoreInputs, isOwnCall, isPlainLine, directOnlyNotice } from "./core.js";
 
 import { encodeCodec2, decodeCodec2ToWav } from "./vendor/codec2/codec2.js";
 
@@ -143,7 +143,7 @@ export function chatPage(main, mode) {
   const page = { windows: [], current: null, view: null, destroyed: false, fresh: new Set() };
   let recording = null;
   const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": t(mode === "radio" ? "nav.radiochat" : mode === "room" ? "nav.convers" : "nav.meshcom") });
-  const fileIn = el("input", { type: "file", hidden: true, onchange: () => uploadFile() });
+  const fileIn = el("input", { type: "file", hidden: true, accept: ".txt,.text,.md,.markdown,.csv,.tsv,.log,.json,.xml,.ini,.cfg,.conf,.yaml,.yml,.nmea,.htm,.html,text/*", onchange: () => uploadFile() });
   const progress = el("p", { class: "msg msg-info chat-progress", hidden: true, "aria-live": "polite" });
   const head = el("div", { class: "chat-head" });
   const log = el("ol", { class: "chat-log", "aria-live": "polite" });
@@ -262,7 +262,8 @@ export function chatPage(main, mode) {
       if (w.status === "connected" || w.status === "calling" || w.status === "incoming") {
         actions.append(
           el("button", { class: "btn btn-small", type: "button", onclick: () => send(":ping") }, t("chat.ping")),
-          w.status === "connected" ? el("button", { class: "btn btn-small", type: "button", onclick: () => fileIn.click() },
+          w.status === "connected" ? el("button", { class: "btn btn-small", type: "button",
+            onclick: () => { if (w.relay) directOnlyNotice(); else fileIn.click(); } },
             icon("file"), t("chat.sendfile")) : null,
           w.status === "connected" ? el("button", { class: "btn btn-small", type: "button", onclick: () => send(":convers") },
             icon("users"), t("chat.invite")) : null,
@@ -366,6 +367,7 @@ export function chatPage(main, mode) {
   }
 
   async function startRecording(w) {
+    if (w && w.relay) { directOnlyNotice(); return; }
     if (recording) return;
     const r = { index: w.index, chunks: [] };
     recording = r;
@@ -484,7 +486,7 @@ export function chatPage(main, mode) {
     const button = el("button", { class: "btn btn-primary", type: "submit", disabled }, icon("send"), el("span", { text: t("chat.send") }));
     const prevFocus = document.activeElement && form.contains(document.activeElement);
     const mic = w.kind === "radio" && w.status === "connected" && !w.plain && !w.convers
-      ? el("button", { class: "btn chat-voice-mic", type: "button", title: t("chat.voice.record"), "aria-label": t("chat.voice.record"), onclick: () => startRecording(w) }, icon("mic")) : null;
+      ? el("button", { class: "btn chat-voice-mic", type: "button", title: t("chat.voice.record"), "aria-label": t("chat.voice.record"), onclick: () => { if (w.relay) directOnlyNotice(); else startRecording(w); } }, icon("mic")) : null;
     form.replaceChildren(...[needsCall || isDm ? callIn : null, textIn, max ? counter : null, mic, button].filter(Boolean));
     const kept = restoreInputs(form, snap);
     // Das Ziel-Feld folgt einem tatsaechlichen Zielwechsel (Chip, :dm,
