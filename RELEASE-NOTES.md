@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.85 – 27.12.2026
+
+- Sprachnachrichten im 1:1-Funk-Chat: Mikrofonsymbol, Aufnahme max. 15 s mit Restzeitanzeige, Codec2 3200 ueber die bestehende Dateiuebertragung.
+- Eingehende und gesendete .c2-Sprachdateien erscheinen im Web-Chat als direkt abspielbare Sprachblasen; Ablage geschuetzt unter chat-voice.
+- Gemeinsames Format mit gnos-mobile (C2-Kopf, 3200 bps, max. 6004 Byte); ungueltige oder zu lange Dateien bleiben normale Dateien.
+
 ## 0.47.84 – 27.12.2026
 
 - Chat-Leerlaufzeit: offener Funk-Chat trennt erst nach 60 min ohne Nutzdaten (chat_timeout Standard 3600 s statt 900 s).

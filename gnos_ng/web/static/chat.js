@@ -1,7 +1,42 @@
 // Seiten Funk-Chat und MeshCom: ein Reiter je Fenster des Kerns.
 // Eingaben gehen an das Fenster, als waeren sie dort eingetippt.
 
-import { state, t, el, icon, badge, hhmm, api, toastLines, debounce, utf8len, field, stationColorClass, extractCallsign, portKind, snapshotInputs, restoreInputs, isOwnCall, isPlainLine } from "./core.js";
+import { state, t, el, icon, badge, hhmm, api, toastLines, toast, debounce, utf8len, field, stationColorClass, extractCallsign, portKind, snapshotInputs, restoreInputs, isOwnCall, isPlainLine } from "./core.js";
+
+import { encodeCodec2, decodeCodec2ToWav } from "./vendor/codec2/codec2.js";
+
+const voiceCache = new Map();
+function voicePlayer(voice) {
+  const label = el("span", { text: t("chat.voice.label", { sec: voice.duration.toFixed(1).replace(".", t("chat.voice.decimal")) }) });
+  const status = el("span", { class: "muted" });
+  const player = el("audio", { controls: true, preload: "none" });
+  const button = el("button", { class: "btn btn-small", type: "button", text: t("chat.voice.play") });
+  button.onclick = async () => {
+    button.disabled = true;
+    status.textContent = t("chat.voice.loading");
+    try {
+      let pending = voiceCache.get(voice.ref);
+      if (!pending) {
+        pending = (async () => {
+          const response = await fetch(`/api/chat/voice?name=${encodeURIComponent(voice.ref)}`, { credentials: "same-origin", cache: "no-store" });
+          if (!response.ok) throw new Error("voice fetch");
+          return URL.createObjectURL(await decodeCodec2ToWav(new Uint8Array(await response.arrayBuffer())));
+        })();
+        voiceCache.set(voice.ref, pending);
+      }
+      player.src = await pending;
+      status.textContent = "";
+      button.replaceWith(player);
+      await player.play();
+    } catch (err) {
+      voiceCache.delete(voice.ref);
+      if (player.isConnected) player.replaceWith(button);
+      status.textContent = t("chat.voice.error");
+      button.disabled = false;
+    }
+  };
+  return el("div", { class: "chat-voice" }, label, button, status);
+}
 
 const STATUS_BADGE = {
   connected: ["ok", "state.connected"],
@@ -82,7 +117,7 @@ function entryNode(e, win) {
       el("div", { class: "bubble-head" },
         el("span", { class: "call", text: own ? t("chat.me") : sender }),
         el("time", { text: hhmm(e.ts) })),
-      el("div", { class: "bubble-text", text: body }),
+      e.voice ? voicePlayer(e.voice) : el("div", { class: "bubble-text", text: body }),
       own && e.status ? el("div", { class: `bubble-status ${statusClass(e.status)}`, text: statusText(e.status) }) : null);
   }
   const cls = { warn: "line-warn", err: "line-err", ok: "line-ok", tx: "line-tx", rx: "line-rx" }[e.tag] || "";
@@ -106,6 +141,7 @@ function statusText(s) {
 // mode: "radio", "mesh" oder "room" (Convers-Raum als Sysop)
 export function chatPage(main, mode) {
   const page = { windows: [], current: null, view: null, destroyed: false, fresh: new Set() };
+  let recording = null;
   const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": t(mode === "radio" ? "nav.radiochat" : mode === "room" ? "nav.convers" : "nav.meshcom") });
   const fileIn = el("input", { type: "file", hidden: true, onchange: () => uploadFile() });
   const progress = el("p", { class: "msg msg-info chat-progress", hidden: true, "aria-live": "polite" });
@@ -130,6 +166,7 @@ export function chatPage(main, mode) {
     if (!res.ok || page.destroyed) return;
     page.windows = res.data.windows.filter(isMine);
     if (!page.windows.length) {
+      abortRecording();
       main.replaceChildren(el("div", { class: "tabbar" }, el("div", { class: "tabs" }), toolbar), el("section", { class: "card" },
         el("p", { class: "empty", text: t(mode === "radio" ? "chat.none" : mode === "room" ? "conv.room.out" : "mesh.none") })));
       return;
@@ -138,6 +175,7 @@ export function chatPage(main, mode) {
     const live = mode === "mesh" && !page.current ? page.windows.find((w) => w.kind === "mesh_live") : null;
     const wanted = page.current ?? (Number(state.param) || (live && live.index));
     if (!page.windows.some((w) => w.index === wanted)) {
+      abortRecording();
       const busy = page.windows.find((w) => w.status === "connected" || w.unread);
       page.current = (busy || page.windows[0]).index;
     } else {
@@ -151,7 +189,7 @@ export function chatPage(main, mode) {
     tabs.replaceChildren(...page.windows.map((w) => el("button", {
       class: "tab", type: "button", role: "tab",
       "aria-selected": String(w.index === page.current),
-      onclick: () => { page.current = w.index; page.fresh.delete(w.index); history.replaceState(null, "", `#${state.route}/${w.index}`); renderTabs(); loadView(); },
+      onclick: () => { if (page.current !== w.index) abortRecording(); page.current = w.index; page.fresh.delete(w.index); history.replaceState(null, "", `#${state.route}/${w.index}`); renderTabs(); loadView(); },
     }, tabLabelNode(w),
       w.kind === "radio" || w.kind === "mesh" ? el("span", { class: `dot dot-${w.status}`, "aria-hidden": "true" }) : null,
       w.unread && w.index !== page.current ? el("span", { class: "count", text: String(w.unread) })
@@ -189,10 +227,17 @@ export function chatPage(main, mode) {
     renderHead(w);
     armTypingTimer(w);
     renderExtra(w);
+    if (recording && (recording.index !== w.index || w.status !== "connected" || w.plain || w.convers)) abortRecording();
     renderForm(w);
-    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    log.replaceChildren(...res.data.entries.filter((e) => !hiddenEntry(e, w)).map((e) => entryNode(e, w)).filter(Boolean));
-    if (atBottom || !page.scrolled) { log.scrollTop = log.scrollHeight; page.scrolled = true; }
+    const entries = res.data.entries.filter((e) => !hiddenEntry(e, w));
+    const logKey = w.index + "|" + JSON.stringify(entries.map((e) => [e.kind, e.text, e.tag, e.sender,
+      e.ts, e.status, e.plain, e.voice ? [e.voice.ref, e.voice.duration, e.voice.own] : null]));
+    if (logKey !== page.logKey) {
+      const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      log.replaceChildren(...entries.map((e) => entryNode(e, w)).filter(Boolean));
+      page.logKey = logKey;
+      if (atBottom || !page.scrolled) { log.scrollTop = log.scrollHeight; page.scrolled = true; }
+    }
     const ev = w.kind === "mesh_live" && w.confirm ? null : res.data.event;
     eventLine.hidden = !ev;
     renderProgress();
@@ -306,7 +351,97 @@ export function chatPage(main, mode) {
     restoreInputs(extra, snap);
   }
 
+  function abortRecording() {
+    const r = recording;
+    recording = null;
+    if (!r) return;
+    clearInterval(r.timer);
+    if (r.recorder) {
+      r.recorder.onstop = null;
+      if (r.recorder.state !== "inactive") {
+        try { r.recorder.stop(); } catch (err) { /* bereits beendet */ }
+      }
+    }
+    if (r.stream) r.stream.getTracks().forEach((track) => track.stop());
+  }
+
+  async function startRecording(w) {
+    if (recording) return;
+    const r = { index: w.index, chunks: [] };
+    recording = r;
+    form.onsubmit = (event) => event.preventDefault();
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) throw new Error("microphone unavailable");
+      r.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recording !== r || page.destroyed || page.current !== r.index) {
+        r.stream.getTracks().forEach((track) => track.stop()); return;
+      }
+      r.recorder = new MediaRecorder(r.stream);
+      r.recorder.ondataavailable = (event) => { if (event.data.size) r.chunks.push(event.data); };
+      r.recorder.onerror = () => { abortRecording(); toast(t("chat.voice.error"), "warn"); renderForm(w); };
+      r.recorder.onstop = async () => {
+        clearInterval(r.timer);
+        r.stream.getTracks().forEach((track) => track.stop());
+        if (recording !== r) return;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          const ctx = new AC();
+          let decoded;
+          try { decoded = await ctx.decodeAudioData(await new Blob(r.chunks).arrayBuffer()); }
+          finally { await ctx.close(); }
+          const length = Math.min(120000, Math.floor(decoded.duration * 8000 / 160) * 160);
+          if (!length) throw new Error("empty recording");
+          const offline = new OfflineAudioContext(1, length, 8000);
+          const source = offline.createBufferSource();
+          source.buffer = decoded; source.connect(offline.destination); source.start();
+          const samples = (await offline.startRendering()).getChannelData(0);
+          const pcm = new Int16Array(length);
+          for (let i = 0; i < length; i++) {
+            const sample = Math.max(-1, Math.min(1, samples[i]));
+            pcm[i] = sample < 0 ? sample * 32768 : sample * 32767;
+          }
+          const bytes = await encodeCodec2(pcm, 3200);
+          if (recording !== r || page.destroyed || page.current !== r.index) return;
+          const response = await fetch(`/api/files/upload?index=${r.index}&name=voice-${Date.now()}.c2`, {
+            method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": state.csrf }, body: bytes });
+          const data = await response.json().catch(() => ({}));
+          toastLines(data.lines, response.ok && data.ok !== false ? t("chat.file.started") : t("cmd.error"));
+        } catch (err) { if (recording === r) toast(t("chat.voice.error"), "warn"); }
+        finally { if (recording === r) { recording = null; renderForm(w); loadView(); } }
+      };
+      r.recorder.start();
+      const remaining = el("span", { "aria-live": "polite" });
+      const bar = el("progress", { max: "15", value: "0" });
+      const stop = () => {
+        if (r.sending) return;
+        if (r.recorder.state !== "inactive") {
+          r.sending = true;
+          clearInterval(r.timer);
+          form.replaceChildren(el("div", { class: "chat-voice-recording" },
+            el("span", { text: t("chat.voice.sending") })));
+          r.recorder.stop();
+        }
+      };
+      const cancel = () => { if (r.sending) return; abortRecording(); renderForm(w); };
+      form.onsubmit = (event) => event.preventDefault();
+      form.replaceChildren(el("div", { class: "chat-voice-recording" }, remaining, bar,
+        el("button", { class: "btn", type: "button", onclick: cancel, text: t("common.cancel") }),
+        el("button", { class: "btn btn-primary", type: "button", onclick: stop, text: t("chat.voice.send") })));
+      const started = performance.now();
+      const tick = () => {
+        const elapsed = Math.min(15, (performance.now() - started) / 1000);
+        remaining.textContent = t("chat.voice.remaining", { sec: Math.ceil(15 - elapsed) });
+        bar.value = elapsed;
+        if (elapsed >= 15) stop();
+      };
+      tick(); r.timer = setInterval(tick, 100);
+    } catch (err) {
+      if (recording === r) { abortRecording(); toast(t("chat.voice.error"), "warn"); renderForm(w); }
+    }
+  }
+
   function renderForm(w) {
+    if (recording && recording.index === w.index) return;
     // gleiches Fenster: angefangene Eingabe behalten
     const snap = page.formWin === w.index ? snapshotInputs(form) : null;
     const prevDmTarget = page.formWin === w.index ? page.formDmTarget : undefined;
@@ -348,7 +483,9 @@ export function chatPage(main, mode) {
     textIn.addEventListener("input", update);
     const button = el("button", { class: "btn btn-primary", type: "submit", disabled }, icon("send"), el("span", { text: t("chat.send") }));
     const prevFocus = document.activeElement && form.contains(document.activeElement);
-    form.replaceChildren(...[needsCall || isDm ? callIn : null, textIn, max ? counter : null, button].filter(Boolean));
+    const mic = w.kind === "radio" && w.status === "connected" && !w.plain && !w.convers
+      ? el("button", { class: "btn chat-voice-mic", type: "button", title: t("chat.voice.record"), "aria-label": t("chat.voice.record"), onclick: () => startRecording(w) }, icon("mic")) : null;
+    form.replaceChildren(...[needsCall || isDm ? callIn : null, textIn, max ? counter : null, mic, button].filter(Boolean));
     const kept = restoreInputs(form, snap);
     // Das Ziel-Feld folgt einem tatsaechlichen Zielwechsel (Chip, :dm,
     // gesendete DM); eine laufende Eingabe bleibt sonst erhalten.
@@ -485,7 +622,7 @@ export function chatPage(main, mode) {
     if (data.index === page.current) reload();
   };
   page.onStatus = () => renderProgress();
-  page.destroy = () => { page.destroyed = true; clearTimeout(page.typingTimer); document.removeEventListener("visibilitychange", onVisible); };
+  page.destroy = () => { page.destroyed = true; abortRecording(); clearTimeout(page.typingTimer); document.removeEventListener("visibilitychange", onVisible); };
   page.reload = () => loadWindows();
   loadWindows();
   return page;

@@ -1451,5 +1451,14 @@
   "blk.blocked": "{call} gesperrt.",
   "blk.unblocked": "{call} freigegeben.",
   "blk.block.q": "Rufzeichen {call} sperren? Alle SSIDs werden gesperrt.",
-  "blk.unblock.q": "Rufzeichen {call} wieder freigeben?"
+  "blk.unblock.q": "Rufzeichen {call} wieder freigeben?",
+  "chat.voice.label": "Sprachnachricht · {sec} s",
+  "chat.voice.decimal": ",",
+  "chat.voice.play": "Abspielen",
+  "chat.voice.loading": "Wird geladen …",
+  "chat.voice.error": "Sprachnachricht oder Mikrofon nicht verfügbar.",
+  "chat.voice.record": "Sprachnachricht aufnehmen",
+  "chat.voice.remaining": "Noch {sec} s",
+  "chat.voice.send": "Stoppen und senden",
+  "chat.voice.sending": "Sprachnachricht wird kodiert und gesendet …"
 }

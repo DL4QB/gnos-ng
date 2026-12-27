@@ -1155,3 +1155,18 @@ def change_password(app, current: str, new: str, repeat: str) -> dict:
 
 def _fail(text: str) -> dict:
     return {"ok": False, "lines": [(text, "warn")]}
+
+
+def voice_dir(app):
+    from ..chat_voice import voice_dir as get_dir
+    return get_dir(app)
+
+
+def store_voice(app, name, data):
+    from ..chat_voice import store_voice as store
+    return store(app, name, data)
+
+
+def voice_file(app, ref):
+    from ..chat_voice import voice_file as find
+    return find(app, ref)

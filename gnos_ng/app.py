@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import ax25
+from . import chat_voice
 from . import backup
 from . import blocklist
 from . import bccheck
@@ -104,6 +105,7 @@ class ViewEntry:
     # Kein Teilnehmer-Chat (System, Tabellen, Hilfe): Web zeigt Klartext
     # statt Sprechblase.
     plain: bool = False
+    voice: Optional[dict] = None
 
 
 @dataclass
@@ -165,6 +167,18 @@ class Window:
             self.entries.append(entry)
             self.lines.append((f"{'Me' if own else sender}: {text}",
                                "tx" if own else "rx"))
+            self.seq += 1
+            self.scroll = 0
+        return entry
+
+    def add_voice(self, sender: str, voice: dict, own: bool = False) -> ViewEntry:
+        text = f"Voice message ({voice['duration']:.1f} s)"
+        sender = "Me" if own else (sender or "?")
+        entry = ViewEntry("out" if own else "in", text, "tx" if own else "rx",
+                          sender, voice=dict(voice, own=own))
+        with self._lock:
+            self.entries.append(entry)
+            self.lines.append((f"{sender}: {text}", entry.tag))
             self.seq += 1
             self.scroll = 0
         return entry
@@ -5760,6 +5774,17 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         win = self._file_window()
         if ok:
             name = Path(message).name
+            try:
+                path = Path(message)
+                data = path.read_bytes() if path.suffix.lower() == ".c2" and path.stat().st_size <= 6004 else b""
+                meta = self.web_window_meta(win) if chat_voice.duration(data, name) is not None else {}
+                if meta.get("kind") == "radio" and not meta.get("plain") and not meta.get("convers"):
+                    voice = chat_voice.store_voice(self, name, data)
+                    if voice:
+                        win.add_voice(win.full_call or win.target or "?", voice)
+            except OSError:
+                if self.log:
+                    self.log.exception("Could not store voice message")
             if self.log:
                 self.log.info("File transfer %s: FEND OK, file %s", tid.strip(), message)
             win.set_event(f"\u2193 file received \u00b7 {name}", "ok", message)
@@ -6467,6 +6492,16 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self._log_monitor("SYS", None,
                               error=f"File transfer {sender.filename} failed: {error}")
         else:
+            try:
+                meta = (self.web_window_meta(win)
+                        if chat_voice.duration(sender.data, sender.filename) is not None else {})
+                if meta.get("kind") == "radio" and not meta.get("plain") and not meta.get("convers"):
+                    voice = chat_voice.store_voice(self, sender.filename, sender.data)
+                    if voice:
+                        win.add_voice("Me", voice, own=True)
+            except OSError:
+                if self.log:
+                    self.log.exception("Could not store voice message")
             if self.log:
                 self.log.info("File transfer %s (%d B) OK after %.1f s",
                               sender.transfer_id, sender.size, duration)

@@ -530,7 +530,8 @@ class WebMixin:
             "event": event,
             "entries": [{"kind": e.kind, "text": e.text, "tag": e.tag, "sender": e.sender,
                          "ts": e.ts, "status": e.status,
-                         "plain": bool(getattr(e, "plain", False))} for e in entries],
+                         "plain": bool(getattr(e, "plain", False)),
+                         "voice": getattr(e, "voice", None)} for e in entries],
         }
 
     def web_window_input(self, index, line: str) -> dict:

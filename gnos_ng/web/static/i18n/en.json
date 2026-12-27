@@ -1451,5 +1451,14 @@
   "blk.blocked": "{call} blocked.",
   "blk.unblocked": "{call} unblocked.",
   "blk.block.q": "Block callsign {call}? All SSIDs will be blocked.",
-  "blk.unblock.q": "Unblock callsign {call} again?"
+  "blk.unblock.q": "Unblock callsign {call} again?",
+  "chat.voice.label": "Voice message · {sec} s",
+  "chat.voice.decimal": ".",
+  "chat.voice.play": "Play",
+  "chat.voice.loading": "Loading …",
+  "chat.voice.error": "Voice message or microphone unavailable.",
+  "chat.voice.record": "Record voice message",
+  "chat.voice.remaining": "{sec} s remaining",
+  "chat.voice.send": "Stop and send",
+  "chat.voice.sending": "Voice message is being encoded and sent …"
 }

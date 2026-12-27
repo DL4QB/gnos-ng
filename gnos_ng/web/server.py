@@ -51,7 +51,7 @@ THEMES = ("auto", "light", "dark")
 # Telnet, MeshCom-EXTUDP)
 RESERVED_PORTS = (8300, 8301, 8100, 8001, 2323, 1799, 4719)
 # Seiten, die es im Profil meshcom nicht gibt (Funk)
-RADIO_ONLY = ("/api/bbs", "/api/convers", "/api/broadcast", "/api/beacon", "/api/files",
+RADIO_ONLY = ("/api/chat/voice", "/api/bbs", "/api/convers", "/api/broadcast", "/api/beacon", "/api/files",
               "/api/ports", "/api/modem", "/api/digipeat", "/api/radios", "/api/audio",
               "/api/meshroute")
 
@@ -841,6 +841,15 @@ class _Handler(BaseHTTPRequestHandler):
                                        "files": pages.received_files(app),
                                        "max_size": app.cfg.getint("files", "max_size", 1048576),
                                        "transfers": pages.transfers(app)})
+        elif path == "/api/chat/voice":
+            file = pages.voice_file(app, q.get("name", ""))
+            if file is None:
+                self._error(HTTPStatus.NOT_FOUND, "file")
+            else:
+                data = file.read_bytes()
+                self._headers(HTTPStatus.OK, "application/octet-stream", len(data))
+                if self.command != "HEAD":
+                    self.wfile.write(data)
         elif path == "/api/files/get":
             file = pages.received_file(app, q.get("name", ""))
             if file is None:
