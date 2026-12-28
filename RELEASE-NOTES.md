@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.91 – 28.12.2026
+
+- Mesh-Routing-Mailweg: direkte Routen (auch unter anderer SSID desselben Grundrufzeichens) haben Vorrang vor 2-Hop-Umwegen.
+- Direkt an das Ziel zugestellte Mails gelten sofort als zugestellt; keine Mesh-Quittung und keine Neusendung.
+- Alte falsche "handed"-Eintraege an das Ziel heilt das Housekeeping auf "delivered"; keine Doppelzustellungen mehr.
+
 ## 0.47.90 – 28.12.2026
 
 - MeshCom-Serverhinweise jetzt 6x am Tag zwischen 09:00 und 23:00 Uhr (mindestens 2 h Abstand).

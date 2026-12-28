@@ -4,6 +4,13 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.91 – 28.12.2026
+
+- Mesh-Routing-Mailweg: Eine direkte Route (auch unter einer anderen SSID desselben Grundrufzeichens) hat Vorrang vor einem 2-Hop-Umweg; `rmesh_next_hop` und `rmesh_prefers_mesh` wählen dann keinen Mesh-Hop über einen anderen Nachbarn.
+- Zustellung direkt an das Ziel (z. B. `<Ziel>-7`): `rmesh_note_handed` speichert sie als `delivered` statt `handed`; keine Mesh-Quittungspflicht, keine Neusendung nach 30 min.
+- Housekeeping heilt alte `handed`/`resend`-Einträge an das Ziel auf `delivered`; `_rmesh_resend` sendet nicht neu, wenn eine direkte Route besteht oder die bisherige Übergabe an dasselbe Grundrufzeichen ging.
+- Behebt wiederholte Meldungen „no receipt – sending again via DL1UDO-2“ und unnötige Doppelzustellungen (z. B. IN3JGL, DL1YPJ).
+
 ## 0.47.90 – 28.12.2026
 
 - MeshCom-Serverhinweise: 6× täglich statt 4×, verteilt zwischen 09:00 und 23:00 Uhr (weiterhin mindestens 2 h Abstand); deutsche und englische Fassung bleiben am selben Termin, Englisch 10 s später.

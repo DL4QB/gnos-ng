@@ -615,7 +615,9 @@ class RMeshMixin:
         """Naechste Station fuer eine Mail laut Mesh-Routing ("" = alter Weg).
 
         Nur Ziele mit mindestens 2 Hops: direkte Nachbarn bedient der
-        bisherige Funkweg.  Stationen, die die Mail schon hatten, und
+        bisherige Funkweg.  Gibt es zu einer SSID desselben Grundrufzeichens
+        eine direkte Route (1 Hop), wird kein 2-Hop-Umweg ueber einen anderen
+        Nachbarn gewaehlt.  Stationen, die die Mail schon hatten, und
         Routen ueber sie werden uebersprungen (Schleifenschutz)."""
         if not self._rmesh_mail_on():
             return ""
@@ -630,6 +632,10 @@ class RMeshMixin:
             if rec is not None and rec["state"] == "resend":
                 avoid.add(rec["via"])          # Neusendung: anderen ersten Hop nehmen
             cands = self._rmesh_mail_routes_for(dest)
+            # Direkte Route (auch unter anderer SSID desselben Grundrufzeichens)
+            # hat Vorrang: kein Umweg ueber einen 2-Hop-Nachbarn.
+            if any(route.hops <= 1 for route in cands):
+                return ""
             room = self.rmesh_mail_hops() - len(visited)
             for route in cands:
                 if route.hops < 2 or route.hops > room:
@@ -677,6 +683,9 @@ class RMeshMixin:
             visited = {c.strip() for c in (msg.path or "").upper().split(",") if c.strip()}
             visited.add((self.cfg.local_call or "").upper())
             cands = self._rmesh_mail_routes_for(dest)
+            if any(r.hops <= 1 for r in cands):
+                self._rmesh_decision_log(msg, "direct route exists - no mesh hop")
+                return False
             room = self.rmesh_mail_hops() - len(visited)
             good = [r for r in cands if r.hops <= room
                     and not (visited & set(r.path))
@@ -886,6 +895,13 @@ class RMeshMixin:
                 return value.strip()
         return ""
 
+    @staticmethod
+    def _rmesh_same_base(a: str, b: str) -> bool:
+        """True, wenn beide Rufzeichen dasselbe (nichtleere) Grundrufzeichen haben."""
+        ba = (a or "").strip().upper().split("-")[0]
+        bb = (b or "").strip().upper().split("-")[0]
+        return bool(ba) and ba == bb
+
     def rmesh_note_handed(self, msg, peer: str = "") -> None:
         """Eigene Mail dem naechsten Knoten uebergeben (MAILOK): Status merken."""
         if not self._rmesh_mail_on():
@@ -897,8 +913,16 @@ class RMeshMixin:
                 return
             peer = (peer or getattr(self.link, "peer_call", "") or "").upper()
             old = self._rmesh_store.delivery_get(msg.msgid)
+            now = time.time()
+            if peer and self._rmesh_same_base(peer, msg.to_call or ""):
+                # Direkte Endzustellung an das Ziel (z.B. <Ziel>-7): SMTP/MAILOK
+                # ist die Bestaetigung; keine Mesh-Quittung noetig, kein Resend.
+                self._rmesh_store.delivery_set(
+                    msg.msgid, (msg.to_call or "").upper(), peer, "delivered", now,
+                    restart=bool(old and old["state"] == "resend"))
+                return
             self._rmesh_store.delivery_set(
-                msg.msgid, (msg.to_call or "").upper(), peer, "handed", time.time(),
+                msg.msgid, (msg.to_call or "").upper(), peer, "handed", now,
                 restart=bool(old and old["state"] == "resend"))
         except Exception:
             self.log.exception("mesh routing: note handed failed")
@@ -995,6 +1019,13 @@ class RMeshMixin:
         resend_after = self.cfg.getint(SECTION, "resend_after", 1800)
         max_resends = self.cfg.getint(SECTION, "max_resends", 2)
         for rec in self._rmesh_store.deliveries(100):
+            if (rec["state"] in ("handed", "resend")
+                    and self._rmesh_same_base(rec.get("via", ""), rec.get("dest", ""))):
+                # Altlast/frueherer Stand: direkte Zustellung an das Ziel wurde
+                # faelschlich als "uebergeben" mit Quittungspflicht gespeichert.
+                self._rmesh_store.delivery_set(rec["msgid"], rec["dest"], rec["via"],
+                                               "delivered", now)
+                continue
             if (rec["state"] == "handed" and rec["tries"] < max_resends
                     and now - rec["handed"] > resend_after
                     and self._rmesh_resend(rec, now)):
@@ -1014,7 +1045,13 @@ class RMeshMixin:
         msg = self.store.find_by_msgid(rec["msgid"])
         if msg is None or msg.state != "sent":
             return False
-        alts = [r for r in self._rmesh_routes_for(rec["dest"])
+        if self._rmesh_same_base(rec.get("via", ""), rec.get("dest", "")):
+            return False
+        routes = self._rmesh_routes_for(rec["dest"])
+        # Direkte Route vorhanden: keine Neusendung ueber einen Umweg.
+        if any(r.hops <= 1 for r in routes):
+            return False
+        alts = [r for r in routes
                 if r.hops >= 2 and r.next_hop != rec["via"]]
         if not alts or not self.store.requeue(msg.id):
             return False
