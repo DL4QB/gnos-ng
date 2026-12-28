@@ -2,6 +2,17 @@
 
 ## Unveröffentlicht
 
+## 0.47.90 – 28.12.2026
+
+- MeshCom-Serverhinweise jetzt 6x am Tag zwischen 09:00 und 23:00 Uhr (mindestens 2 h Abstand).
+- Deutsche und englische Fassung eines Textes bleiben am selben Termin, Englisch 10 Sekunden spaeter.
+
+## 0.47.89 – 28.12.2026
+
+- MeshCom-Hinweise: Auf eine deutsche Textzeile darf eine englische Fassung folgen (Folgezeile mit en: ...).
+- Der englische Text wird 10 Sekunden spaeter zum selben Termin gesendet und belegt keinen eigenen Tagesslot.
+- Dateien ohne englische Zeilen bleiben unveraendert gueltig.
+
 ## 0.47.88 – 27.12.2026
 
 - Updates: GitHub ist die primaere Quelle; HiDrive ist nur noch Rueckfall, wenn GitHub nicht erreichbar ist oder keine gueltige Version liefert.

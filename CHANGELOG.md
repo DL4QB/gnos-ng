@@ -4,6 +4,15 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.90 – 28.12.2026
+
+- MeshCom-Serverhinweise: 6× täglich statt 4×, verteilt zwischen 09:00 und 23:00 Uhr (weiterhin mindestens 2 h Abstand); deutsche und englische Fassung bleiben am selben Termin, Englisch 10 s später.
+
+## 0.47.89 – 28.12.2026
+
+- MeshCom-Serverhinweise (`meshpromo.txt`): Auf eine deutsche Textzeile kann direkt eine Zeile mit `en: ` als englische Fassung folgen; sie wird zum selben Termin 10 Sekunden nach dem deutschen Text an `*` gesendet (kein eigener Termin).
+- Bestehende Dateien mit nur deutschen Zeilen funktionieren unverändert; `de:` am Zeilenanfang ist optional, der englische Text wird wie der deutsche auf 100 Byte begrenzt.
+
 ## 0.47.88 – 27.12.2026
 
 - Update-Quelle: Bei `[update] source = auto` ist GitHub jetzt die primäre Quelle; HiDrive (wird abgeschaltet) wird nur noch als Rückfall gefragt, wenn GitHub nicht erreichbar ist oder keine gültige Version liefert.

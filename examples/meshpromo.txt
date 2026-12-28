@@ -1,6 +1,8 @@
-# Kurze Hinweise, die DB0SEP 4x am Tag (8-23 Uhr) an alle (*) im MeshCom sendet.
+# Kurze Hinweise, die DB0SEP 6x am Tag (9-23 Uhr) an alle (*) im MeshCom sendet.
 # Eine Nachricht je Zeile, hoechstens 100 Byte. Zeilen mit # werden ignoriert.
 # Liegt diese Datei als meshpromo.txt neben der gnos.ini, ist die Funktion an.
+# Englische Fassung: direkt nach der deutschen Zeile eine Zeile mit 'en: ' beginnen
+# (wird 10 Sekunden nach dem deutschen Text zum selben Termin gesendet).
 Bin online und langweile mich. Schreib mir eine Mail: DM an DB0SEP-12 mit m:CALL:Betreff:Text
 Hast du heute schon eine Mail via DB0SEP verschickt? Ich warte drauf :-)
 Ich langweile mich. Schreib doch eine Mail via DB0SEP :-)

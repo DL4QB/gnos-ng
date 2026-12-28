@@ -2,11 +2,15 @@
 
 Aktiv nur, wenn neben der ``gnos.ini`` eine Datei ``meshpromo.txt`` liegt
 (eine Nachricht je Zeile, ``#`` = Kommentar; Vorlage
-``examples/meshpromo.txt``).  Gesendet wird viermal am Tag zu zufaelligen
-Zeiten zwischen 08:00 und 23:00 (mindestens 2 h Abstand) an ``*``.  Die
+``examples/meshpromo.txt``).  Gesendet wird sechsmal am Tag zu zufaelligen
+Zeiten zwischen 09:00 und 23:00 (mindestens 2 h Abstand) an ``*``.  Die
 Texte werden zuerst der Reihe nach abgearbeitet, danach immer wieder in
 zufaelliger Reihenfolge (keiner doppelt, bevor alle dran waren).  Zustand in
 ``meshpromo.json`` (uebersteht Neustarts, nichts wird doppelt gesendet).
+
+Englische Fassung: Direkt nach einer deutschen Zeile darf eine Zeile mit
+``en: `` die englische Uebersetzung enthalten.  Sie wird zum selben Termin
+10 Sekunden nach dem deutschen Text gesendet (nicht als eigener Termin).
 """
 from __future__ import annotations
 
@@ -16,36 +20,71 @@ import json
 import os
 import random
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 PROMO_FILE = "meshpromo.txt"
 STATE_FILE = "meshpromo.json"
-PER_DAY = 4
-START_HOUR = 8
+PER_DAY = 6
+START_HOUR = 9
 END_HOUR = 23
 MIN_GAP = 2 * 3600            # s zwischen zwei Hinweisen eines Tages
 MAX_BYTES = 100               # je Text (eine MeshCom-Zeile)
 TARGET = "*"
 LATE_LIMIT = 30 * 60          # verpasster Termin: nur so spaet noch senden
+ENGLISH_DELAY = 10.0          # s zwischen deutschem und englischem Text
+ENGLISH_LATE = 120.0          # englischen Text nach so langer Verzoegerung verwerfen
 
 
-def load_texts(path: Path) -> list[str]:
+@dataclass(frozen=True)
+class PromoEntry:
+    """Ein Hinweis mit deutscher Zeile und optionaler englischer Fassung."""
+    text: str
+    english: str = ""
+
+
+def _clip(text: str) -> str:
+    return text.encode("utf-8")[:MAX_BYTES].decode("utf-8", "ignore")
+
+
+def load_entries(path: Path) -> list[PromoEntry]:
+    """Liest deutsche Texte und optionale ``en:``-Uebersetzungen.
+
+    Nicht-kommentierte Zeilen ohne ``en:`` sind ein neuer deutscher Text
+    (ein optionales ``de:`` davor wird entfernt).  Eine Zeile ``en: ...``
+    ergaenzt die englische Fassung des unmittelbar davor stehenden Textes.
+    """
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError:
         return []
-    out = []
+    out: list[PromoEntry] = []
     for line in raw.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        out.append(line.encode("utf-8")[:MAX_BYTES].decode("utf-8", "ignore"))
+        low = line.lower()
+        if low.startswith("en:"):
+            english = _clip(line[3:].strip())
+            if english and out:
+                out[-1] = PromoEntry(out[-1].text, english)
+            continue
+        if low.startswith("de:"):
+            line = line[3:].strip()
+        if not line:
+            continue
+        out.append(PromoEntry(_clip(line)))
     return out
 
 
+def load_texts(path: Path) -> list[str]:
+    """Deutsche Texte (bisherige Schnittstelle, ohne Uebersetzungen)."""
+    return [entry.text for entry in load_entries(path)]
+
+
 def day_plan(day: dt.date, rng: random.Random) -> list[float]:
-    """PER_DAY zufaellige Zeitpunkte zwischen 08 und 23 Uhr, mind. 2 h Abstand."""
+    """PER_DAY zufaellige Zeitpunkte zwischen 09 und 23 Uhr, mind. 2 h Abstand."""
     start = dt.datetime.combine(day, dt.time(START_HOUR)).timestamp()
     end = dt.datetime.combine(day, dt.time(END_HOUR)).timestamp()
     span = end - start - (PER_DAY - 1) * MIN_GAP
@@ -96,24 +135,32 @@ class MeshPromo:
             self._save()
         return [float(t) for t in self.state.get("plan", [])]
 
-    def next_text(self, texts: list[str]) -> str:
+    def next_entry(self, entries: list[PromoEntry]) -> PromoEntry:
         """Naechster Text: erste Runde der Reihe nach, dann gemischt."""
-        digest = hashlib.sha256("\n".join(texts).encode()).hexdigest()[:16]
-        order = [i for i in self.state.get("order") or [] if 0 <= i < len(texts)]
+        digest = hashlib.sha256(
+            "\n".join(entry.text + "\x1f" + entry.english for entry in entries)
+            .encode("utf-8")).hexdigest()[:16]
+        order = [i for i in self.state.get("order") or [] if 0 <= i < len(entries)]
         if self.state.get("digest") != digest:
             # neue oder geaenderte Datei: erste Runde der Reihe nach
-            order = list(range(len(texts)))
+            order = list(range(len(entries)))
             self.state["digest"] = digest
             self.state["round"] = 1
         elif not order:
-            order = list(range(len(texts)))
+            order = list(range(len(entries)))
             self.rng.shuffle(order)
             self.state["round"] = int(self.state.get("round") or 1) + 1
         index = order.pop(0)
         self.state["order"] = order
-        return texts[index]
+        return entries[index]
 
-    def due(self, now: float) -> Optional[str]:
+    def next_text(self, texts: list) -> str:
+        """Naechster deutscher Text (bisherige Schnittstelle)."""
+        entries = [t if isinstance(t, PromoEntry) else PromoEntry(str(t))
+                   for t in texts]
+        return self.next_entry(entries).text
+
+    def due(self, now: float) -> Optional[PromoEntry]:
         """Text, wenn jetzt ein Termin faellig ist (und merkt ihn als erledigt)."""
         if not self.enabled():
             return None
@@ -127,12 +174,43 @@ class MeshPromo:
         if now - slot > LATE_LIMIT:            # z. B. nach langem Stillstand
             self._save()
             return None
-        texts = load_texts(self.text_path)
-        if not texts:
+        entries = load_entries(self.text_path)
+        if not entries:
             self._save()
             return None
-        text = self.next_text(texts)
+        entry = self.next_entry(entries)
+        if entry.english:
+            self.state["en_pending"] = {
+                "text": entry.english,
+                "due": now + ENGLISH_DELAY,
+            }
+        else:
+            self.state.pop("en_pending", None)
         self._save()
+        return entry
+
+    def due_english(self, now: float) -> Optional[str]:
+        """Faelliger englischer Text (10 s nach dem deutschen) oder None."""
+        pending = self.state.get("en_pending")
+        if not isinstance(pending, dict):
+            return None
+        try:
+            due = float(pending.get("due", 0.0))
+            text = str(pending.get("text") or "")
+        except (TypeError, ValueError):
+            self.state.pop("en_pending", None)
+            self._save()
+            return None
+        if not text:
+            self.state.pop("en_pending", None)
+            self._save()
+            return None
+        if now < due:
+            return None
+        self.state.pop("en_pending", None)
+        self._save()
+        if now - due > ENGLISH_LATE:
+            return None
         return text
 
     def status(self, now: float) -> str:
@@ -153,17 +231,9 @@ class MeshPromoMixin:
             promo = self._meshpromo_obj = MeshPromo(self.cfg.path.resolve().parent)
         return promo
 
-    def _tick_meshpromo(self, now: float) -> None:
-        if now < getattr(self, "_meshpromo_next", 0.0):
-            return
-        self._meshpromo_next = now + 30.0
+    def _send_meshpromo_text(self, text: str, now: float,
+                             english: bool = False) -> None:
         if not self.meshcom:
-            return
-        promo = self._meshpromo()
-        if not promo.enabled():
-            return
-        text = promo.due(now)
-        if not text:
             return
         from . import meshcom as meshmod
         try:
@@ -184,8 +254,33 @@ class MeshPromoMixin:
         if win is not None:
             ts_str = time.strftime("%H:%M", time.localtime(now))
             win.add(f"{ts_str} Me> {text}", "tx")
-        self.log.info("meshpromo: sent to %s: %s", TARGET, text)
-        self._log_monitor("SYS", None, error=f"MeshCom hint to {TARGET}: {text}")
+        tag = " (en)" if english else ""
+        self.log.info("meshpromo: sent to %s%s: %s", TARGET, tag, text)
+        self._log_monitor("SYS", None,
+                          error=f"MeshCom hint to {TARGET}{tag}: {text}")
+
+    def _tick_meshpromo(self, now: float) -> None:
+        promo = self._meshpromo()
+        if promo.enabled():
+            english = promo.due_english(now)
+            if english:
+                if self.meshcom:
+                    self._send_meshpromo_text(english, now, english=True)
+                else:
+                    self.log.info("meshpromo: english text not sent "
+                                  "(MeshCom off): %s", english)
+        if now < getattr(self, "_meshpromo_next", 0.0):
+            return
+        self._meshpromo_next = now + 30.0
+        if not self.meshcom:
+            return
+        if not promo.enabled():
+            return
+        entry = promo.due(now)
+        if entry is None:
+            return
+        self._send_meshpromo_text(entry.text, now, english=False)
 
 
-__all__ = ["MeshPromo", "MeshPromoMixin", "load_texts", "day_plan"]
+__all__ = ["MeshPromo", "MeshPromoMixin", "PromoEntry", "load_entries",
+           "load_texts", "day_plan", "ENGLISH_DELAY"]
