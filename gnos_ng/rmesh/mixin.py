@@ -29,6 +29,7 @@ SAVE_INTERVAL = 60.0
 FIRST_HELLO_MIN = 5.0
 FIRST_HELLO_SPREAD = 25.0
 BUSY_RETRY = (5.0, 15.0)
+HAMNET_LOGOUT_GRACE = 60.0      # s Kulanz nach HAMNET-Abmeldung (Reconnect)
 
 
 class RMeshMixin:
@@ -252,23 +253,66 @@ class RMeshMixin:
         Der HAMNET-Server verteilt unsere HELLOs an alle angemeldeten Clients;
         ein minimaler Client (z. B. gnos-mobile) sendet sein HELLO aber nicht
         periodisch. Solange die TCP-Anmeldung besteht, gelten vorhandene
-        HAMNET-Nachbarn dieses Grundrufzeichens deshalb weiter als aktiv."""
+        HAMNET-Nachbarn dieses Grundrufzeichens deshalb weiter als aktiv.
+        Seit 0.47.92 wird dabei nur die direkte Route zum Client gehalten
+        (keine Transit-/2-Hop-Routen); nach einer Abmeldung werden Nachbar und
+        Routen des Clients auf dem Medium nach kurzer Kulanz entfernt."""
         try:
             from ..hamnet import reachable_bases
             core = self._rmesh_core
             if core is None:
                 return
-            for port in list(getattr(self, "ports", {}).values()):
-                if not getattr(port, "running", False):
-                    continue
+            mono = time.monotonic()
+            ports_by_medium: dict[str, set[str]] = {}
+            port_active: dict[tuple[str, str], set[str]] = {}
+            for pname, port in list(getattr(self, "ports", {}).items()):
                 if getattr(getattr(port, "cfg", None), "modem", "") != "hamnet-server":
                     continue
                 medium = self._rmesh_kind(port)
-                for base in reachable_bases(port):
+                if not self._rmesh_media_ok(medium):
+                    continue
+                ports_by_medium.setdefault(medium, set()).add(pname)
+                # Gestoppte Ports bleiben mit leerer Aktivliste erfasst, damit
+                # ihre Nachbarn nach der Kulanz aufgeraeumt werden.
+                bases = (set(reachable_bases(port))
+                         if getattr(port, "running", False) else set())
+                port_active[(pname, medium)] = bases
+                for base in bases:
                     try:
-                        core.link_alive(base, medium)
+                        core.link_alive(base, medium, direct_only=True,
+                                        ports={pname})
                     except Exception:
                         pass
+            gone = self.__dict__.setdefault("_rmesh_hamnet_gone", {})
+            active_keys = {(pname, med, base)
+                           for (pname, med), bases in port_active.items()
+                           for base in bases}
+            for key in list(gone):
+                if key in active_keys:
+                    gone.pop(key, None)
+            # Nachbarn auf Server-Ports ohne aktive Anmeldung: Kulanz starten
+            for nb in core.neighbors.neighbors():
+                med = (nb.medium or "").upper()
+                server_ports = ports_by_medium.get(med)
+                if not server_ports or nb.port not in server_ports:
+                    continue
+                base = nb.call.split("-")[0]
+                if base in port_active.get((nb.port, med), set()):
+                    continue
+                gone.setdefault((nb.port, med, base), mono)
+            for key, since in list(gone.items()):
+                pname, med, base = key
+                if base in port_active.get((pname, med), set()):
+                    gone.pop(key, None)
+                    continue
+                if mono - since < HAMNET_LOGOUT_GRACE:
+                    continue
+                try:
+                    core.hamnet_client_gone(base, med, ports={pname})
+                except Exception:
+                    self.log.exception("mesh routing: hamnet logout cleanup failed")
+                    continue
+                gone.pop(key, None)
         except Exception:
             self.log.exception("mesh routing: hamnet keepalive failed")
 

@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.92 – 28.12.2026
+
+- Mesh-Routing: HAMNET-Server-Keepalive hält nur noch die direkte Route; abgemeldete Clients fliegen nach 60 s Kulanz aus Nachbarn und Routen.
+- 2-Hop-RIP-Routen laufen nach höchstens 2,0x HELLO-Takt ab; HAMNET-HELLO-Höchstabstand Standard 1200 s (Migration 3600→1200).
+- Routentabelle zeigt "Bestätigt" statt Erstlernzeit, Topologie ohne gesperrte Routen.
+
 ## 0.47.91 – 28.12.2026
 
 - Mesh-Routing-Mailweg: direkte Routen (auch unter anderer SSID desselben Grundrufzeichens) haben Vorrang vor 2-Hop-Umwegen.

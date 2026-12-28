@@ -20,6 +20,7 @@ from .table import RouteTable
 
 FLAGS = "m"
 RESTORE_MAX_AGE = 3600.0        # s: aeltere Nachbarn beim Laden verwerfen
+RIP_TTL_FACTOR = 2.0            # 0.47.92: 2-Hop-RIP-Routen kuerzer halten als direkte
 
 
 @dataclass
@@ -30,7 +31,7 @@ class MeshSettings:
     hello_jitter: float = 30.0
     hello_adaptive: bool = True
     hello_max_ukw: float = 900.0
-    hello_max_hamnet: float = 3600.0
+    hello_max_hamnet: float = 1200.0
     hello_density: int = 10
     fast_hello: bool = True
     neighbor_valid: float = 700.0
@@ -281,8 +282,12 @@ class MeshCore:
         q = max(0.0, min(1.0, nb.rx_quality))
         _, interval_s = mf.parse_flags(hello.flags)
         ttl = self.settings.route_ttl
+        rip_ttl = self.settings.route_ttl
         if interval_s is not None:
             ttl = max(ttl, 3.5 * interval_s)
+            # 0.47.92: 2-Hop-RIP-Routen leben nur bis zur naechsten erwarteten
+            # Ankuendigung (plus eine verpasste), nicht wie der direkte Nachbar.
+            rip_ttl = max(rip_ttl, RIP_TTL_FACTOR * interval_s)
         self.routes.add((nb.call,), medium, "direct", quality=q, ttl=ttl)
         if nb.client or mf.is_client(hello.flags):
             # Clients (z. B. gnos-mobile) leiten keine Mesh-/Mailwege weiter.
@@ -292,7 +297,8 @@ class MeshCore:
             if not item.bidir or item.call == self.own or item.call == nb.call:
                 continue
             qi = q if item.quality < 0 else min(q, item.quality / 9.0)
-            self.routes.add((nb.call, item.call), medium, "rip", quality=qi, ttl=ttl)
+            self.routes.add((nb.call, item.call), medium, "rip", quality=qi,
+                            ttl=rip_ttl)
 
     # -- Aussendung -----------------------------------------------------
     def _hello_heard_neighbors(self, medium: str) -> list:
@@ -493,18 +499,43 @@ class MeshCore:
                 if self._link_down(nb.call, nb.medium):
                     self._mark_medium_changed(nb.medium)
 
-    def link_alive(self, base: str, medium: str) -> int:
-        """Offene Verbindung zu einem Nachbarn: Nachbar und Routen darueber frischen."""
+    def link_alive(self, base: str, medium: str, direct_only: bool = False,
+                   ports=None) -> int:
+        """Offene Verbindung zu einem Nachbarn: Nachbar und Routen darueber frischen.
+
+        ``direct_only=True`` (0.47.92, HAMNET-Server-Keepalive) frischt nur die
+        direkte Route zum Nachbarn selbst, keine Transit-/2-Hop-Routen;
+        ``ports`` beschraenkt die Nachbarauswahl auf Portnamen."""
         medium = (medium or "").upper()
-        calls = self.neighbors.link_alive(base, medium)
+        calls = self.neighbors.link_alive(base, medium, ports=ports)
         count = 0
         for call in calls:
-            count += self.routes.refresh_via(call, medium)
+            count += self.routes.refresh_via(call, medium,
+                                             direct_only=direct_only)
             with self._lock:
                 self._down.discard((self.own, call, medium))
             self.dsr.link_up(self.own, call, medium)
             self.dsr.link_up(call, self.own, medium)
         return count
+
+    def hamnet_client_gone(self, base: str, medium: str, ports=None) -> dict:
+        """HAMNET-Server-Client endgueltig abgemeldet (0.47.92): Nachbar und
+        Routen dieses Clients auf dem Medium entfernen.  Kein RERR und keine
+        Kantensperre (sauberer Logout; ein Reconnect soll nicht 300 s warten)."""
+        medium = (medium or "").upper()
+        base = (base or "").upper().split("-")[0]
+        if not base or not medium:
+            return {"neighbors": 0, "routes": 0}
+        calls = self.neighbors.drop_base(base, medium, ports)
+        n_routes = 0
+        for call in calls:
+            n_routes += self.routes.remove_transit_via(call, medium)
+            n_routes += self.routes.invalidate_next_hop(call, medium)
+            with self._lock:
+                self._bidir_state.pop((call, medium), None)
+                self._down.discard((self.own, call, medium))
+            self._mark_medium_changed(medium)
+        return {"neighbors": len(calls), "routes": n_routes}
 
     def _fail_s(self, nb) -> float:
         if self.settings.neighbor_fail > 0:
@@ -596,6 +627,8 @@ class MeshCore:
                 "medium": route.medium, "source": route.source,
                 "quality": round(float(route.quality), 2),
                 "age": max(0, int(now - route.learned)),
+                "confirmed_age": (max(0, int(now - route.confirmed))
+                                  if route.confirmed != 0.0 else None),
                 "expires_in": max(0, int(route.expires - now)),
                 "blocked": bool(route.blocked), "alt": route.dest in seen})
             seen.add(route.dest)

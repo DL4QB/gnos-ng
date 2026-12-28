@@ -831,6 +831,7 @@
   "mroute.col.rx_qual": "Empfangsgüte",
   "mroute.col.their_qual": "Gegenseite",
   "mroute.col.age": "Alter",
+  "mroute.col.confirmed": "Bestätigt",
   "mroute.col.dest": "Ziel",
   "mroute.col.path": "Pfad",
   "mroute.col.hops": "Hops",

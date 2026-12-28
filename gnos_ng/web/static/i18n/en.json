@@ -831,6 +831,7 @@
   "mroute.col.rx_qual": "RX quality",
   "mroute.col.their_qual": "Their quality",
   "mroute.col.age": "Age",
+  "mroute.col.confirmed": "Confirmed",
   "mroute.col.dest": "Destination",
   "mroute.col.path": "Path",
   "mroute.col.hops": "Hops",

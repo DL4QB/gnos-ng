@@ -1862,7 +1862,9 @@ function mrTopology(d) {
   const own = mrBaseCall(ownRaw) || t("mroute.topo.own");
   const ownKey = `${own}|own`;
   const neighbors = Array.isArray(d.neighbors) ? d.neighbors : [];
-  const routes = Array.isArray(d.routes) ? d.routes : [];
+  // 0.47.92: gesperrte Routen nicht als Knoten in die Topologie zeichnen
+  // (Tabelle und API zeigen sie weiter zur Diagnose).
+  const routes = (Array.isArray(d.routes) ? d.routes : []).filter((r) => !r || !r.blocked);
   const downLinks = Array.isArray(d.down_links) ? d.down_links : [];
 
   const ringOf = new Map();
@@ -2205,14 +2207,16 @@ export function meshroutePage(main) {
           el("td", {}, r.medium ? el("span", { class: "kind", text: portKind(r.medium) }) : null),
           el("td", { class: "mono muted", text: r.source || "" }),
           el("td", {}, mrQualityBar(r.quality)),
-          el("td", { class: "num muted", text: mrAge(r.age), title: `${Math.round(Number(r.age) || 0)} s` }),
+          el("td", { class: "num muted",
+            text: typeof r.confirmed_age === "number" ? mrAge(r.confirmed_age) : "–",
+            title: typeof r.confirmed_age === "number" ? `${Math.round(Number(r.confirmed_age) || 0)} s` : null }),
           el("td", { class: "num muted", text: mrDuration(r.expires_in) }),
           el("td", {}, stateBadge)));
       }
     }
     const routesCard = card(t("mroute.routes.title"), "list",
       table([t("mroute.col.dest"), t("mroute.col.path"), [t("mroute.col.hops"), "num"], t("mroute.col.medium"),
-             t("mroute.col.source"), t("mroute.col.quality"), [t("mroute.col.age"), "num"],
+             t("mroute.col.source"), t("mroute.col.quality"), [t("mroute.col.confirmed"), "num"],
              [t("mroute.col.ttl"), "num"], t("mroute.col.state")],
         routeRows, t("mroute.routes.empty")));
 

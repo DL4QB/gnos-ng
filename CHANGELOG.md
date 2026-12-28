@@ -4,6 +4,12 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.92 – 28.12.2026
+
+- Mesh-Routing-Geisterrouten: HAMNET-Server-Keepalive hält nur noch die direkte Route zum angemeldeten Client frisch, keine Transit-/2-Hop-Routen mehr; abgemeldete HAMNET-Clients werden nach 60 s Kulanz mit Nachbarn und Routen auf dem Medium entfernt (`hamnet_client_gone`, ohne RERR/Kantensperre).
+- 2-Hop-RIP-Routen halten nur noch `2.0 ×` den angekündigten HELLO-Takt (direkte Nachbarn weiter `3.5 ×`); `hello_max_hamnet` Standard von 3600 auf 1200 s gesenkt (Migration 3600→1200, eigene Werte bleiben).
+- Routen zeigen „Bestätigt“ (`confirmed`/`confirmed_age`, Altbestand „–“); die Topologie zeichnet gesperrte Routen nicht mehr als Knoten. Referenz/Tests/Simulation (HAMNET-Server-Keepalive mit abgeschaltetem 2-Hop-Ziel) ergänzt.
+
 ## 0.47.91 – 28.12.2026
 
 - Mesh-Routing-Mailweg: Eine direkte Route (auch unter einer anderen SSID desselben Grundrufzeichens) hat Vorrang vor einem 2-Hop-Umweg; `rmesh_next_hop` und `rmesh_prefers_mesh` wählen dann keinen Mesh-Hop über einen anderen Nachbarn.

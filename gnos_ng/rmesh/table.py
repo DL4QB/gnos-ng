@@ -41,6 +41,7 @@ class Route:
     expires: float
     quality: float         # 0..1
     blocked: bool = False
+    confirmed: float = 0.0  # 0 = unbekannt (Altbestand); sonst letzte Bestaetigung
 
 
 class RouteTable:
@@ -88,9 +89,15 @@ class RouteTable:
     def _valid(self, route: Route) -> bool:
         return route.expires > self._clock()
 
-    def refresh_via(self, next_hop: str, medium: str, ttl=None) -> int:
+    def refresh_via(self, next_hop: str, medium: str, ttl=None,
+                    direct_only: bool = False) -> int:
         """Alle Routen ueber ``next_hop`` auf dem Medium verlaengern (0.47.19:
-        waehrend einer offenen Verbindung zu diesem Nachbarn)."""
+        waehrend einer offenen Verbindung zu diesem Nachbarn).
+
+        ``direct_only`` (0.47.92): nur die direkte Route zum Nachbarn selbst
+        (Pfadlaenge 1), keine Transit-/2-Hop-Routen.  Eine offene Verbindung
+        beweist die Erreichbarkeit genau dieses Nachbarn, nicht die von
+        Stationen dahinter."""
         ttl_f = float(self.default_ttl if ttl is None else ttl)
         now = self._clock()
         count = 0
@@ -99,7 +106,11 @@ class RouteTable:
                 for i, r in enumerate(routes):
                     if r.next_hop == next_hop and r.medium == medium \
                             and r.expires > now:
-                        routes[i] = replace(r, expires=max(r.expires, now + ttl_f))
+                        if direct_only and len(r.path) != 1:
+                            continue
+                        routes[i] = replace(
+                            r, expires=max(r.expires, now + ttl_f),
+                            confirmed=now)
                         count += 1
         return count
 
@@ -140,14 +151,18 @@ class RouteTable:
                 # Gleicher (dest, path, medium): auffrischen (je Medium eine Route)
                 for i, r in enumerate(routes):
                     if r.path == tuple(npath) and r.medium == medium:
+                        # 0.47.92: neue Ankuendigung setzt den Ablauf auf den
+                        # aktuellen TTL-Wert (verkuerzt auch Altbestand mit
+                        # frueherer langer 3.5x-Laufzeit).
                         routes[i] = replace(
-                            r, expires=max(r.expires, now + ttl_f),
-                            quality=quality)
+                            r, expires=now + ttl_f,
+                            quality=quality, confirmed=now)
                         self.stats["added"] += 1
                         return True
             new_route = Route(dest=dest, next_hop=npath[0], path=tuple(npath),
                               hops=len(npath), medium=medium, source=source,
-                              learned=now, expires=now + ttl_f, quality=quality)
+                              learned=now, expires=now + ttl_f, quality=quality,
+                              confirmed=now)
             if routes is None:
                 routes = []
             elif len(routes) >= self.max_alternatives:
@@ -290,17 +305,22 @@ class RouteTable:
                     out.append(item)
             return out
 
-    def remove_transit_via(self, call) -> int:
+    def remove_transit_via(self, call, medium=None) -> int:
         """Routen entfernen, die ``call`` als Zwischenstation nutzen.
 
         Die direkte Route zum Client selbst (``path == (call,)``) bleibt:
-        sie ist Ziel, kein Transit.  Liefert Anzahl betroffener Routen."""
+        sie ist Ziel, kein Transit.  ``medium`` (0.47.92) beschraenkt das
+        Entfernen auf ein Medium (z. B. HAMNET beim Logout eines Clients).
+        Liefert Anzahl betroffener Routen."""
         call = _normalize_call(call)
+        med = (medium or "").upper() or None
         with self._lock:
             count = 0
             for dest in list(self._routes):
                 routes = self._routes[dest]
-                kept = [r for r in routes if call not in r.path[:-1]]
+                kept = [r for r in routes
+                        if call not in r.path[:-1]
+                        or (med is not None and (r.medium or "").upper() != med)]
                 count += len(routes) - len(kept)
                 if kept:
                     self._routes[dest] = kept
@@ -308,14 +328,17 @@ class RouteTable:
                     del self._routes[dest]
             return count
 
-    def invalidate_next_hop(self, call) -> int:
-        """Alle Routen ueber einen Nachbarn entfernen."""
+    def invalidate_next_hop(self, call, medium=None) -> int:
+        """Alle Routen ueber einen Nachbarn entfernen (optional nur Medium)."""
         call = _normalize_call(call)
+        med = (medium or "").upper() or None
         with self._lock:
             count = 0
             for dest in list(self._routes):
                 routes = self._routes[dest]
-                kept = [r for r in routes if r.next_hop != call]
+                kept = [r for r in routes
+                        if r.next_hop != call
+                        or (med is not None and (r.medium or "").upper() != med)]
                 count += len(routes) - len(kept)
                 if kept:
                     self._routes[dest] = kept
@@ -356,6 +379,7 @@ class RouteTable:
                         "medium": e.medium, "source": e.source,
                         "learned": e.learned, "expires": e.expires,
                         "quality": e.quality, "blocked": e.blocked,
+                        "confirmed": e.confirmed,
                     })
             return out
 
@@ -375,6 +399,8 @@ class RouteTable:
                         "learned": r.learned - offset,
                         "expires": r.expires - offset,
                         "quality": r.quality,
+                        "confirmed": (0.0 if r.confirmed == 0.0
+                                      else r.confirmed - offset),
                     })
             return out
 
@@ -432,6 +458,8 @@ class RouteTable:
                     learned=to_mono(rec.get("learned"), now_mono),
                     expires=to_mono(rec.get("expires"), now_mono),
                     quality=min(1.0, max(0.0, as_float(rec.get("quality"), 1.0))),
+                    confirmed=(to_mono(rec.get("confirmed"), 0.0)
+                               if rec.get("confirmed") is not None else 0.0),
                 )
                 self._routes.setdefault(dest, []).append(route)
                 count += 1

@@ -221,16 +221,42 @@ class NeighborTable:
             # Ein passiver Frame veraendert they_hear_me nie.
         return None
 
-    def link_alive(self, base: str, medium: str) -> list:
+    def drop_base(self, base: str, medium: str, ports=None) -> list:
+        """Alle Nachbarn eines Grundrufs auf einem Medium entfernen (0.47.92:
+        HAMNET-Server-Client abgemeldet).  ``ports`` beschraenkt auf bestimmte
+        Portnamen (z. B. nur der Server-Port).  Liefert die Rufzeichen."""
+        base = _normalize_call(base).split("-")[0]
+        medium = (medium or "").upper()
+        allowed = set(ports) if ports is not None else None
+        removed = []
+        with self._lock:
+            for key in list(self._table):
+                call, med = key
+                if med != medium or call.split("-")[0] != base:
+                    continue
+                n = self._table[key]
+                if allowed is not None and n.port not in allowed:
+                    continue
+                del self._table[key]
+                self._seq.pop(key, None)
+                if call not in removed:
+                    removed.append(call)
+        return removed
+
+    def link_alive(self, base: str, medium: str, ports=None) -> list:
         """Eine offene Verbindung beweist die Erreichbarkeit: bereits per HELLO
         bestaetigte Nachbarn mit diesem Grundrufzeichen auf dem Medium frischen
-        (0.47.19).  Neue Nachbarn entstehen daraus nie.  Liefert die Rufzeichen."""
+        (0.47.19).  Neue Nachbarn entstehen daraus nie.  ``ports`` (0.47.92)
+        beschraenkt auf Nachbarn bestimmter Portnamen.  Liefert die Rufzeichen."""
         base = _normalize_call(base).split("-")[0]
+        allowed = set(ports) if ports is not None else None
         now = self._clock()
         hit = []
         with self._lock:
             for (call, med), n in self._table.items():
                 if med != medium or call.split("-")[0] != base:
+                    continue
+                if allowed is not None and n.port not in allowed:
                     continue
                 if n.heard_only or n.last_hello <= 0.0:
                     continue

@@ -526,6 +526,39 @@ def _step_pickup_hold_168(ctx):
     return ", ".join(changes)
 
 
+def _step_hello_max_hamnet_1200(ctx):
+    """0.47.92: [mesh_route] hello_max_hamnet alten Standard 3600 auf 1200 s
+    senken (offline Stationen sollen nicht viele Stunden in den Tabellen
+    bleiben); eigene Werte bleiben unveraendert."""
+    path = Path(ctx["config"])
+    if not path.is_file():
+        return "no config"
+    raw = path.read_bytes().decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    sec = _sections(lines).get("mesh_route")
+    if not sec:
+        return "nothing to do"
+    changes = []
+    for i in range(sec[0], sec[1]):
+        swapped = _swap_value(lines[i], "hello_max_hamnet", "3600", "1200")
+        if swapped is not None:
+            lines[i] = swapped
+            changes.append("hello_max_hamnet 3600->1200")
+            break
+    if not changes:
+        return "nothing to do"
+    tmp = path.with_name(path.name + ".gnos-update")
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(nl.join(lines) + nl)
+    try:
+        os.chmod(tmp, path.stat().st_mode & 0o777)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return ", ".join(changes)
+
+
 def _step_chat_timeout_3600(ctx):
     """[station] chat_timeout: alten Standard 900 s (15 min) auf 3600 s
     (60 min) setzen (Betreiberentscheidung 27.12.2026: offener Chat soll
@@ -578,6 +611,8 @@ STEPS = [
     ("0.47.82", "MeshCom presence nodes.json", _step_presence_json),
     ("0.47.83", "MeshCom pickup hold 7 days", _step_pickup_hold_168),
     ("0.47.84", "Chat timeout 1 hour", _step_chat_timeout_3600),
+    ("0.47.92", "Mesh routing HAMNET HELLO max 1200 s",
+     _step_hello_max_hamnet_1200),
 ]
 
 
