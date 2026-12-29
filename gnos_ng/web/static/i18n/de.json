@@ -819,6 +819,7 @@
   "mroute.topo.title": "Topologie",
   "mroute.topo.own": "Lokal",
   "mroute.topo.empty": "Noch keine Stationen für die Topologie.",
+  "mroute.topo.unknown": "Folgestation über Gateway (Medium unbekannt)",
   "mroute.down.title": "Ausgefallene Verbindungen",
   "mroute.down.empty": "Keine ausgefallenen Verbindungen.",
   "mroute.searches.title": "Laufende Suchen",

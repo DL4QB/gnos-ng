@@ -896,6 +896,7 @@ td.wrap, .wrap { overflow-wrap: anywhere; white-space: normal; }
 .mr-sw-ukw { background: var(--accent); }
 .mr-sw-hamnet { background: var(--ok); }
 .mr-sw-kw { background: var(--warn); }
+.mr-sw-unknown { background: var(--muted); }
 .mr-sw-bidir { background: var(--text); }
 .mr-sw-blocked { background: var(--err); }
 .mr-legend-dashed {

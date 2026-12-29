@@ -819,6 +819,7 @@
   "mroute.topo.title": "Topology",
   "mroute.topo.own": "Local",
   "mroute.topo.empty": "No stations for topology yet.",
+  "mroute.topo.unknown": "Later hop via gateway (medium unknown)",
   "mroute.down.title": "Down links",
   "mroute.down.empty": "No down links.",
   "mroute.searches.title": "Active searches",

@@ -4,6 +4,11 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.93 – 28.12.2026
+
+- Mesh-Routing-Topologie zeigt nur noch die beste nicht gesperrte Route je Ziel (Alternativen bleiben in der Routentabelle/API); direkte Nachbarn bleiben je Medium getrennt, Folgeschritte ueber Gateways werden nicht mehr mit dem Routenmedium eingefaerbt, sondern neutral dargestellt (`mroute.topo.unknown`).
+- Vermeidet falsche UKW-Knoten/-Linien fuer HAMNET-Stationen, die nur als UKW-Alternativroute ueber einen Gateway bekannt sind.
+
 ## 0.47.92 – 28.12.2026
 
 - Mesh-Routing-Geisterrouten: HAMNET-Server-Keepalive hält nur noch die direkte Route zum angemeldeten Client frisch, keine Transit-/2-Hop-Routen mehr; abgemeldete HAMNET-Clients werden nach 60 s Kulanz mit Nachbarn und Routen auf dem Medium entfernt (`hamnet_client_gone`, ohne RERR/Kantensperre).

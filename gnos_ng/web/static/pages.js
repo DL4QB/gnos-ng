@@ -1872,33 +1872,70 @@ function mrTopology(d) {
   const nbByKey = new Map();
   const nodeMedium = new Map([[ownKey, ""]]);
   const nodeLabel = new Map([[ownKey, own]]);
-  const keyFor = (call, medium) => {
-    const base = mrBaseCall(call);
-    if (!base) return null;
-    if (base === own) return ownKey;
-    const med = mrNormMedium(medium) || "?";
-    const key = `${base}|${med}`;
+  const directByBase = new Map();
+  const nodeFor = (base, med, suffix) => {
+    const key = `${base}|${suffix || med || "via"}`;
     nodeMedium.set(key, med);
     nodeLabel.set(key, base);
     return key;
   };
+  const neighborKey = (call, medium) => {
+    const base = mrBaseCall(call);
+    if (!base) return null;
+    if (base === own) return ownKey;
+    const med = mrNormMedium(medium) || "?";
+    const key = nodeFor(base, med);
+    let list = directByBase.get(base);
+    if (!list) { list = []; directByBase.set(base, list); }
+    if (!list.some((it) => it.key === key)) list.push({ key, med });
+    return key;
+  };
 
   for (const n of neighbors) {
-    const key = keyFor(n.call, n.medium);
+    const key = neighborKey(n.call, n.medium);
     if (!key || key === ownKey) continue;
     const prevLvl = ringOf.get(key);
     if (prevLvl === undefined || 1 < prevLvl) ringOf.set(key, 1);
     const prev = nbByKey.get(key);
     if (!prev || (n.bidir && !prev.bidir)) nbByKey.set(key, n);
   }
+
+  // 0.47.93: Nur die beste nicht gesperrte Route je Ziel in die Topologie
+  // (Alternativen bleiben in Tabelle/API). Ein Stationsknoten wird bevorzugt
+  // ueber sein direkt bekanntes Medium gefuehrt; Medium nur fuer den ersten
+  // Hop faerben, unbekannte Folgestationen neutral darstellen.
+  const routeByDest = new Map();
   for (const r of routes) {
+    // Vollstaendiges Ziel (inkl. SSID) wie im Backend; Knotenanzeige bleibt Basisruf.
+    const destKey = String(r.dest || "").trim().toUpperCase();
+    if (!destKey) continue;
+    const cur = routeByDest.get(destKey);
+    if (!cur || (cur.alt && !r.alt)) routeByDest.set(destKey, r);
+  }
+  const routeKey = (call, routeMedium, idx) => {
+    const base = mrBaseCall(call);
+    if (!base) return null;
+    if (base === own) return ownKey;
+    const routeMed = mrNormMedium(routeMedium) || "?";
+    const dirs = directByBase.get(base) || [];
+    if (idx === 0) {
+      const exact = dirs.find((it) => it.med === routeMed);
+      return exact ? exact.key : nodeFor(base, routeMed);
+    }
+    if (dirs.length) {
+      const exact = dirs.find((it) => it.med === routeMed);
+      return (exact || dirs[0]).key;
+    }
+    return nodeFor(base, "", "via");
+  };
+  for (const r of routeByDest.values()) {
     const path = Array.isArray(r.path) ? r.path : [];
     path.forEach((call, idx) => {
-      const key = keyFor(call, r.medium);
+      const key = routeKey(call, r.medium, idx);
       if (!key || key === ownKey) return;
       const hop = Math.min(3, idx + 1);
-      const prev = ringOf.get(key);
-      if (prev === undefined || hop < prev) ringOf.set(key, hop);
+      const prevLvl = ringOf.get(key);
+      if (prevLvl === undefined || hop < prevLvl) ringOf.set(key, hop);
     });
   }
 
@@ -1937,7 +1974,9 @@ function mrTopology(d) {
   const addEdge = (a, b, medium, solid, blocked) => {
     if (!a || !b || a === b || !pos.has(a) || !pos.has(b)) return;
     const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-    const med = mrNormMedium(medium) || mrNormMedium(nodeMedium.get(a)) || mrNormMedium(nodeMedium.get(b));
+    const med = medium === undefined
+      ? (mrNormMedium(nodeMedium.get(a)) || mrNormMedium(nodeMedium.get(b)))
+      : mrNormMedium(medium);
     const la = nodeLabel.get(a) || "", lb = nodeLabel.get(b) || "";
     const pair = la < lb ? `${la}|${lb}` : `${lb}|${la}`;
     const isDown = blocked || downBasePair.has(pair) || (!!med && downMedPair.has(`${pair}|${med}`));
@@ -1952,18 +1991,26 @@ function mrTopology(d) {
   };
 
   for (const n of neighbors) {
-    const key = keyFor(n.call, n.medium);
+    const key = neighborKey(n.call, n.medium);
     if (key) addEdge(ownKey, key, n.medium, !!n.bidir, false);
   }
-  for (const r of routes) {
-    const full = [ownKey, ...(Array.isArray(r.path) ? r.path : []).map((c) => keyFor(c, r.medium))]
-      .filter(Boolean);
-    for (let i = 0; i + 1 < full.length; i += 1) {
-      const u = full[i], v = full[i + 1];
-      if (u === ownKey && v === ownKey) continue;
-      const solid = u === ownKey ? !!(nbByKey.get(v) && nbByKey.get(v).bidir) : !r.blocked;
-      addEdge(u, v, r.medium, solid, !!r.blocked);
-    }
+  for (const r of routeByDest.values()) {
+    const path = Array.isArray(r.path) ? r.path : [];
+    const routeMed = mrNormMedium(r.medium) || "?";
+    let prev = ownKey;
+    path.forEach((call, idx) => {
+      const key = routeKey(call, r.medium, idx);
+      if (!key || key === ownKey) return;
+      // Nur der erste Hop traegt das Medium der Route; Folgeschritte sind
+      // neutral (ihr Medium geht aus der Route nicht hervor; der Zielknoten
+      // traegt weiterhin sein bekanntes Medium).
+      const edgeMed = idx === 0 ? routeMed : "";
+      const solid = prev === ownKey
+        ? !!(nbByKey.get(key) && nbByKey.get(key).bidir)
+        : !r.blocked;
+      addEdge(prev, key, edgeMed, solid, !!r.blocked);
+      prev = key;
+    });
   }
 
   const svg = mrSvgEl("svg", {
@@ -2025,6 +2072,8 @@ function mrTopology(d) {
       el("span", { class: "mr-legend-swatch mr-sw-hamnet" }), portKind("HAMNET")),
     el("span", { class: "mr-legend-item" },
       el("span", { class: "mr-legend-swatch mr-sw-kw" }), portKind("KW")),
+    el("span", { class: "mr-legend-item" },
+      el("span", { class: "mr-legend-swatch mr-sw-unknown" }), t("mroute.topo.unknown")),
     el("span", { class: "mr-legend-item" },
       el("span", { class: "mr-legend-swatch mr-sw-bidir" }), t("mroute.nb.bidir")),
     el("span", { class: "mr-legend-item" },

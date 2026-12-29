@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.93 – 28.12.2026
+
+- Mesh-Routing-Grafik zeigt nur die beste Route je Ziel; Alternativrouten bleiben in der Tabelle.
+- Folgeschritte über Gateways werden neutral dargestellt; HAMNET-Stationen erscheinen nicht mehr fälschlich als UKW-Knoten.
+
 ## 0.47.92 – 28.12.2026
 
 - Mesh-Routing: HAMNET-Server-Keepalive hält nur noch die direkte Route; abgemeldete Clients fliegen nach 60 s Kulanz aus Nachbarn und Routen.
