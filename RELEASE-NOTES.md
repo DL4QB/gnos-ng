@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.97 – 30.12.2026
+
+- Neue Stationen bekommen nur an der Mailserver-Zentrale (hub_mode) bei der ersten Verbindung ueber HAMNET oder UKW eine Begruessungsmail.
+- SSID wird ignoriert (nur Grundrufzeichen); jede Station erhaelt die Mail genau einmal. Vorhandene Stationen aus MHeard, Mail und Logs werden uebernommen.
+- Text mit Anlaufadresse https://www.qrz.com/db/DB0SEP und Video-Tutorial; KW bleibt ausgeschlossen, Clients bleiben inaktiv.
+
 ## 0.47.96 – 30.12.2026
 
 - Update-Pruefung verwirft vor jeder Abfrage die zwischengespeicherte Release-Liste.

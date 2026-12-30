@@ -4,6 +4,13 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.97 – 30.12.2026
+
+- Begruessungsmail fuer neue Stationen: Nur die Mailserver-Zentrale (`[meshcom] hub_mode = yes`, z. B. DL4QB-2) verschickt bei der ersten Verbindung einer Station ueber HAMNET oder UKW automatisch eine Willkommensmail ins Postfach (`gnos_ng/welcome.py`, `WELCOME_SUBJECT`/`WELCOME_BODY` mit QRZ-DB0SEP- und Video-Link).
+- Schluessel ist das Grundrufzeichen ohne SSID (`DL1ABC-7` = `DL1ABC`); bereits bekannte Stationen bekommen nie eine Mail, auch nach langer Pause nicht. Normaler Client (`hub_mode` aus) bleibt inaktiv.
+- `welcome_seen.json` neben `mailbox.db` speichert bekannte Grundrufzeichen dauerhaft. Beim ersten Start werden Altstationen aus MHeard, Maildatenbank, Mesh-Datenbank, Rundrufen, Protokollen (`gnos.log` samt Rotationen) und weiteren lokalen Quellen uebernommen, damit bestehende Stationen keine Mail erhalten.
+- Tests `tests/test_welcome.py` (Textgrenzen/Links, SSID-Dedup, Persistenz, Historienquellen, Master/Client, HAMNET-Hook, KW ausgeschlossen).
+
 ## 0.47.96 – 30.12.2026
 
 - Update-Pruefung: Der Zwischenspeicher der Release-Liste wird vor jeder Pruefung verworfen (`MultiSource.invalidate()`), sodass „Jetzt pruefen“ und der regelmaessige Abgleich neue Releases auch ohne Programmneustart finden.

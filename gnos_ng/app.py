@@ -889,6 +889,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self._bcadmin_setup()
         self._bcsync_setup()
         self._mhsync_setup()
+        self._welcome_setup()
         self._meshsync_setup()
         self._rmesh_setup()
         # 1:1-Chat-Relay (FlexNet-nah): Manager/Context lazy
@@ -3442,7 +3443,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             # Ereignisse des HAMNET-Servers (Anmeldung, Trennung, Ablehnung)
             self._log_monitor("SYS", None, error=f"HAMNET: {detail}")
             if " logged in from " in detail:
-                self._stats_hamnet_login(detail.split(" ", 1)[0])
+                call = detail.split(" ", 1)[0]
+                self._stats_hamnet_login(call)
+                target_port = port if port is not None else self._ctx_port()
+                self._welcome_on_connect(call, target_port, "hamnet")
             return
         if state == "dcd":
             # Mercury: BUSY ON/OFF ist der Kanalstatus, kein Anruf-Fehlschlag.
@@ -3608,6 +3612,11 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         incoming = info.get("incoming", False)
         relay_port = port or self._ctx_port()
         relay_slot = self._slot_for(relay_port)
+        if state == LinkState.CONNECTED and peer:
+            is_relay = (relay_slot is not None
+                        and getattr(relay_slot, "purpose", "") == "relay")
+            src = "relay" if is_relay else ("incoming" if incoming else "outgoing")
+            self._welcome_on_connect(peer, port if port is not None else relay_port, src)
         if relay_slot is not None and getattr(relay_slot, "purpose", "") == "relay":
             try:
                 self._relay().on_link_state(
@@ -12751,6 +12760,98 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         Der Schluessel steht bewusst nicht in DEFAULTS und taucht nur auf der
         Zentrale in der gnos.ini auf."""
         return self.cfg.getbool("meshcom", "hub_mode", False)
+
+    # -- Begruessungsmail fuer neue Stationen (nur Master) -----------------
+    def _welcome_setup(self) -> None:
+        """Legt den dauerhaften Bekannt-Vorrat an; nur mit hub_mode."""
+        self._welcome = None
+        if not self.hub_mode():
+            return
+        try:
+            from .welcome import WelcomeTracker, collect_history_calls
+            path = self.cfg.mailbox_path.with_name("welcome_seen.json")
+            tracker = WelcomeTracker(path, log=self.log)
+            if not tracker.load():
+                hist = collect_history_calls(self.cfg)
+                hist |= set(self._own_bases())
+                n = tracker.initialize(hist)
+                if self.log:
+                    self.log.info("welcome: initialized with %d known base calls from history", n)
+            self._welcome = tracker
+        except Exception as exc:
+            self._welcome = None
+            if self.log:
+                self.log.error("welcome: disabled: cannot initialize history: %s", exc)
+
+    def _welcome_on_connect(self, peer: str, port=None, source: str = "") -> None:
+        """Erste Verbindung einer Station: Begruessungsmail einreihen.
+
+        Grundrufzeichen ohne SSID ist der Schluessel; bereits bekannte
+        Stationen (auch aus Altprotokollen) erhalten nie eine Mail.  Nur
+        HAMNET/UKW und nur auf der Zentrale (hub_mode).  Die feste Msgid
+        verhindert Doppelversand auch nach Absturz zwischen Mail und
+        welcome_seen.json.
+        """
+        if not peer or getattr(self, "_welcome", None) is None or not self.hub_mode():
+            return
+        import sqlite3
+        tracker = self._welcome
+        claimed = None
+        try:
+            from .welcome import (WELCOME_BODY, WELCOME_SUBJECT, base_call,
+                                  port_allowed, port_label, welcome_msgid)
+            if not port_allowed(port):
+                return
+            base = base_call(peer)
+            if not base or base in self._own_bases():
+                return
+            if blocklist.is_blocked(self.cfg, base):
+                return
+            if not tracker.claim(base):
+                return
+            claimed = base
+            msgid = welcome_msgid(self.cfg.local_call, base)
+            existing = self.store.find_by_msgid(msgid)
+            if existing is not None:
+                tracker.commit(base)
+                return
+            try:
+                msg = self.store.queue_outgoing(
+                    self.cfg.local_call, base, WELCOME_SUBJECT, WELCOME_BODY,
+                    msgid=msgid, origin="welcome")
+            except sqlite3.IntegrityError:
+                tracker.commit(base)
+                return
+            except Exception:
+                tracker.abort(base)
+                claimed = None
+                raise
+            try:
+                tracker.commit(base)
+            except Exception as exc:
+                if self.log:
+                    self.log.error("welcome: seen save failed for %s: %s", base, exc)
+            claimed = None
+            if self.log:
+                self.log.info("welcome: mail #%s to %s queued (%s, %s)",
+                              msg.id, base, source or "connect", port_label(port))
+            try:
+                self.mail_status(f"Welcome mail #{msg.id} to {base} queued.", "info")
+                self._log_monitor("SYS", None,
+                                  error=f"Welcome mail #{msg.id} to {base} queued")
+            except Exception:
+                pass
+            if self.running:
+                threading.Thread(target=self._check_pending_mail,
+                                 name="welcome-kick", daemon=True).start()
+        except Exception:
+            if claimed is not None and tracker is not None:
+                try:
+                    tracker.abort(claimed)
+                except Exception:
+                    pass
+            if self.log:
+                self.log.exception("welcome: mail for %s failed", peer)
 
     def _mesh_reply(self, call: str, text: str) -> None:
         if not self.meshcom:
