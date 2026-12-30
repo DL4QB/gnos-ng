@@ -3,18 +3,22 @@
 Nur mit ``[meshcom] hub_mode = yes`` aktiv (Master, z. B. DL4QB-2); auf
 normalen Client-Stationen bleibt der Mechanismus aus.  Gespeichert wird
 allein das Grundrufzeichen (ohne SSID) in ``welcome_seen.json`` neben
-``mailbox.db``.  Beim ersten Start wird die Liste aus den vorhandenen
-Quellen (MHeard, Maildatenbank, Mesh-Datenbank, Protokolle, Rundrufe usw.)
-gefuellt, damit bereits bekannte Stationen keine Begruessung erhalten.
-Fehler beim Lesen vorhandener Quellen brechen die Initialisierung ab, damit
-die Funktion nicht mit einer unvollstaendigen Historie scharf wird.
+``mailbox.db``.
+
+Wichtig: Es zaehlen ausschliesslich echte Verbindungen ueber die HAMNET-
+oder UKW-Schnittstelle (AX.25/HAMNET).  MeshCom-Stationen, ueber das
+MeshCom-Mailgateway eingelieferte Mails, reine MHeard-Eintraege oder
+sonstige Texttreffer werden NICHT uebernommen.  Beim ersten Start (oder bei
+veraltetem Dateiformat) wird die Liste allein aus den tatsaechlichen
+Verbindungsereignissen in ``gnos.log`` samt Rotationen sowie dem Mail-Monitor
+(nur "connected on ...") gefuellt.
+Fehler beim Lesen vorhandener Quellen brechen die Initialisierung ab.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
-import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -29,25 +33,18 @@ WELCOME_BODY = "\n".join([
     "Viel Spass und 73!",
 ])
 WELCOME_FILE = "welcome_seen.json"
+FILE_VERSION = 2
 
-# Rufzeichen-Tokens in Protokollzeilen (auch Ziffern-Praefixe wie 2E0ABC).
 _TOKEN_RE = re.compile(r"^[A-Z0-9]+(?:-[0-9]{1,2})?$", re.IGNORECASE)
-_LOG_PATTERNS = (
-    re.compile(r"AX\.25 connected: ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"AX\.25 disconnected: ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"gnos_ng(?:\.[a-z_]+)?: (?:relay: )?calling ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"mailbox: connect ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"mailbox: HELLO from ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"Mailbox: ([^\s,;()]+) connected", re.IGNORECASE),
-    re.compile(r"HAMNET: ([^\s,;()]+) logged in", re.IGNORECASE),
-    re.compile(r"SMTP connection to ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"Incoming mail from ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"NEW MAIL: mail from ([^\s,;()]+)", re.IGNORECASE),
-    re.compile(r"mailgw: .*? mail from ([^\s,;()]+) ", re.IGNORECASE),
-    re.compile(r"([A-Z0-9-]+) asks for mail", re.IGNORECASE),
-    re.compile(r"BBS fwd (?:rx|tx) \(([^)]+)\)", re.IGNORECASE),
-    re.compile(r"MESH RX ([^\s:]+)", re.IGNORECASE),
-)
+_AX25_CONNECTED_RE = re.compile(
+    r"AX\.25 (?:connected|disconnected): ([^\s,;()]+).*\[port ([^,\]]+)",
+    re.IGNORECASE)
+_MAILBOX_CONNECT_RE = re.compile(
+    r"mailbox: connect ([^\s,;()]+) \[([^,\]]+)", re.IGNORECASE)
+_MAILBOX_CONNECTED_ON_RE = re.compile(
+    r"Mailbox: ([^\s,;()]+) connected on ([^\s,.]+)", re.IGNORECASE)
+_HAMNET_LOGIN_RE = re.compile(
+    r"HAMNET: ([^\s,;()]+) logged in from ", re.IGNORECASE)
 
 
 class HistoryError(Exception):
@@ -139,118 +136,76 @@ def _load_json(path: Path):
         raise HistoryError(f"invalid JSON in {path}: {exc}") from exc
 
 
-def _collect_json_calls(obj, out: set[str], keys: set[str] | None = None) -> None:
-    if isinstance(obj, dict):
-        for key, value in obj.items():
-            k = str(key).lower()
-            if keys is not None and k not in keys:
-                if isinstance(value, (dict, list)):
-                    _collect_json_calls(value, out, keys)
-                continue
-            if isinstance(value, str):
-                if k in ("path", "via"):
-                    for part in re.split(r"[\s,]+", value):
-                        _add_call(out, part)
-                else:
-                    _add_call(out, value)
-            elif isinstance(value, (dict, list)):
-                _collect_json_calls(value, out, keys)
-    elif isinstance(obj, list):
-        for item in obj:
-            _collect_json_calls(item, out, keys)
-    elif isinstance(obj, str):
-        _add_call(out, obj)
+def _allowed_port_names(cfg) -> set[str]:
+    """Namen der HAMNET-/UKW-Ports (ohne KW/MeshCom).
 
-
-def _scan_mheard(path: Path, out: set[str]) -> None:
-    data = _load_json(path)
-    if data is None:
-        return
-    if not isinstance(data, list):
-        raise HistoryError(f"unexpected mheard format: {path}")
-    for item in data:
-        if isinstance(item, dict):
-            call = str(item.get("call", "") or "")
-            try:
-                ssid = int(item.get("ssid", 0) or 0)
-            except (TypeError, ValueError):
-                ssid = 0
-            _add_call(out, f"{call}-{ssid}" if ssid else call)
-        elif isinstance(item, str):
-            _add_call(out, item)
-
-
-def _scan_sqlite(path: Path, queries: Iterable[str], out: set[str],
-                 required_tables: Iterable[str] = ()) -> None:
-    if not path.exists():
-        return
-    if not path.is_file():
-        raise HistoryError(f"not a regular file: {path}")
+    Aktuelle Portnamen kommen aus der Konfiguration; bekannte historische
+    UKW-Namen (z. B. ``trx``) werden ergaenzt, sofern sie nicht aktuell als
+    KW-/MeshCom-Port konfiguriert sind.
+    """
+    names: set[str] = set()
+    modems_ok = {"hamnet", "hamnet-server", "direwolf", "ax25", "kiss",
+                 "kiss-tcp"}
+    configured_modems: dict[str, str] = {}
     try:
-        conn = sqlite3.connect(str(path), timeout=1.0)
-    except sqlite3.Error as exc:
-        raise HistoryError(f"cannot open {path}: {exc}") from exc
-    try:
-        tables = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'")}
-        missing = [t for t in required_tables if t not in tables]
-        if missing:
-            raise HistoryError(f"unexpected schema in {path}: missing {', '.join(missing)}")
-        for query in queries:
-            try:
-                rows = conn.execute(query).fetchall()
-            except sqlite3.OperationalError as exc:
-                if "no such table" in str(exc).lower():
+        configured = list(cfg.configured_port_names())
+    except Exception:
+        configured = []
+    for name in configured:
+        try:
+            pcfg = cfg.port_config(name)
+            modem = (getattr(pcfg, "modem", "") or "").strip().lower()
+        except Exception:
+            modem = ""
+        key = str(name).strip().lower()
+        configured_modems[key] = modem
+        if key and modem in modems_ok:
+            names.add(key)
+    if not configured_modems:
+        try:
+            for pcfg in cfg.ports():
+                modem = (getattr(pcfg, "modem", "") or "").strip().lower()
+                name = (getattr(pcfg, "name", "") or "").strip().lower()
+                if not name:
                     continue
-                raise HistoryError(f"cannot read {path}: {exc}") from exc
-            except sqlite3.Error as exc:
-                raise HistoryError(f"cannot read {path}: {exc}") from exc
-            for row in rows:
-                for value in row:
-                    _collect_db_value(value, out)
-    finally:
-        conn.close()
-
-
-def _collect_db_value(value, out: set[str]) -> None:
-    if value is None:
-        return
-    if isinstance(value, (bytes, bytearray)):
-        try:
-            value = value.decode("utf-8")
-        except UnicodeDecodeError:
-            return
-    if isinstance(value, (int, float)):
-        return
-    text = str(value).strip()
-    if not text:
-        return
-    base = base_call(text)
-    if base:
-        out.add(base)
-        return
-    if text.startswith(("{", "[")):
-        try:
-            _collect_json_calls(json.loads(text), out)
-        except ValueError:
+                configured_modems[name] = modem
+                if modem in modems_ok:
+                    names.add(name)
+        except Exception:
             pass
+    for alias in ("hamnet", "vhf", "ukw", "trx"):
+        if alias in configured_modems and configured_modems[alias] not in modems_ok:
+            continue
+        names.add(alias)
+    return names
 
 
-def _extract_log_calls(text: str, out: set[str]) -> None:
-    for pattern in _LOG_PATTERNS:
-        for match in pattern.finditer(text):
-            _add_call(out, match.group(1))
+def _scan_log_text(text: str, out: set[str], allowed_ports: set[str]) -> None:
+    for line in text.splitlines():
+        m = _AX25_CONNECTED_RE.search(line)
+        if m and m.group(2).strip().lower() in allowed_ports:
+            _add_call(out, m.group(1))
+            continue
+        m = _MAILBOX_CONNECT_RE.search(line)
+        if m and m.group(2).strip().lower() in allowed_ports:
+            tail = line[m.end():]
+            band_m = re.match(r"\s*,\s*([^\],\s]+)", tail)
+            if not (band_m and band_m.group(1).strip().lower() == "hf"):
+                _add_call(out, m.group(1))
+            continue
+        m = _MAILBOX_CONNECTED_ON_RE.search(line)
+        if m and m.group(2).strip().lower() in allowed_ports:
+            _add_call(out, m.group(1))
+            continue
+        m = _HAMNET_LOGIN_RE.search(line)
+        if m:
+            _add_call(out, m.group(1))
 
 
-def _scan_log(path: Path, out: set[str]) -> None:
-    text = _read_text(path)
-    if text is None:
-        return
-    _extract_log_calls(text, out)
-
-
-def _scan_logs(log_path: Path, out: set[str]) -> None:
-    _scan_log(log_path, out)
+def _scan_logs(log_path: Path, out: set[str], allowed_ports: set[str]) -> None:
+    text = _read_text(log_path)
+    if text is not None:
+        _scan_log_text(text, out, allowed_ports)
     if not log_path.parent.is_dir():
         if log_path.exists():
             raise HistoryError(f"log directory missing: {log_path.parent}")
@@ -266,35 +221,12 @@ def _scan_logs(log_path: Path, out: set[str]) -> None:
         if m:
             rotations.append((int(m.group(1)), entry))
     for _num, entry in sorted(rotations, reverse=True):
-        _scan_log(entry, out)
+        text = _read_text(entry)
+        if text is not None:
+            _scan_log_text(text, out, allowed_ports)
 
 
-def _scan_convers_log(path: Path, out: set[str]) -> None:
-    text = _read_text(path)
-    if text is None:
-        return
-    rx = re.compile(r"^\S+\s+\S+\s+([A-Za-z0-9-]+)>", re.MULTILINE)
-    for match in rx.finditer(text):
-        _add_call(out, match.group(1))
-
-
-def _scan_meshcom_stream(path: Path, out: set[str]) -> None:
-    text = _read_text(path)
-    if text is None:
-        return
-    for line in text.splitlines():
-        parts = line.split("\t", 2)
-        if len(parts) < 3:
-            continue
-        try:
-            data = json.loads(parts[2])
-        except ValueError as exc:
-            raise HistoryError(f"invalid JSON line in {path}: {exc}") from exc
-        if isinstance(data, dict):
-            _collect_json_calls(data, out, {"src", "dst"})
-
-
-def _scan_mail_monitor(path: Path, out: set[str]) -> None:
+def _scan_mail_monitor(path: Path, out: set[str], allowed_ports: set[str]) -> None:
     text = _read_text(path)
     if text is None:
         return
@@ -306,94 +238,24 @@ def _scan_mail_monitor(path: Path, out: set[str]) -> None:
         except ValueError as exc:
             raise HistoryError(f"invalid JSON line in {path}: {exc}") from exc
         if isinstance(data, dict) and isinstance(data.get("text"), str):
-            _extract_log_calls(data["text"], out)
-
-
-def _scan_json_file(path: Path, out: set[str], keys: set[str] | None = None) -> None:
-    data = _load_json(path)
-    if data is not None:
-        _collect_json_calls(data, out, keys)
-
-
-def _scan_mesh_dm_history(path: Path, out: set[str]) -> None:
-    data = _load_json(path)
-    if data is None:
-        return
-    if not isinstance(data, dict):
-        raise HistoryError(f"unexpected mesh dm history format: {path}")
-    _add_call(out, data.get("target", ""))
-    entries = data.get("entries")
-    if not isinstance(entries, list):
-        raise HistoryError(f"unexpected mesh dm entries format: {path}")
-    for item in entries:
-        if isinstance(item, list):
-            for value in item[:4]:
-                if isinstance(value, str):
-                    _add_call(out, value)
-        elif isinstance(item, dict):
-            _collect_json_calls(item, out, {"src", "dst", "from", "to", "call"})
-
-
-def _scan_ini_calls(path: Path, out: set[str]) -> None:
-    text = _read_text(path)
-    if text is None:
-        return
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith(("#", ";", "[")):
-            continue
-        for token in re.split(r"[\s=,]+", line):
-            _add_call(out, token)
+            _scan_log_text(data["text"], out, allowed_ports)
 
 
 def collect_history_calls(cfg) -> set[str]:
-    """Sammelt Grundrufzeichen aus allen vorhandenen Altquellen."""
+    """Sammelt Grundrufzeichen aus echten HAMNET-/UKW-Verbindungen."""
     out: set[str] = set()
     try:
         mailbox = Path(cfg.mailbox_path).expanduser()
     except Exception as exc:
         raise HistoryError(f"mailbox path: {exc}") from exc
     inst = mailbox.parent
-    try:
-        mheard = Path(cfg.get("paths", "mheard")).expanduser()
-    except Exception:
-        mheard = inst / "mheard.json"
-    _scan_mheard(mheard, out)
-
-    _scan_sqlite(mailbox, [
-        "SELECT from_call, to_call FROM messages",
-        "SELECT call FROM radio_state",
-    ], out, required_tables=("messages",))
-    mesh_db = (inst / "mesh.db" if mailbox.stem == "mailbox"
-               else inst / (mailbox.stem + "-mesh.db"))
-    _scan_sqlite(mesh_db, [
-        "SELECT call FROM neighbors",
-        "SELECT dest, data FROM routes",
-        "SELECT orig FROM ack_req",
-    ], out, required_tables=("neighbors", "routes"))
-
-    _scan_json_file(inst / "broadcasts.json", out, {"call", "from", "src"})
-    _scan_json_file(inst / "mesh_live.json", out, {"src", "dst"})
-    _scan_mesh_dm_history(inst / "mesh_dm_history.json", out)
-    _scan_json_file(inst / "bc_block.json", out, {"call"})
-    _scan_json_file(inst / "bc_deleted.json", out, {"call"})
-    _scan_convers_log(inst / "convers_room.log", out)
-    _scan_meshcom_stream(inst / "meshcom_stream.log", out)
-    _scan_mail_monitor(inst / "mail_monitor.jsonl", out)
-    for name in ("bbs_users.ini", "mailgw_users.ini", "bbs_fwd.ini"):
-        _scan_ini_calls(inst / name, out)
-
+    allowed_ports = _allowed_port_names(cfg)
     try:
         log_path = Path(cfg.get("paths", "log")).expanduser()
     except Exception:
         log_path = inst / "logs" / "gnos.log"
-    _scan_logs(log_path, out)
-    try:
-        blocked = str(cfg.get("block", "calls", "") or "")
-    except Exception:
-        blocked = ""
-    for token in re.split(r"[\s,]+", blocked):
-        _add_call(out, token)
+    _scan_logs(log_path, out, allowed_ports)
+    _scan_mail_monitor(inst / "mail_monitor.jsonl", out, allowed_ports)
     return {c for c in out if c}
 
 
@@ -418,7 +280,11 @@ class WelcomeTracker:
             except (OSError, ValueError):
                 self._loaded = False
                 return False
-            items = data.get("calls") if isinstance(data, dict) else data
+            if not isinstance(data, dict) or data.get("version") != FILE_VERSION:
+                self._calls = {}
+                self._loaded = False
+                return False
+            items = data.get("calls")
             calls: dict[str, float] = {}
             if isinstance(items, dict):
                 for key, val in items.items():
@@ -452,7 +318,7 @@ class WelcomeTracker:
             return len(self._calls)
 
     def _save(self) -> None:
-        data = {"version": 1, "calls": dict(sorted(self._calls.items()))}
+        data = {"version": FILE_VERSION, "calls": dict(sorted(self._calls.items()))}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1),

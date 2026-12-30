@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.98 – 30.12.2026
+
+- Begruessungen nur noch fuer Stationen, die nachweislich ueber HAMNET oder UKW verbunden waren.
+- MeshCom-Stationen und Mails ueber das MeshCom-Mailgateway werden nicht mehr in die Bekannt-Liste uebernommen.
+- Alte welcome_seen.json (Version 1) wird beim Start automatisch korrekt neu aufgebaut.
+
 ## 0.47.97 – 30.12.2026
 
 - Neue Stationen bekommen nur an der Mailserver-Zentrale (hub_mode) bei der ersten Verbindung ueber HAMNET oder UKW eine Begruessungsmail.

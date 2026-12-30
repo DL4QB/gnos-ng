@@ -4,6 +4,12 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.98 – 30.12.2026
+
+- Begruessungshistorie zaehlt jetzt ausschliesslich echte Verbindungen ueber die HAMNET- oder UKW-Schnittstelle (AX.25/HAMNET-Verbindungsereignisse in `gnos.log` samt Rotationen, Mail-Monitor nur fuer erlaubte Ports; MHeard-Eintraege ohne Verbindungsnachweis und Blockliste seeden nicht).
+- MeshCom-Stationen, ueber das MeshCom-Mailgateway eingelieferte Mails, Mailbox-/Mesh-Datenbanken, Rundrufe, Convers-/Mesh-Logs und sonstige Textquellen werden nicht mehr in `welcome_seen.json` uebernommen. Historische UKW-Portnamen (z. B. `trx`) werden beruecksichtigt, solange sie nicht als KW-Port konfiguriert sind.
+- Dateiformat von `welcome_seen.json` auf Version 2 angehoben; aeltere Dateien (Version 1) werden beim Start automatisch aus den korrekten Quellen neu aufgebaut. Tests `tests/test_welcome.py` entsprechend erweitert.
+
 ## 0.47.97 – 30.12.2026
 
 - Begruessungsmail fuer neue Stationen: Nur die Mailserver-Zentrale (`[meshcom] hub_mode = yes`, z. B. DL4QB-2) verschickt bei der ersten Verbindung einer Station ueber HAMNET oder UKW automatisch eine Willkommensmail ins Postfach (`gnos_ng/welcome.py`, `WELCOME_SUBJECT`/`WELCOME_BODY` mit QRZ-DB0SEP- und Video-Link).
