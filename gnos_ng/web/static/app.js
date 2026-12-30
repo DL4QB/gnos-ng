@@ -247,20 +247,70 @@ async function logout() {
 }
 
 // -- Menue ----------------------------------------------------------------
-const CHRISTMAS_SYMBOLS = ["tree", "star", "bell", "gift", "snowflake",
-                           "stocking", "candle", "candy-cane", "ornament", "holly"];
-const CHRISTMAS_INTERVAL_MS = 30 * 60 * 1000;
+// Motivsaetze im Web-Menue: feste lokale Datumsfenster, hoechste Prioritaet gewinnt.
+const MOTIF_SETS = {
+  alltag: ["antenna", "radio", "morse", "satellite", "waveform", "globe", "tower", "qsl", "compass", "beam"],
+  winter: ["snowflake", "snowman", "mitten", "sled", "icicle", "hotdrink", "scarf", "ski", "fireplace", "pinecone"],
+  karneval: ["jester-hat", "mask", "confetti", "balloon", "streamer", "horn", "medal", "clown-nose", "star", "popper"],
+  fruehling: ["tulip", "blossom", "butterfly", "bee", "sprout", "bird", "rain-cloud", "rainbow", "watering-can", "daisy"],
+  ostern: ["egg", "bunny", "chick", "nest", "daffodil", "painted-egg", "willow", "spring-flower", "easter-candle", "basket"],
+  mai: ["maypole", "wreath", "lily-of-valley", "sun", "bicycle", "picnic-basket", "bouquet", "pennant", "streamer-band", "heart"],
+  sommer: ["sun", "parasol", "icecream", "sailboat", "watermelon", "sunglasses", "bike", "tent", "swim-ring", "lemonade"],
+  herbst: ["leaf", "pumpkin", "mushroom", "acorn", "umbrella", "apple", "harvest-basket", "scarecrow", "rain-cloud", "chestnut"],
+  halloween: ["pumpkin-lantern", "ghost", "bat", "spider", "potion", "witch-hat", "moon", "candy", "skeleton", "tombstone"],
+  sankt_martin: ["lantern", "goose", "horse", "cloak", "hands", "star", "light", "lantern-parade", "bread", "autumn-leaf"],
+  advent: ["wreath", "candle", "door", "star", "fir-branch", "bell", "cookie", "punch", "angel", "gift"],
+  weihnachten: ["tree", "star", "bell", "gift", "snowflake", "stocking", "candle", "candy-cane", "ornament", "holly"],
+  silvester: ["fireworks", "champagne", "bottle", "clock", "party-hat", "confetti", "balloons", "sparkler", "calendar", "rocket"],
+};
+const MOTIF_WINDOWS = [
+  { set: "weihnachten", from: 1224, to: 1226, prio: 100 },
+  { set: "silvester", from: 1227, to: 101, prio: 95 },
+  { set: "mai", from: 430, to: 501, prio: 90 },
+  { set: "halloween", from: 1025, to: 1102, prio: 85 },
+  { set: "ostern", from: 401, to: 415, prio: 80 },
+  { set: "karneval", from: 201, to: 215, prio: 70 },
+  { set: "sankt_martin", from: 1108, to: 1111, prio: 60 },
+  { set: "advent", from: 1201, to: 1223, prio: 50 },
+  { set: "fruehling", from: 301, to: 531, prio: 10 },
+  { set: "sommer", from: 601, to: 831, prio: 10 },
+  { set: "herbst", from: 901, to: 1130, prio: 10 },
+  { set: "winter", from: 102, to: 229, prio: 10 },
+];
+const MOTIF_INTERVAL_MS = 30 * 60 * 1000;
 
-function christmasSymbol() {
-  return CHRISTMAS_SYMBOLS[Math.floor(Date.now() / CHRISTMAS_INTERVAL_MS) % CHRISTMAS_SYMBOLS.length];
+function motifInWindow(key, from, to) {
+  return from <= to ? key >= from && key <= to : key >= from || key <= to;
 }
 
-function scheduleChristmasSymbol() {
-  const untilNext = CHRISTMAS_INTERVAL_MS - Date.now() % CHRISTMAS_INTERVAL_MS;
+function motifSet(date) {
+  const key = (date.getMonth() + 1) * 100 + date.getDate();
+  let best = "alltag", prio = -1;
+  for (const w of MOTIF_WINDOWS) {
+    if (w.prio > prio && motifInWindow(key, w.from, w.to)) { best = w.set; prio = w.prio; }
+  }
+  return MOTIF_SETS[best] ? best : "alltag";
+}
+
+function motifSymbol() {
+  let set = motifSet(new Date());
+  let names = MOTIF_SETS[set];
+  if (!Array.isArray(names) || !names.length) { set = "alltag"; names = MOTIF_SETS.alltag; }
+  const name = names[Math.floor(Date.now() / MOTIF_INTERVAL_MS) % names.length];
+  return { set, name };
+}
+
+function motifDelay(now) {
+  const untilNext = MOTIF_INTERVAL_MS - (now.getTime() % MOTIF_INTERVAL_MS);
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 20);
+  return Math.min(untilNext, midnight.getTime() - now.getTime()) + 20;
+}
+
+function scheduleMotifSymbol() {
   setTimeout(() => {
     renderNav();
-    scheduleChristmasSymbol();
-  }, untilNext + 20);
+    scheduleMotifSymbol();
+  }, motifDelay(new Date()));
 }
 
 function menuModel(s) {
@@ -302,7 +352,7 @@ function menuModel(s) {
       updHighlight: !!s.update.highlight,
       updErr: s.update.state === "failed" || s.update.state === "error" || !!s.update.failed,
     });
-    items.push({ christmas: christmasSymbol() });
+    items.push({ motif: motifSymbol() });
   }
   return items;
 }
@@ -314,7 +364,7 @@ function renderNav() {
   const model = menuModel(s);
   // nur neu zeichnen, wenn sich etwas geaendert hat (sonst flackern die Symbole)
   const sig = JSON.stringify([state.route, model.map((it) => [it.head, it.route, it.count,
-    it.urgent, it.fresh && !!state.fresh[it.route], !!it.updHighlight, !!it.updErr, it.christmas])]);
+    it.urgent, it.fresh && !!state.fresh[it.route], !!it.updHighlight, !!it.updErr, it.motif && `${it.motif.set}/${it.motif.name}`])]);
   if (sig === renderNav.sig && box.childElementCount) return;
   renderNav.sig = sig;
   notifyNav(model.map((it) => ({
@@ -324,8 +374,14 @@ function renderNav() {
   })), state.route);
   const nodes = model.map((it) => {
     if (it.head) return el("div", { class: "nav-head", text: it.head });
-    if (it.christmas) return el("div", { class: "nav-christmas", "aria-hidden": "true" },
-      el("img", { src: `christmas/${it.christmas}.svg`, alt: "", width: "112", height: "112" }));
+    if (it.motif) return el("div", { class: "nav-motif", "aria-hidden": "true" },
+      el("img", { src: `motifs/${it.motif.set}/${it.motif.name}.svg`, alt: "", width: "112", height: "112",
+        onerror: (ev) => {
+          const img = ev.currentTarget;
+          if (img.dataset.fallback) return;
+          img.dataset.fallback = "1";
+          img.src = "motifs/alltag/antenna.svg";
+        } }));
     const cls = "nav-link" + (it.updHighlight ? (it.updErr ? " nav-update-err" : " nav-update-new") : "");
     const tail = it.updHighlight
       ? el("span", { class: it.updErr ? "nav-upd-badge nav-upd-badge-err" : "nav-upd-badge",
@@ -910,7 +966,7 @@ function initChrome() {
   syncLangPickers();
   initTheme();
   initSoundUnlock();
-  scheduleChristmasSymbol();
+  scheduleMotifSymbol();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") renderNav();
     if (document.visibilityState === "visible" && state.route && state.fresh[state.route]) {

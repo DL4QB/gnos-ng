@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.47.95 – 30.12.2026
+
+- Das wechselnde Motiv im linken Web-Menue folgt jetzt festen Datumsfenstern im Jahresverlauf.
+- 13 Motivsaetze mit je zehn eigenen SVGs (u. a. Winter, Ostern, Sommer, Halloween, Advent, Weihnachten, Silvester/Neujahr), Alltag als Rueckfall.
+- Wechsel alle 30 Minuten und um Mitternacht; in der Kompaktansicht 64 px, in der Icon-Leiste 32 px.
+
 ## 0.47.93 – 28.12.2026
 
 - Mesh-Routing-Grafik zeigt nur die beste Route je Ziel; Alternativrouten bleiben in der Tabelle.

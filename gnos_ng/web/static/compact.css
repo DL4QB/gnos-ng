@@ -140,7 +140,8 @@ html.compact-page .nav-link .label {
   white-space: nowrap;
   min-width: 0;
 }
-html.compact-page .nav-christmas { display: none !important; }
+html.compact-page .nav-motif { padding: 8px 6px 6px; }
+html.compact-page .nav-motif img { width: 64px; height: 64px; }
 html.compact-page .nav-foot { padding-top: 5px; gap: 2px; }
 html.compact-page .muted-nav { font-size: 11px; padding: 1px 7px; }
 html.compact-page .theme-buttons { gap: 4px; padding: 0 4px; }
@@ -162,6 +163,8 @@ html.compact-page .nav-quit { margin-top: 4px; padding-top: 4px; }
     padding: 2px 0 6px;
     justify-content: center;
   }
+  html.compact-page[data-compact-nav="rail"] .nav .nav-motif { padding: 4px 0 2px; }
+  html.compact-page[data-compact-nav="rail"] .nav .nav-motif img { width: 32px; height: 32px; }
   html.compact-page[data-compact-nav="rail"] .nav .brand-text,
   html.compact-page[data-compact-nav="rail"] .nav .nav-head,
   html.compact-page[data-compact-nav="rail"] .nav .nav-link .label,

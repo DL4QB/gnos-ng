@@ -3,5 +3,5 @@
 Terminal-Programm fuer Packet Radio ueber ein Mercury-Modem.
 """
 
-__version__ = "0.47.93"
+__version__ = "0.47.95"
 __all__ = ["__version__"]

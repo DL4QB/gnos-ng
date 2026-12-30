@@ -4,6 +4,16 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.95 – 30.12.2026
+
+- Das wechselnde Motiv im linken Web-Menue folgt jetzt festen Datumsfenstern im Jahresverlauf: 13 Motivsaetze mit je zehn eigenen SVGs (Alltag als Rueckfall, Winter, Karneval, Fruehling, Ostern, 1. Mai, Sommer, Herbst, Halloween, Sankt Martin, Advent, Weihnachten, Silvester/Neujahr).
+- Ueberlappungen gewinnen nach Prioritaet; Wechsel innerhalb eines Satzes alle 30 Minuten und zusaetzlich um Mitternacht (lokale Zeit).
+- Kompaktansicht zeigt das Motiv verkleinert (64 px), in der schmalen Icon-Leiste 32 px; neuer Test `tests/test_web_motifs.py`.
+
+## 0.47.94 – 30.12.2026
+
+- Das wechselnde Motiv im linken Web-Menue zeigt jetzt zehn Silvester-/Neujahrsmotive (Feuerwerk, Sektglaeser, Flasche, Uhr, Partyhut, Konfetti, Luftballons, Wunderkerze, Kalender 1.1., Rakete) statt der Weihnachtsmotive; Wechselintervall bleibt 30 Minuten.
+
 ## 0.47.93 – 28.12.2026
 
 - Mesh-Routing-Topologie zeigt nur noch die beste nicht gesperrte Route je Ziel (Alternativen bleiben in der Routentabelle/API); direkte Nachbarn bleiben je Medium getrennt, Folgeschritte ueber Gateways werden nicht mehr mit dem Routenmedium eingefaerbt, sondern neutral dargestellt (`mroute.topo.unknown`).

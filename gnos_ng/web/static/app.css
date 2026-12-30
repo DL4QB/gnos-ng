@@ -166,8 +166,8 @@ label { font-weight: 600; }
 .nav-link:hover { background: var(--nav-active); }
 .nav-link[aria-current="page"] { background: var(--nav-active); color: #FFFFFF; font-weight: 600; }
 .nav-link .label { flex: 1; }
-.nav-christmas { display: flex; justify-content: center; padding: 18px 10px 12px; }
-.nav-christmas img { display: block; width: 112px; height: 112px; max-width: 100%; object-fit: contain; }
+.nav-motif { display: flex; justify-content: center; padding: 18px 10px 12px; }
+.nav-motif img { display: block; width: 112px; height: 112px; max-width: 100%; object-fit: contain; }
 .count {
   min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px;
   background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 700;

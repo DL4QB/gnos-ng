@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+<g stroke-linejoin="round">
+<rect x="14" y="28" width="92" height="64" rx="8" fill="#fff4cb" stroke="#ffd76d" stroke-width="4"/>
+<path d="M14 40h92" stroke="#ffd76d" stroke-width="4"/>
+<text x="60" y="76" font-family="Arial,Helvetica,sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#2f5a80">QSL</text>
+<path d="M24 100h72" stroke="#9fb6cc" stroke-width="4" stroke-linecap="round"/>
+<circle cx="100" cy="34" r="6" fill="#ff7b6b"/>
+</g>
+</svg>

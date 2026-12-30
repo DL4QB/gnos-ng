@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+<g stroke-linejoin="round">
+<g fill="#ffb3d1" stroke="#ffe0ee" stroke-width="3">
+<circle cx="60" cy="34" r="16"/><circle cx="84" cy="52" r="16"/><circle cx="76" cy="80" r="16"/><circle cx="44" cy="80" r="16"/><circle cx="36" cy="52" r="16"/>
+</g>
+<circle cx="60" cy="60" r="12" fill="#ffd76d" stroke="#fff4cb" stroke-width="3"/>
+<circle cx="60" cy="60" r="4" fill="#f5ad45"/>
+</g>
+</svg>
