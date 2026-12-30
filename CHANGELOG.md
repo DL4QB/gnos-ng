@@ -4,6 +4,11 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.96 – 30.12.2026
+
+- Update-Pruefung: Der Zwischenspeicher der Release-Liste wird vor jeder Pruefung verworfen (`MultiSource.invalidate()`), sodass „Jetzt pruefen“ und der regelmaessige Abgleich neue Releases auch ohne Programmneustart finden.
+- Behebt, dass eine laufende Station nach der ersten erfolgreichen Abfrage dauerhaft die alte Release-Liste behielt (z. B. wurde 0.47.95 auf der GNOS-VM nicht angeboten). Tests in `test_updater_sources` und `test_updater_manager` ergaenzt.
+
 ## 0.47.95 – 30.12.2026
 
 - Das wechselnde Motiv im linken Web-Menue folgt jetzt festen Datumsfenstern im Jahresverlauf: 13 Motivsaetze mit je zehn eigenen SVGs (Alltag als Rueckfall, Winter, Karneval, Fruehling, Ostern, 1. Mai, Sommer, Herbst, Halloween, Sankt Martin, Advent, Weihnachten, Silvester/Neujahr).

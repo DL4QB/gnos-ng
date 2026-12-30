@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.47.96 – 30.12.2026
+
+- Update-Pruefung verwirft vor jeder Abfrage die zwischengespeicherte Release-Liste.
+- „Jetzt pruefen“ und der automatische Abgleich finden damit neue Versionen auch ohne Neustart.
+
 ## 0.47.95 – 30.12.2026
 
 - Das wechselnde Motiv im linken Web-Menue folgt jetzt festen Datumsfenstern im Jahresverlauf.

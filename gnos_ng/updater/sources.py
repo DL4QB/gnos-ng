@@ -169,6 +169,17 @@ class MultiSource:
                 out.append((source, candidate))
         return out
 
+    def invalidate(self) -> None:
+        """Verwirft die zwischengespeicherten Release-Listen.
+
+        Wird vor jeder erneuten Pruefung aufgerufen, damit ein neues Release
+        auch ohne Programmneustart gefunden wird.
+        """
+        with self._lock:
+            self._lists.clear()
+            self._fallbacks.clear()
+            self._used.clear()
+
     # -- oeffentliche Methoden ----------------------------------------
     def latest(self, platform):
         source, releases, errors, answered, versions = self._first_available(platform)

@@ -376,6 +376,9 @@ class UpdateManager:
         prev = self.state
         self._set_state("checking")
         self.check_error = ""
+        invalidate = getattr(self.source, "invalidate", None)
+        if callable(invalidate):
+            invalidate()
         try:
             rel = self.source.latest(self.platform)
         except SourceError as exc:
