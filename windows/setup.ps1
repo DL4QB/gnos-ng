@@ -490,20 +490,6 @@ if (-not $MeshOnly -and $portsValue -ne "hf") {
             $answer = Read-Host "Direwolf PTT (COMx RTS, COMx DTR, or CM108 <gpio> <hid>) [$DirewolfPtt]"
             if ($answer) { $DirewolfPtt = Format-DirewolfPtt $answer }
         }
-        if ($dwCiv -and $dwMenu) {
-            $mismatch = Get-RadioPttMismatch $dwMenu $dwCiv $DirewolfPtt $comNames
-            if ($mismatch) { Warn $mismatch }
-            if ($problem -or $mismatch) {
-                if ($dwCiv -and $dwMenu -and (Ask "Set USB SEND and DATA MOD on the radio via CI-V now?")) {
-                    $fix = Set-RadioPttSettings $dwCiv $dwMenu $DirewolfPtt $comNames
-                    if ($fix -and $fix.Ok) {
-                        Write-Host "  Radio menu set: $($fix.Message)"
-                        $dwMenu = Get-RadioPttSettings $dwCiv
-                        $DirewolfPtt = Get-PttFromSettings $dwMenu $dwCiv $comNames
-                    } else { Warn "Could not set the radio menu; please set it manually." }
-                }
-            }
-        }
     } else {
         $dwCiv = Find-CivRadio
         if ($dwCiv) { Write-Host "  $($dwCiv.Model.Name) answers on $($dwCiv.Port) (CAT)" }
@@ -518,17 +504,33 @@ if (-not $MeshOnly -and $portsValue -ne "hf") {
         if (-not $DirewolfPtt -and $portsValue -ne "both") {
             $DirewolfPtt = Get-DirewolfPttSuggestion $dwCiv $comNames
         }
-        if (-not $Yes) {
-            if ($dwCiv -and $dwCiv.Vendor -ne "yaesu" -and $portsValue -ne "both" -and
-                    (Ask "Find the PTT line now? This keys the transmitter for a moment")) {
+        if ($dwCiv -and $dwMenu) {
+            $mismatch = Get-RadioPttMismatch $dwMenu $dwCiv $DirewolfPtt $comNames
+            if ($mismatch) { Warn $mismatch }
+            if ($problem -or $mismatch) {
+                if ($dwCiv -and $dwMenu -and (Ask "Set USB SEND and DATA MOD on the radio via CI-V now?")) {
+                    $fix = Set-RadioPttSettings $dwCiv $dwMenu $DirewolfPtt $comNames
+                    if ($fix -and $fix.Ok) {
+                        Write-Host "  Radio menu set: $($fix.Message)"
+                        $dwMenu = Get-RadioPttSettings $dwCiv
+                        $DirewolfPtt = Get-PttFromSettings $dwMenu $dwCiv $comNames
+                    } else { Warn "Could not set the radio menu; please set it manually." }
+                }
+            }
+        }
+        if (-not $SkipPttTest -and $dwCiv -and $dwCiv.Vendor -ne "yaesu" -and $portsValue -ne "both") {
+            if ($Yes -or (Ask "Test the PTT line now? This keys the transmitter for a moment")) {
                 $found = Find-DirewolfPtt $dwCiv $comNames
                 if ($found) {
                     Write-Host "  The radio transmits with $found."
                     $DirewolfPtt = $found
                 } else {
                     Warn "The radio did not transmit; check 'USB SEND' (DTR or RTS) in the radio menu."
+                    if ($Yes) { throw "PTT test failed. Setup aborted." }
                 }
             }
+        }
+        if (-not $Yes) {
             Write-Host "  COM ports: $($comNames -join ', ')"
             $answer = Read-Host "Direwolf PTT (COMx RTS, COMx DTR, or CM108 <gpio> <hid>) [$DirewolfPtt]"
             if ($answer) { $DirewolfPtt = Format-DirewolfPtt $answer }

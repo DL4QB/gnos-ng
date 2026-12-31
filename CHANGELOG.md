@@ -4,6 +4,10 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.101 – 31.12.2026
+
+- Setup-Nachbesserung: Linux setzt DATA MOD auch mit `--yes` automatisch auf USB; Windows-Konsole setzt das Menue erst nach der PTT-Wahl und fuehrt den PTT-Test auch mit `-Yes` aus (ausser `-SkipPttTest`). Live-From-Scratch: Pi/IC-7100 DATA MOD 1→3 + PTT OK (during=1, after=0); Windows-VM/IC-9700 0/0→USB/USB(B) DTR + CI-V-PTT-Test OK.
+
 ## 0.47.100 – 31.12.2026
 
 - Icom-Setup-Menuepruefung auf alle Icom-Modelle im Setup ausgeweitet: IC-7300 (DATA MOD 0067, USB SEND 0078 mit DTR/RTS), IC-7610 (DATA1 MOD 0092, USB SEND 0095 mit A/B DTR/RTS) zusaetzlich zu IC-705, IC-9700 und IC-7100; Windows-Mapping beruecksichtigt Einzel-COM-Port beim IC-7300.

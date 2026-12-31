@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+## 0.47.101 – 31.12.2026
+
+- Linux- und Windows-Setup setzen Icom-DATA-MOD/USB-SEND zuverlässig und pruefen die PTT-Tastung auch im automatischen Ablauf.
+
 ## 0.47.100 – 31.12.2026
 
 - Icom-Menuepruefung fuer alle im Setup unterstuetzten Icom-Modelle erweitert (zusaetzlich IC-7300 und IC-7610).

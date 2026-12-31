@@ -1734,7 +1734,7 @@ if [ "$MESH_ONLY" != yes ] && [ "$CHECK_ONLY" != yes ]; then
     esac
     if [ -n "$RADIO_DATAMOD" ] && [ "$RADIO_DATAMOD" != -1 ] && [ "$DATA_USB_OK" != yes ]; then
         warn "DATA MOD is not USB. On the ${RADIO_NAME:-Icom}: MENU > SET > Connectors > MOD Input > DATA MOD = USB"
-        if [ -t 0 ] && [ "$ASSUME_YES" != yes ] && confirm "Set DATA MOD to USB now?"; then
+        if [ "$ASSUME_YES" = yes ] || { [ -t 0 ] && confirm "Set DATA MOD to USB now?"; }; then
             if (cd "$HERE" && python3 -m gnos_ng.rigdetect --set-datamod-usb \
                     "$SERIAL" "$SERIAL_BAUD" "$RADIO_ADDR") >>"$SETUP_LOG" 2>&1; then
                 echo "  DATA MOD is now USB."
