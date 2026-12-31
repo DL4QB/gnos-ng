@@ -32,6 +32,30 @@ _log = logging.getLogger(__name__)
 MODELS = {0x88: ("IC-7100", 3070), 0x94: ("IC-7300", 3073),
           0x98: ("IC-7610", 3078), 0xA4: ("IC-705", 3085),
           0xA2: ("IC-9700", 3081)}
+
+# Menuepunkte per CI-V 1A 05 (nur Modelle mit passenden Punkten).
+# data_mod: (High, Low), data_usb: zulaessige Werte fuer USB(-Anteil),
+# data_set: Wert fuer das Setzen, usb_send: (High, Low) oder None.
+# IC-705: 0119 DATA MOD (00=MIC, 01=USB, 02=MIC,USB, 03=WLAN),
+#         0125 USB SEND (00=OFF, 01=A DTR, 02=A RTS, 03=B DTR, 04=B RTS)
+# IC-9700: 0116 DATA MOD (03=USB, 04=MIC+USB), 0120 USB SEND (wie oben)
+# IC-7100: 0091 DATA MOD (00=MIC, 01=ACC, 02=MIC,ACC, 03=USB), kein USB SEND
+MENU_SPECS = {
+    0x88: {"name": "IC-7100", "data_mod": (0x00, 0x91),
+           "data_usb": {3}, "data_set": 3, "usb_send": None},
+    0xA4: {"name": "IC-705", "data_mod": (0x01, 0x19),
+           "data_usb": {1, 2}, "data_set": 1, "usb_send": (0x01, 0x25)},
+    0xA2: {"name": "IC-9700", "data_mod": (0x01, 0x16),
+           "data_usb": {3, 4}, "data_set": 3, "usb_send": (0x01, 0x20)},
+    # IC-7300: DATA MOD = 0067 (modulation input in DATA mode), USB SEND = 0078
+    # (00=OFF, 01=DTR, 02=RTS on the single USB serial port)
+    0x94: {"name": "IC-7300", "data_mod": (0x00, 0x67),
+           "data_usb": {3, 4}, "data_set": 3, "usb_send": (0x00, 0x78)},
+    # IC-7610: DATA1 MOD = 0092, USB SEND = 0095 (00=OFF, 01=A DTR, 02=A RTS,
+    # 03=B DTR, 04=B RTS)
+    0x98: {"name": "IC-7610", "data_mod": (0x00, 0x92),
+           "data_usb": {3, 4}, "data_set": 3, "usb_send": (0x00, 0x95)},
+}
 # Betreiber (IC-7610) laeuft mit 38400 Bd; 38400 wird deshalb mitprobiert.
 BAUDS = (19200, 115200, 38400, 9600)
 YAESU_BAUDS = (38400, 19200, 9600, 4800)   # FT-991A ab Werk 4800
@@ -201,9 +225,11 @@ def probe(device: str, baud: int, timeout: float = 0.25,
                 continue
             info = {"DEVICE": device, "BAUD": baud, "ADDR": f"{address:02X}",
                     "MODEL": hamlib, "NAME": name, "FREQ": freq}
-            if address == 0xA2:
-                info["DATAMOD"] = _menu(radio, 0x01, 0x16)
-                info["USBSEND"] = _menu(radio, 0x01, 0x20)
+            spec = MENU_SPECS.get(address)
+            if spec:
+                info["DATAMOD"] = _menu(radio, *spec["data_mod"])
+                if spec.get("usb_send"):
+                    info["USBSEND"] = _menu(radio, *spec["usb_send"])
             _log.info("radio CAT: protocol=CI-V port=%r baud=%s address=%02X model=%s "
                       "name=%r frequency=%s Hz", device, baud, address, hamlib, name, freq)
             return info
@@ -253,19 +279,42 @@ def probe_yaesu(device: str, baud: int, timeout: float = 0.3,
         port.close()
 
 
+def _write_menu(radio: rigmode.Civ, high: int, low: int, value: int) -> bool:
+    try:
+        radio.command(bytes([0x1A, 0x05, high, low, value]))
+    except cat.CatError:
+        pass                       # nur OK-Antwort (FB) moeglich
+    return _menu(radio, high, low) == value
+
+
 def set_datamod_usb(device: str, baud: int, address: int = 0xA2) -> bool:
-    """IC-9700: DATA MOD auf USB stellen (1A 05 01 16 = 3) und pruefen."""
+    """DATA MOD auf USB stellen (modellabhaengiger Menuepunkt) und pruefen."""
+    spec = MENU_SPECS.get(address)
+    if not spec:
+        return False
     try:
         port = rigmode.open_serial(device, baud)
     except (OSError, AttributeError, ImportError, ValueError):
         return False
     try:
         radio = rigmode.Civ(port, address, timeout=0.5)
-        try:
-            radio.command(bytes([0x1A, 0x05, 0x01, 0x16, 0x03]))
-        except cat.CatError:
-            pass                       # nur OK-Antwort (FB) moeglich
-        return _menu(radio, 0x01, 0x16) == 3
+        return _write_menu(radio, *spec["data_mod"], spec["data_set"])
+    finally:
+        port.close()
+
+
+def set_usbsend(device: str, baud: int, address: int, value: int) -> bool:
+    """USB SEND stellen (nur Modelle mit USB SEND; 1..4 = A/B DTR/RTS)."""
+    spec = MENU_SPECS.get(address)
+    if not spec or not spec.get("usb_send") or value not in (0, 1, 2, 3, 4):
+        return False
+    try:
+        port = rigmode.open_serial(device, baud)
+    except (OSError, AttributeError, ImportError, ValueError):
+        return False
+    try:
+        radio = rigmode.Civ(port, address, timeout=0.5)
+        return _write_menu(radio, *spec["usb_send"], value)
     finally:
         port.close()
 
@@ -297,7 +346,11 @@ def main(argv: Optional[list] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     log = lambda text: print(text, file=sys.stderr)  # noqa: E731
     if args[:1] == ["--set-datamod-usb"] and len(args) >= 3:
-        return 0 if set_datamod_usb(args[1], int(args[2])) else 1
+        addr = int(args[3], 16) if len(args) >= 4 else 0xA2
+        return 0 if set_datamod_usb(args[1], int(args[2]), addr) else 1
+    if args[:1] == ["--set-usbsend"] and len(args) >= 5:
+        return 0 if set_usbsend(args[1], int(args[2]), int(args[3], 16),
+                                int(args[4])) else 1
     if args[:1] == ["--shared"]:
         busy = [i["device"] for i in foreign_rigctlds() if i["device"]]
         for device in busy:

@@ -737,17 +737,40 @@ function Read-CivMenu($Port, [byte]$Address, [byte]$High, [byte]$Low) {
     return -1
 }
 
+function Write-CivMenu($Port, [byte]$Address, [byte]$High, [byte]$Low, [byte]$Value) {
+    # write set-mode item 1A 05 <High> <Low> <Value> and read back
+    $cmd = [byte[]](0xFE, 0xFE, $Address, 0xE0, 0x1A, 0x05, $High, $Low, $Value, 0xFD)
+    $Port.DiscardInBuffer()
+    $Port.Write($cmd, 0, $cmd.Length)
+    Start-Sleep -Milliseconds 300
+    $Port.DiscardInBuffer()
+    return (Read-CivMenu $Port $Address $High $Low)
+}
+
+function Get-RadioMenuSpec([byte]$Address) {
+    switch ($Address) {
+        0xA4 { return [pscustomobject]@{ Model='IC-705'; DataMod=@(0x01,0x19); DataUsb=@(1,2); DataSet=1; UsbSend=@(0x01,0x25); SendStyle='ab' } }
+        0xA2 { return [pscustomobject]@{ Model='IC-9700'; DataMod=@(0x01,0x16); DataUsb=@(3,4); DataSet=3; UsbSend=@(0x01,0x20); SendStyle='ab' } }
+        0x88 { return [pscustomobject]@{ Model='IC-7100'; DataMod=@(0x00,0x91); DataUsb=@(3); DataSet=3; UsbSend=$null; SendStyle='none' } }
+        0x94 { return [pscustomobject]@{ Model='IC-7300'; DataMod=@(0x00,0x67); DataUsb=@(3,4); DataSet=3; UsbSend=@(0x00,0x78); SendStyle='single' } }
+        0x98 { return [pscustomobject]@{ Model='IC-7610'; DataMod=@(0x00,0x92); DataUsb=@(3,4); DataSet=3; UsbSend=@(0x00,0x95); SendStyle='ab' } }
+    }
+    return $null
+}
+
 function Get-RadioPttSettings($Civ) {
-    # Only the IC-9700 (CI-V A2): item numbers from its CI-V reference guide,
-    # 0116 = DATA MOD, 0120 = USB SEND.  Read only.  $null = not available.
-    if (-not $Civ -or [int]$Civ.Address -ne 0xA2) { return $null }
+    # model-dependent CI-V menu items (1A 05): read only here
+    if (-not $Civ) { return $null }
+    $spec = Get-RadioMenuSpec ([byte]$Civ.Address)
+    if (-not $spec) { return $null }
     $port = New-QuietSerialPort $Civ.Port $Civ.Baud
     try {
         $port.Open()
-        $mod = Read-CivMenu $port $Civ.Address 0x01 0x16
-        $send = Read-CivMenu $port $Civ.Address 0x01 0x20
-        Write-SetupDebug "radio menu: DATA MOD=$mod (3=USB, 4=MIC+USB), USB SEND=$send (0=OFF, 1=A DTR, 2=A RTS, 3=B DTR, 4=B RTS)"
-        return [pscustomobject]@{ DataMod = $mod; UsbSend = $send }
+        $mod = Read-CivMenu $port $Civ.Address $spec.DataMod[0] $spec.DataMod[1]
+        $send = -1
+        if ($spec.UsbSend) { $send = Read-CivMenu $port $Civ.Address $spec.UsbSend[0] $spec.UsbSend[1] }
+        Write-SetupDebug "radio menu $($spec.Model): DATA MOD=$mod (USB=$($spec.DataUsb -join '/')), USB SEND=$send"
+        return [pscustomobject]@{ Model=$spec.Model; Spec=$spec; DataMod=$mod; UsbSend=$send; HasUsbSend=($null -ne $spec.UsbSend) }
     } catch {
         Write-SetupDebug "radio menu: cannot read on $($Civ.Port): $_"
         return $null
@@ -761,13 +784,85 @@ function Get-RadioPttText($Settings) {
     # plain text for the user; "" = settings are fine or unknown
     if (-not $Settings) { return "" }
     $problems = @()
-    if ($Settings.UsbSend -eq 0) {
-        $problems += "USB SEND is OFF, so the computer cannot key the radio.`r`nSet it on the IC-9700: MENU > SET > Connectors > USB SEND/Keying > USB SEND = USB (B) DTR"
+    $m = $Settings.Model
+    if ($Settings.UsbSend -eq 0 -and $Settings.HasUsbSend) {
+        $menu = if ($m -eq 'IC-7300') { 'DTR or RTS' } elseif ($m -eq 'IC-705') { 'USB (B) RTS' } else { 'USB (B) DTR' }
+        $problems += "USB SEND is OFF, so the computer cannot key the radio.`r`nSet it on the ${m}: MENU > SET > Connectors > USB SEND/Keying > USB SEND = $menu"
     }
-    if ($Settings.DataMod -ge 0 -and $Settings.DataMod -ne 3 -and $Settings.DataMod -ne 4) {
-        $problems += "DATA MOD is not USB, so the radio transmits without the sound of the computer.`r`nSet it on the IC-9700: MENU > SET > Connectors > MOD Input > DATA MOD = USB"
+    if ($Settings.DataMod -ge 0 -and $Settings.Spec.DataUsb -notcontains $Settings.DataMod) {
+        $problems += "DATA MOD is not USB, so the radio transmits without the sound of the computer.`r`nSet it on the ${m}: MENU > SET > Connectors > MOD Input > DATA MOD = USB"
     }
     return ($problems -join "`r`n`r`n")
+}
+
+function Get-UsbSendValue($Settings, $Civ, [string]$PttText, [string[]]$Ports) {
+    if (-not $Settings -or -not $Settings.HasUsbSend -or -not $PttText) { return -1 }
+    if ($PttText -notmatch '^(?i)(COM[0-9]+)\s+(RTS|DTR)$') { return -1 }
+    $port = $matches[1]; $line = $matches[2].ToUpper()
+    if ($Settings.Spec.SendStyle -eq 'single') {
+        if ($port -ine $Civ.Port) { return -1 }
+        return $(if ($line -eq 'DTR') { 1 } else { 2 })
+    }
+    $isA = ($port -ieq $Civ.Port)
+    if (-not $isA) {
+        $other = @(Get-DirewolfPttPorts $Ports $Civ.Port | Where-Object { $_ -ne $Civ.Port })
+        if ($other.Count -eq 0 -or $port -ine $other[0]) { return -1 }
+    }
+    if ($isA) { return $(if ($line -eq 'DTR') { 1 } else { 2 }) }
+    return $(if ($line -eq 'DTR') { 3 } else { 4 })
+}
+
+function Get-UsbSendLabel([int]$Value) {
+    switch ($Value) {
+        0 { return 'OFF' }
+        1 { return 'USB (A) DTR' }
+        2 { return 'USB (A) RTS' }
+        3 { return 'USB (B) DTR' }
+        4 { return 'USB (B) RTS' }
+    }
+    return "value $Value"
+}
+
+function Get-RadioPttMismatch($Settings, $Civ, [string]$PttText, [string[]]$Ports) {
+    if (-not $Settings -or -not $Settings.HasUsbSend -or $Settings.UsbSend -le 0) { return "" }
+    $want = Get-UsbSendValue $Settings $Civ $PttText $Ports
+    if ($want -le 0 -or $Settings.UsbSend -eq $want) { return "" }
+    return "USB SEND is $(Get-UsbSendLabel $Settings.UsbSend), but $PttText needs $(Get-UsbSendLabel $want)."
+}
+
+function Set-RadioPttSettings($Civ, $Settings, [string]$PttText, [string[]]$Ports) {
+    # set DATA MOD = USB and (if present) USB SEND matching the PTT line
+    if (-not $Civ -or -not $Settings) { return $null }
+    $spec = $Settings.Spec
+    $want = -1
+    if ($spec.UsbSend) {
+        $want = Get-UsbSendValue $Settings $Civ $PttText $Ports
+        if ($want -le 0) {
+            Write-SetupDebug "radio menu: no matching PTT line for USB SEND ('$PttText') - USB SEND not changed"
+        }
+    }
+    $port = New-QuietSerialPort $Civ.Port $Civ.Baud
+    try {
+        $port.Open()
+        $mod = Write-CivMenu $port $Civ.Address $spec.DataMod[0] $spec.DataMod[1] ([byte]$spec.DataSet)
+        $send = $Settings.UsbSend
+        if ($spec.UsbSend -and $want -gt 0) {
+            $send = Write-CivMenu $port $Civ.Address $spec.UsbSend[0] $spec.UsbSend[1] ([byte]$want)
+        }
+        $okMod = ($spec.DataUsb -contains $mod)
+        $okSend = (-not $spec.UsbSend) -or ($want -le 0) -or ($send -eq $want)
+        $msg = "DATA MOD=$mod"
+        if ($spec.UsbSend) { $msg += ", USB SEND=$(Get-UsbSendLabel $send)" }
+        if ($spec.UsbSend -and $want -le 0) { $msg += " (USB SEND unchanged: no matching PTT line)" }
+        Write-SetupDebug "radio menu written $($spec.Model): $msg, PTT=$PttText"
+        return [pscustomobject]@{ Model=$spec.Model; DataMod=$mod; UsbSend=$send; Ok=($okMod -and $okSend); Message=$msg }
+    } catch {
+        Write-SetupDebug "radio menu write failed: $_"
+        return [pscustomobject]@{ Model=$spec.Model; DataMod=-1; UsbSend=-1; Ok=$false; Message="$_" }
+    } finally {
+        if ($port.IsOpen) { $port.Close() }
+        $port.Dispose()
+    }
 }
 
 function Get-PttFromSettings($Settings, $Civ, [string[]]$Ports) {

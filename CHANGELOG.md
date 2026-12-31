@@ -4,6 +4,15 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.47.100 – 31.12.2026
+
+- Icom-Setup-Menuepruefung auf alle Icom-Modelle im Setup ausgeweitet: IC-7300 (DATA MOD 0067, USB SEND 0078 mit DTR/RTS), IC-7610 (DATA1 MOD 0092, USB SEND 0095 mit A/B DTR/RTS) zusaetzlich zu IC-705, IC-9700 und IC-7100; Windows-Mapping beruecksichtigt Einzel-COM-Port beim IC-7300.
+
+## 0.47.99 – 31.12.2026
+
+- Icom-Setup: USB SEND und DATA MOD werden per CI-V (1A 05) modellabhaengig gelesen (IC-705 0119/0125, IC-9700 0116/0120, IC-7100 0091 ohne USB SEND). Hinweis bei falscher Einstellung; Windows-GUI-Haken (und Konsolenabfrage) setzt DATA MOD = USB und passendes USB SEND, liest zurueck und prueft.
+- `rigdetect`/`setup.sh`: DATA MOD-Menuepunkte generisch je Modell, `--set-datamod-usb` mit Adresse, `--set-usbsend`; Linux-Warnung modellbezogen.
+
 ## 0.47.98 – 30.12.2026
 
 - Begruessungshistorie zaehlt jetzt ausschliesslich echte Verbindungen ueber die HAMNET- oder UKW-Schnittstelle (AX.25/HAMNET-Verbindungsereignisse in `gnos.log` samt Rotationen, Mail-Monitor nur fuer erlaubte Ports; MHeard-Eintraege ohne Verbindungsnachweis und Blockliste seeden nicht).

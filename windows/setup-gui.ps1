@@ -430,7 +430,7 @@ $lblPtt = New-Label $grpPtt "Not tested yet." 160 117 480
 New-Hint $grpPtt "The test keys the radio for about 1 second (transmission). Connect an antenna or dummy load." 16 144 630 | Out-Null
 $chkSkipPtt = New-Check $p2 "Skip the PTT test (transmitting is then not verified)" 20 294 500 $false
 
-$grpDirewolf = New-Group $p2 "Direwolf (VHF/UHF, AX.25 with FX.25)" 20 320 660 148
+$grpDirewolf = New-Group $p2 "Direwolf (VHF/UHF, AX.25 with FX.25)" 20 320 660 160
 New-Label $grpDirewolf "direwolf.exe:" 16 26 100 | Out-Null
 $tbDirewolf = New-TextBox $grpDirewolf (Join-Path $Root "direwolf\direwolf.exe") 130 23 410
 $tbDirewolf.ReadOnly = $true
@@ -453,6 +453,7 @@ $cbAx25Baud = New-Combo $grpDirewolf 130 115 220
 [void]$cbAx25Baud.Items.Add("2400 Bd QPSK (standard)")
 $cbAx25Baud.SelectedIndex = 1
 New-Hint $grpDirewolf "FX.25 always on; etc\direwolf.conf gets MYCALL, PTT, KISSPORT 8001." 358 118 292 | Out-Null
+$chkFixMenu = New-Check $grpDirewolf "Set USB SEND and DATA MOD on the radio via CI-V if needed" 16 138 630 $false
 
 # ---------------------------------------------------------- Seite 4: Abschluss
 $p3 = $pages[3]
@@ -841,6 +842,7 @@ function Invoke-SystemCheck {
                     $problem = Get-RadioPttText $S.PttMenu
                     if ($problem) {
                         Add-CheckRow "PTT (radio menu)" "not ready - see message" "warn"
+                        if ($chkFixMenu) { $chkFixMenu.Checked = $true }
                         Show-Warn $problem
                     } else {
                         Add-CheckRow "PTT (radio menu)" "USB SEND and DATA MOD are set"
@@ -1366,6 +1368,14 @@ function Invoke-DirewolfPttTest {
     if (-not $isCm108Ptt -and -not (Test-IsCm108Model (Get-SelectedModel)) -and $S.Civ) {
         $S.PttMenu = Get-RadioPttSettings $S.Civ
         $problem = Get-RadioPttText $S.PttMenu
+        if ($problem -and $chkFixMenu.Checked -and $S.PttMenu) {
+            $fix = Set-RadioPttSettings $S.Civ $S.PttMenu (Format-DirewolfPtt $tbDirewolfPtt.Text) @(Get-SerialPortNames)
+            if ($fix -and $fix.Ok) {
+                $S.PttMenu = Get-RadioPttSettings $S.Civ
+                $problem = Get-RadioPttText $S.PttMenu
+                Write-SetupDebug "radio menu fix before PTT test: $($fix.Message)"
+            }
+        }
         if ($problem) { Show-Warn $problem; return }
     }
     Set-Busy $true "Testing the PTT ..."
@@ -1965,6 +1975,18 @@ $btnNext.Add_Click({
                 if (-not (Test-DirewolfInput)) { return }
                 if ((Get-PortsValue) -ne "hf" -and -not $S.DwPttOk -and
                         -not (Ask-YesNo "The Direwolf PTT is not tested. Continue anyway?")) { return }
+                if ($chkFixMenu.Checked -and $S.Civ -and $S.PttMenu) {
+                    $fix = Set-RadioPttSettings $S.Civ $S.PttMenu (Format-DirewolfPtt $tbDirewolfPtt.Text) @(Get-SerialPortNames)
+                    if ($fix -and $fix.Ok) {
+                        $S.PttMenu = Get-RadioPttSettings $S.Civ
+                        Write-SetupDebug "radio menu fix: $($fix.Message)"
+                    } else {
+                        Show-Warn "The radio settings could not be set via CI-V. Please set DATA MOD = USB and USB SEND manually in the radio menu."
+                    }
+                } elseif ($S.Civ -and $S.PttMenu) {
+                    $mismatch = Get-RadioPttMismatch $S.PttMenu $S.Civ (Format-DirewolfPtt $tbDirewolfPtt.Text) @(Get-SerialPortNames)
+                    if ($mismatch) { Show-Warn ($mismatch + "`r`n`r`nEnable the checkbox 'Set USB SEND and DATA MOD ...' or change the radio menu.") }
+                }
                 if ((Get-PortsValue) -eq "vhf") {
                     if (-not (Test-StationInput)) { return }
                     Show-Page 3

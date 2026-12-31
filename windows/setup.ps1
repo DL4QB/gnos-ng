@@ -490,6 +490,20 @@ if (-not $MeshOnly -and $portsValue -ne "hf") {
             $answer = Read-Host "Direwolf PTT (COMx RTS, COMx DTR, or CM108 <gpio> <hid>) [$DirewolfPtt]"
             if ($answer) { $DirewolfPtt = Format-DirewolfPtt $answer }
         }
+        if ($dwCiv -and $dwMenu) {
+            $mismatch = Get-RadioPttMismatch $dwMenu $dwCiv $DirewolfPtt $comNames
+            if ($mismatch) { Warn $mismatch }
+            if ($problem -or $mismatch) {
+                if ($dwCiv -and $dwMenu -and (Ask "Set USB SEND and DATA MOD on the radio via CI-V now?")) {
+                    $fix = Set-RadioPttSettings $dwCiv $dwMenu $DirewolfPtt $comNames
+                    if ($fix -and $fix.Ok) {
+                        Write-Host "  Radio menu set: $($fix.Message)"
+                        $dwMenu = Get-RadioPttSettings $dwCiv
+                        $DirewolfPtt = Get-PttFromSettings $dwMenu $dwCiv $comNames
+                    } else { Warn "Could not set the radio menu; please set it manually." }
+                }
+            }
+        }
     } else {
         $dwCiv = Find-CivRadio
         if ($dwCiv) { Write-Host "  $($dwCiv.Model.Name) answers on $($dwCiv.Port) (CAT)" }

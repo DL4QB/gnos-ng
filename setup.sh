@@ -1710,7 +1710,7 @@ if [ "$MESH_ONLY" != yes ] && [ "$CHECK_ONLY" != yes ]; then
         esac
     done <<<"$DETECTED"
     if [ "$SHARED_RIG" = yes ]; then
-        echo "  IC-9700 menu (DATA MOD / USB SEND) not checked: the radio is in use by the rigctld."
+        echo "  Icom menu (DATA MOD / USB SEND) not checked: the radio is in use by the rigctld."
     elif [ -n "$RADIO_NAME" ]; then
         echo "Found: $RADIO_NAME via the USB cable, $((RADIO_FREQ / 1000)) kHz"
         dbg "radio on $SERIAL at $SERIAL_BAUD baud"
@@ -1723,12 +1723,20 @@ if [ "$MESH_ONLY" != yes ] && [ "$CHECK_ONLY" != yes ]; then
         warn "$RADIO_NAME is not in the list; please choose the radio by hand."
         RADIO_NAME=""; SERIAL=""; RADIO_ADDR=""; RADIO_FREQ=""
     fi
-    # IC-9700: without these menu settings it transmits no sound of the computer
-    if [ -n "$RADIO_DATAMOD" ] && [ "$RADIO_DATAMOD" != 3 ] && [ "$RADIO_DATAMOD" != 4 ]; then
-        warn "DATA MOD is not USB. On the IC-9700: MENU > SET > Connectors > MOD Input > DATA MOD = USB"
+    # Icom menu settings (model-specific CI-V items): DATA MOD and USB SEND
+    DATA_USB_OK="no"
+    case "${RADIO_ADDR:-}" in
+        A4) DATA_USB_OK="no"; [ "$RADIO_DATAMOD" = 1 ] || [ "$RADIO_DATAMOD" = 2 ] && DATA_USB_OK="yes" ;; # IC-705
+        A2) DATA_USB_OK="no"; [ "$RADIO_DATAMOD" = 3 ] || [ "$RADIO_DATAMOD" = 4 ] && DATA_USB_OK="yes" ;; # IC-9700
+        88) DATA_USB_OK="no"; [ "$RADIO_DATAMOD" = 3 ] && DATA_USB_OK="yes" ;;                              # IC-7100
+        94) DATA_USB_OK="no"; [ "$RADIO_DATAMOD" = 3 ] || [ "$RADIO_DATAMOD" = 4 ] && DATA_USB_OK="yes" ;; # IC-7300
+        98) DATA_USB_OK="no"; [ "$RADIO_DATAMOD" = 3 ] || [ "$RADIO_DATAMOD" = 4 ] && DATA_USB_OK="yes" ;; # IC-7610
+    esac
+    if [ -n "$RADIO_DATAMOD" ] && [ "$RADIO_DATAMOD" != -1 ] && [ "$DATA_USB_OK" != yes ]; then
+        warn "DATA MOD is not USB. On the ${RADIO_NAME:-Icom}: MENU > SET > Connectors > MOD Input > DATA MOD = USB"
         if [ -t 0 ] && [ "$ASSUME_YES" != yes ] && confirm "Set DATA MOD to USB now?"; then
             if (cd "$HERE" && python3 -m gnos_ng.rigdetect --set-datamod-usb \
-                    "$SERIAL" "$SERIAL_BAUD") >>"$SETUP_LOG" 2>&1; then
+                    "$SERIAL" "$SERIAL_BAUD" "$RADIO_ADDR") >>"$SETUP_LOG" 2>&1; then
                 echo "  DATA MOD is now USB."
             else
                 warn "Could not change it; please set it in the radio menu."
@@ -1736,7 +1744,7 @@ if [ "$MESH_ONLY" != yes ] && [ "$CHECK_ONLY" != yes ]; then
         fi
     fi
     if [ "$RADIO_USBSEND" = 0 ]; then
-        warn "USB SEND is OFF (needed only for PTT over a serial line). IC-9700: MENU > SET > Connectors > USB SEND/Keying > USB SEND = USB (B) DTR"
+        warn "USB SEND is OFF (needed only for PTT over a serial line). On the ${RADIO_NAME:-Icom}: MENU > SET > Connectors > USB SEND/Keying > USB SEND = USB (B) RTS"
     fi
 fi
 # No Icom answered: ask which radio is connected (beginners know the name,

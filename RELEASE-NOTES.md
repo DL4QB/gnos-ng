@@ -2,6 +2,15 @@
 
 ## Unveröffentlicht
 
+## 0.47.100 – 31.12.2026
+
+- Icom-Menuepruefung fuer alle im Setup unterstuetzten Icom-Modelle erweitert (zusaetzlich IC-7300 und IC-7610).
+
+## 0.47.99 – 31.12.2026
+
+- Icom-Setup liest USB SEND und DATA MOD per CI-V und warnt bei falschen Einstellungen (IC-705, IC-9700, IC-7100).
+- Windows-Setup kann die passenden Menuewerte per Haken/Konsolenabfrage setzen und prueft sie zurueck.
+
 ## 0.47.98 – 30.12.2026
 
 - Begruessungen nur noch fuer Stationen, die nachweislich ueber HAMNET oder UKW verbunden waren.
