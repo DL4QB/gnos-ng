@@ -1665,6 +1665,9 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
 
     def _relay_on(self) -> bool:
         try:
+            # Relay braucht eine aktive Mesh-Routen-Topologie; ohne sie direkt rufen.
+            if not getattr(self, "_rmesh_on", False):
+                return False
             return bool(self.cfg.getbool("mesh_route", "chat_relay", False))
         except Exception:
             return False

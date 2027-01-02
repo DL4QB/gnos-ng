@@ -4,6 +4,12 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.48.2 – 02.01.2027
+
+- Setup-/Upgrade-Vorlagen vervollstaendigt: `ax25.chat_base_alias` und `mesh_route.chat_routing` stehen jetzt in Linux-Setup, Windows-Setup (Vorlage und Backfill) sowie allen Stationsbeispielen; frische Installationen und Upgrades erhalten beide Schluessel vollstaendig (Standard jeweils `yes`).
+- Veraltete HAMNET-Erwartung im Upgrade-Test an die optionale Schluesselmeldung angepasst (seit 0.47.78 muss kein HAMNET-Schluessel gesetzt sein).
+- 1:1-Chat-Relay startet ohne aktive Mesh-Routen-Topologie keine DSR-Suche mehr, sondern ruft wie vorgesehen direkt ueber AX.25; `_relay_on()` prueft zusaetzlich `mesh_route.enabled` (Test in `tests/test_chat_base_alias.py`).
+
 ## 0.48.1 – 02.01.2027
 
 - APRS-Vorgaben geschaerft: `[aprs]` ist in Setup, Windows-Setup und Beispielen standardmaessig aus (`enabled = no`) und enthaelt kein vorbelegtes Rufzeichen und keinen Passcode (`callsign =`, `passcode =`); jeder Nutzer traegt Rufzeichen und APRS-IS-Passcode selbst in den APRS-Einstellungen ein.

@@ -1738,6 +1738,8 @@ beacon_text = $Callsign gnos-ng QRV
 accept_incoming = yes
 ; simultaneous AX.25 connections per port (1-8; Mercury ignores this)
 max_links = 3
+; accept the base callsign (SSID 0) as 1:1 chat address even if the station uses an own SSID
+chat_base_alias = yes
 
 [beacon]
 enabled = $beaconOn
@@ -2104,6 +2106,9 @@ ack_timeout = 21600
 resend_after = 1800
 ; how often at most
 max_resends = 2
+; 1:1 chat: set the digipeater path automatically from the mesh route and try
+; other routes on timeout (yes/no; default on)
+chat_routing = yes
 ; route each HAMNET port separately as HAMNET:<PORT>; ONLY needed for a
 ; cascade (several HAMNET ports on one node, e.g. client to a central station
 ; plus own HAMNET server) - NOT needed with one HAMNET port (star), leave off
@@ -3018,6 +3023,7 @@ function Add-MissingMeshKeys([string]$Text) {
             "beacon_text" = ""
             "accept_incoming" = "yes"
             "max_links" = "3"
+            "chat_base_alias" = "yes"
         }
         "ip" = [ordered]@{
             "address" = "44.130.17.151"
@@ -3235,6 +3241,7 @@ function Add-MissingMeshKeys([string]$Text) {
             "ack_timeout" = "21600"
             "resend_after" = "1800"
             "max_resends" = "2"
+            "chat_routing" = "yes"
             "hamnet_port_split" = "no"
             "chat_relay" = "yes"
         }

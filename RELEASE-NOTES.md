@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+## 0.48.2 – 02.01.2027
+
+- Setup und Upgrade schreiben wieder alle Konfigurationsschluessel: chat_base_alias und chat_routing fehlten in Vorlagen und Beispielen.
+- 1:1-Chat versucht ohne aktives Mesh-Routing keine Routensuche mehr, sondern verbindet direkt.
+
 ## 0.48.1 – 02.01.2027
 
 - APRS ist in neuen Installationen standardmaessig aus und enthaelt kein vorbelegtes Rufzeichen und keinen Passcode.
