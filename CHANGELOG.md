@@ -4,6 +4,18 @@ Neue Einträge ab 26.12.2026. Ältere Versionen stehen in der Git-Historie.
 
 ## Unveröffentlicht
 
+## 0.48.1 – 02.01.2027
+
+- APRS-Vorgaben geschaerft: `[aprs]` ist in Setup, Windows-Setup und Beispielen standardmaessig aus (`enabled = no`) und enthaelt kein vorbelegtes Rufzeichen und keinen Passcode (`callsign =`, `passcode =`); jeder Nutzer traegt Rufzeichen und APRS-IS-Passcode selbst in den APRS-Einstellungen ein.
+- APRS-Tests und interner Plan ohne konkrete Stations-/Passcode-Werte; Paket- und GitHub-Release-Stand 0.48.1.
+
+## 0.48.0 – 02.01.2027
+
+- Neues optionales APRS-Add-on (`[aprs] enabled = no`): Empfang ueber das lokale LoRa-iGate per KISS/TCP (nur Empfang, kein LoRa-Senden) und APRS-IS mit Dedup, eigener `aprs.db`, Stations- und Paketliste; APRS-Menue und -Seite nur bei aktiviertem Add-on, Abschalten stoppt Dienst und Verbindungen.
+- Eigener APRS-Einstellungsbereich (Aktivierung, Rufzeichen, maskierter Passcode, Heimatkoordinaten, APRS-IS-Host/Port/Filter, iGate-Host/Port, Senden-Freigabe, Kartenmodus, iGate-Pruefung mit Whitelist); manuelles Senden nur ueber APRS-IS (Status/Nachricht) bei verifiziertem Login und `is_tx_enabled = yes`.
+- APRS-Seite mit eingebetteter Leaflet-1.9.4-Karte (lokal gebuendelt, OSM-Kacheln, Ausklappen als Vollbild), Status-/Fehleranzeige, Stations- und Paketliste; CSP erlaubt nur `https://tile.openstreetmap.org`, Referrer-Policy `strict-origin-when-cross-origin`.
+- Konfiguration, Setup, Beispiele und Windows-Backfill um `[aprs]` ergaenzt; `aprs.db` in Sicherung und Datenbank-Migration; `passcode` in `SECRET_WORDS`; 43 APRS-Tests (Parser, KISS, APRS-IS, Store, Service, Web/HTTP, Config, i18n/Leaflet).
+
 ## 0.47.101 – 31.12.2026
 
 - Setup-Nachbesserung: Linux setzt DATA MOD auch mit `--yes` automatisch auf USB; Windows-Konsole setzt das Menue erst nach der PTT-Wahl und fuehrt den PTT-Test auch mit `-Yes` aus (ausser `-SkipPttTest`). Live-From-Scratch: Pi/IC-7100 DATA MOD 1→3 + PTT OK (during=1, after=0); Windows-VM/IC-9700 0/0→USB/USB(B) DTR + CI-V-PTT-Test OK.

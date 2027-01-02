@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import auth
 from .. import chat_files
+from . import aprs as webaprs
 from . import blocklist as webblocklist
 from . import hamnetkeys
 from . import mailviews
@@ -72,12 +73,13 @@ MIME = {
 
 SECURITY_HEADERS = (
     ("Content-Security-Policy",
-     "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; "
+     "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; "
+     "media-src 'self' blob:; style-src 'self'; "
      "script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
      "form-action 'self'"),
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
-    ("Referrer-Policy", "no-referrer"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
     ("Cache-Control", "no-store"),
 )
 
@@ -879,6 +881,28 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, webblocklist.state(app))
         elif path == "/api/setup":
             self._json(HTTPStatus.OK, websetup.get_setup(app))
+        elif path == "/api/aprs/status":
+            self._json(HTTPStatus.OK, webaprs.status(app))
+        elif path == "/api/aprs/config":
+            self._json(HTTPStatus.OK, webaprs.config_get(app))
+        elif path == "/api/aprs/stations":
+            if not webaprs.enabled(app):
+                self._error(HTTPStatus.CONFLICT, "disabled")
+            else:
+                try:
+                    hours = float((q.get("hours") or ["24"])[0])
+                except (TypeError, ValueError):
+                    hours = 24.0
+                res = webaprs.stations(app, since_hours=max(0.1, min(hours, 24.0 * 30)))
+                self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.CONFLICT, res)
+        elif path == "/api/aprs/packets":
+            if not webaprs.enabled(app):
+                self._error(HTTPStatus.CONFLICT, "disabled")
+            else:
+                limit = _int((q.get("limit") or ["100"])[0]) or 100
+                offset = _int((q.get("offset") or ["0"])[0]) or 0
+                res = webaprs.packets(app, limit=limit, offset=max(0, offset))
+                self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.CONFLICT, res)
         elif path == "/api/radios":
             self._json(HTTPStatus.OK, webradios.get_radios(app))
         elif path == "/api/audio":
@@ -1455,6 +1479,19 @@ class _Handler(BaseHTTPRequestHandler):
                     self._error(HTTPStatus.NOT_FOUND, "off")
                 else:
                     self._json(HTTPStatus.OK, data)
+        elif path == "/api/aprs/config":
+            res = webaprs.config_save(app, body)
+            self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
+        elif path == "/api/aprs/send":
+            if not webaprs.enabled(app):
+                self._json(HTTPStatus.CONFLICT, {"ok": False, "sent": [],
+                                                 "errors": ["APRS is disabled."]})
+            else:
+                res = webaprs.send(app, body)
+                self._json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
+        elif path == "/api/aprs/igate/check":
+            res = webaprs.igate_check(app, body)
+            self._json(HTTPStatus.OK, res)
         elif path == "/api/meshcom/node":
             from . import meshnode
             res = meshnode.save_meshcom_node(

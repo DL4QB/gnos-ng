@@ -2,6 +2,18 @@
 
 ## Unveröffentlicht
 
+## 0.48.1 – 02.01.2027
+
+- APRS ist in neuen Installationen standardmaessig aus und enthaelt kein vorbelegtes Rufzeichen und keinen Passcode.
+- Rufzeichen und APRS-IS-Passcode traegt jeder Nutzer selbst in den APRS-Einstellungen ein.
+
+## 0.48.0 – 02.01.2027
+
+- Neues optionales APRS-Add-on (standardmaessig aus): Empfang ueber lokales LoRa-iGate (KISS/TCP, nur Empfang) und APRS-IS samt Stations- und Paketliste.
+- APRS-Seite mit eingebetteter Leaflet-Karte (OpenStreetMap), Ausklappen als Vollbild und Statusanzeige.
+- Eigener APRS-Einstellungsbereich mit maskiertem Passcode sowie iGate- und APRS-IS-Daten; APRS-Menue nur bei aktiviertem Add-on.
+- Manuelles Senden ueber APRS-IS (Status/Nachricht) optional freigebbar; kein Senden ueber LoRa/433 MHz.
+
 ## 0.47.101 – 31.12.2026
 
 - Linux- und Windows-Setup setzen Icom-DATA-MOD/USB-SEND zuverlässig und pruefen die PTT-Tastung auch im automatischen Ablauf.

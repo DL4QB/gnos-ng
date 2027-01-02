@@ -11,6 +11,7 @@ import { isSoundEnabled, setSoundEnabled, playTestSound } from "./sound.js";
 import { renderStationSetup } from "./setup.js";
 import { quitCard } from "./quit.js";
 import { renderBackupPanel } from "./backup.js";
+import { aprsSettingsSection } from "./aprs.js";
 
 // -- Hilfen ----------------------------------------------------------------------
 function card(title, iconName, ...children) {
@@ -2633,6 +2634,8 @@ export function settingsPage(main, hooks) {
   const ukwBox = el("div", { class: "stack" });
   const ukwCard = card(t("set.ukw.title"), "radio", ukwBox);
   const meshRouteBox = el("div", { class: "stack" });
+  let setupState = "loading";
+  const aprsBox = aprsSettingsSection(registerSaveParticipant, { ...hooks, onChange: updateSaveButton });
   const backupBox = el("div", { class: "stack" });
   main.replaceChildren(
     ...[
@@ -2642,13 +2645,13 @@ export function settingsPage(main, hooks) {
       el("div", { class: "split" }, card(t("set.session.title"), "clock", sessionBox), meshBox),
       ukwCard,
       card(t("set.meshroute.title"), "mesh", meshRouteBox),
+      aprsBox,
       el("div", { class: "split" }, card(t("set.media.title"), "image", mediaBox), card(t("set.7plus.title"), "file", sevenPlusBox)),
       card(t("set.backup.title"), "download", backupBox),
       ...(SHOW_CONFIG ? [cardWithActions(t("set.config"), "settings", filter, pathLine,
         el("p", { class: "msg msg-info", text: t("set.restart") }), cfgBox)] : []),
       quitCard(),
     ].filter(Boolean));
-  let setupState = "loading";
   renderStationSetup(setupBox, { registerSave: registerSaveParticipant,
     onChange: updateSaveButton,
     onStateChange: (nextState) => { setupState = nextState; updateSaveButton(); },

@@ -64,6 +64,7 @@ from .mailbox_box.mixin import MailboxMixin
 from .mailgw.mixin import INTERNET_HINT_DE, INTERNET_HINT_EN, MailGatewayMixin
 from .mailgw.address import gateway_sender_ok, gateway_subject
 from .meshpromo import MeshPromoMixin
+from .aprs.mixin import AprsMixin
 from .rmesh.mixin import RMeshMixin
 from .hourly import HourlyBroadcastMixin
 from .web.mixin import WebMixin
@@ -687,8 +688,8 @@ def _session_field(attr: str) -> property:
 
 class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
               BroadcastSyncMixin, MheardSyncMixin, MeshSyncMixin, ImageSyncMixin,
-              MeshPromoMixin, HourlyBroadcastMixin, BcAdminMixin, WebMixin, StatsMixin,
-              RMeshMixin):
+              MeshPromoMixin, AprsMixin, HourlyBroadcastMixin, BcAdminMixin, WebMixin,
+              StatsMixin, RMeshMixin):
     # Funkgeraete-Hintergrundpruefung: 60 s nach Start, danach alle 10 Minuten.
     _RADIO_CHECK_FIRST = 60.0
     _RADIO_CHECK_INTERVAL = 120.0
@@ -752,6 +753,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
         self.meshcom = None
         self.mesh_stream = None
         self.mesh_presence = None
+        self._aprs_init()
         self._mesh_mail_acked: dict[int, set[str]] = {}
         self._mesh_mail_noted: set[int] = set()
         # Blaettern im Mesh (Mailserver): gesendete Zeilen je Mail und
@@ -2588,6 +2590,7 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self.telnet = None
 
         self._start_meshcom()
+        self._aprs_start()
         self._refresh_mheard()
         t = threading.Thread(target=self._run_timer, name="gnos-timer", daemon=True)
         t.start()
@@ -2894,6 +2897,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
             self._stopped = True
         self.running = False
         self._stop.set()
+        try:
+            self._aprs_stop()
+        except Exception:
+            self.log.exception("aprs shutdown")
         try:
             _relay = getattr(self, "_relay_manager", None)
             if _relay is not None:
@@ -11090,7 +11097,8 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                           self.cfg.bbs_data_dir,
                           keep=keep,
                           log=self.log,
-                          extra=(data_dir / "mailgw.db", data_dir / "images" / "images.db"),
+                          extra=(data_dir / "mailgw.db", data_dir / "images" / "images.db",
+                                 data_dir / "aprs.db"),
                           config_files=config_files,
                           state_files=state_files,
                           images_dir=data_dir / "images",
@@ -11158,6 +11166,10 @@ class GnosApp(ConversRoomMixin, MailboxMixin, DigipeatMixin, MailGatewayMixin,
                 self._tick_meshpromo(now)
             except Exception:
                 self.log.exception("meshcom hint tick")
+            try:
+                self._tick_aprs(now)
+            except Exception:
+                self.log.exception("aprs tick")
             try:
                 self._tick_hourly_broadcast(now)
             except Exception:

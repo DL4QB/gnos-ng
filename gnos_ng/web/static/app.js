@@ -16,6 +16,7 @@ import { quitGnos, syncQuitButton } from "./quit.js";
 import { renderBackupPanel } from "./backup.js";
 import { initSoundUnlock, notifyNav, resetNavSound, suppressRouteSound } from "./sound.js";
 import { radiosPage, syncRadioTrial, syncRadioMismatch } from "./radios.js";
+import { aprsPage } from "./aprs.js";
 
 // -- Farbschema -----------------------------------------------------------
 function markThemeButtons() {
@@ -342,6 +343,7 @@ function menuModel(s) {
                         { route: "ports", icon: "antenna", label: t("nav.ports") },
                         { route: "mheard", icon: "list", label: t("nav.mheard") },
                         { route: "meshroute", icon: "mesh", label: t("nav.meshroute") });
+  if (s.aprs && s.aprs.enabled) items.push({ route: "aprs", icon: "globe", label: t("nav.aprs") });
   items.push({ route: "monitor", icon: "monitor", label: t("nav.monitor") },
              { route: "settings", icon: "settings", label: t("nav.settings") });
   if (s.update) {
@@ -410,7 +412,20 @@ const TITLES = { overview: "nav.overview", radiochat: "nav.radiochat", meshcom: 
                  sfadmin: "nav.sfadmin", ukwadmin: "nav.ukwadmin", images: "nav.images",
                  internet: "nav.internet", files: "nav.files", ports: "nav.ports", mheard: "nav.mheard",
                  meshroute: "nav.meshroute", monitor: "nav.monitor", settings: "nav.settings", update: "nav.update",
-                 radios: "nav.radios" };
+                 radios: "nav.radios", aprs: "nav.aprs" };
+
+function aprsRouteAllowed(s) {
+  return !!(s && s.aprs && s.aprs.enabled);
+}
+
+function leaveAprsIfDisabled(s) {
+  if (state.route !== "aprs" || aprsRouteAllowed(s)) return false;
+  if (state.page && state.page.destroy) state.page.destroy();
+  state.page = null;
+  history.replaceState(null, "", "#overview");
+  state.route = "overview";
+  return true;
+}
 
 function statusSummary(s) {
   const connected = (s.ports || []).flatMap((p) => p.connected || []);
@@ -657,6 +672,7 @@ function openPage() {
   else if (r === "ports" && radio) state.page = portsPage(main);
   else if (r === "mheard") state.page = mheardPage(main);
   else if (r === "meshroute" && radio) state.page = meshroutePage(main);
+  else if (r === "aprs" && aprsRouteAllowed(s)) state.page = aprsPage(main, { refresh: refreshStatus });
   else if (r === "monitor") state.page = monitorPage(main, state.dock);
   else if (r === "settings") state.page = settingsPage(main, {
     setTheme, setUi: switchUi, askUi: async () => { await askUi(true); switchUi(uiChoice()); },
@@ -786,10 +802,12 @@ async function refreshStatus() {
   if (!res.ok) return false;
   state.status = res.data;
   state.recent = res.data.recent || [];
+  const leftAprs = leaveAprsIfDisabled(state.status);
   const ver = document.getElementById("brand-version");
   if (ver && res.data.version) ver.textContent = `v${res.data.version}`;
   setServerThemeDefault(res.data.theme);
   render();
+  if (leftAprs) openPage();
   return true;
 }
 
@@ -801,7 +819,9 @@ function connectEvents() {
   state.source = src;
   src.addEventListener("status", (ev) => {
     state.status = Object.assign(state.status || {}, JSON.parse(ev.data));
+    const leftAprs = leaveAprsIfDisabled(state.status);
     render();
+    if (leftAprs) openPage();
   });
   src.addEventListener("activity", (ev) => {
     const item = JSON.parse(ev.data);

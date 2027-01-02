@@ -696,7 +696,8 @@ def database_paths(config_file: Path) -> dict:
     out = {"mailbox.db": mailbox,
            "mailgw.db": mailbox.parent / "mailgw.db",
            "bbs.db": Path(cfg.bbs_data_dir) / "bbs.db",
-           "images.db": mailbox.parent / "images" / "images.db"}
+           "images.db": mailbox.parent / "images" / "images.db",
+           "aprs.db": mailbox.parent / "aprs.db"}
     return {k: v for k, v in out.items() if v.is_file()}
 
 
@@ -745,6 +746,9 @@ def _open_with_new_code(name: str, path: Path) -> None:
     elif name == "images.db":
         from ..imagesync import ImageBoardStore
         store = ImageBoardStore(path.parent)
+    elif name == "aprs.db":
+        from ..aprs.store import AprsStore
+        store = AprsStore(path)
     else:
         return
     close = getattr(store, "close", None)

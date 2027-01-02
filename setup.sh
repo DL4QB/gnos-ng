@@ -3379,6 +3379,31 @@ log_max_bytes = 1000000
 ; number of rotated log files to keep
 log_backups = 5
 
+[aprs]
+; optional APRS add-on (off by default; enable manually in the web settings)
+enabled = no
+; APRS callsign and APRS-IS passcode are entered by each user in the web settings
+; (empty by default; no prefill)
+callsign =
+passcode =
+; home coordinates for map centre and optional radius filter
+home_lat =
+home_lon =
+; map: osm = OpenStreetMap tiles (browser needs internet), none = no tiles
+map_tiles = osm
+; local LoRa iGate via KISS/TCP (receive only; no LoRa transmit)
+kiss_enabled = no
+kiss_host =
+kiss_port = 8001
+; APRS-IS (port 14580, user-defined filter); manual TX only with is_tx_enabled = yes
+is_enabled = no
+is_host = euro.aprs2.net
+is_port = 14580
+is_filter =
+is_tx_enabled = no
+packet_retention_days = 7
+station_retention_days = 30
+
 [update]
 ; check the internet (GitHub, HiDrive) for new gnos-ng versions and offer them in the web interface
 enabled = yes

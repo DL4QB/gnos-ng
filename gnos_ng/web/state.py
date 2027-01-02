@@ -265,12 +265,18 @@ def status(app, sessions: int = 0) -> dict:
         "images": (app.image_store.counts() if getattr(app, "image_store", None)
                    else {"count": 0, "unread": 0, "urgent": 0}),
         "hamnet_watch": hamnet_watch(app),
+        "aprs": aprs_summary(app),
         "update": webupdate.status_summary(app),
         "can_quit": can_quit(app),
         "radio_trial": _radio_trial(app),
         "radio_mismatch": _radio_mismatch(app),
         "time": time.time(),
     }
+
+
+def aprs_summary(app) -> dict:
+    from . import aprs as webaprs
+    return webaprs.status_summary(app)
 
 
 def hamnet_watch(app) -> dict:

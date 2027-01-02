@@ -1,0 +1,82 @@
+/* APRS-Add-on: Karte, Tabellen und Einstellungsbereich. */
+
+.aprs-map {
+  height: 420px;
+  width: 100%;
+  background: var(--bg);
+  border-radius: var(--radius);
+  z-index: 0;
+}
+
+/* Ausgeklapptes Vollbild der Karte: ueber der Seite, unabhaengig vom HUD-Theme. */
+.card.aprs-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  overflow: auto;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+}
+
+.card.aprs-fullscreen .aprs-map {
+  flex: 1 1 auto;
+  height: calc(100vh - 170px);
+  min-height: 300px;
+}
+
+body.aprs-fullscreen-open {
+  overflow: hidden;
+}
+
+.aprs-status {
+  gap: 6px;
+}
+
+.aprs-status p {
+  margin: 0;
+}
+
+.aprs-grid {
+  display: grid;
+  gap: 10px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.aprs-scroll {
+  max-height: 480px;
+  overflow: auto;
+}
+
+.aprs-popup {
+  display: grid;
+  gap: 3px;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.aprs-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.aprs-diagnostic {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+@media (max-width: 600px) {
+  .aprs-map {
+    height: 320px;
+  }
+  .card.aprs-fullscreen .aprs-map {
+    height: calc(100vh - 150px);
+  }
+}

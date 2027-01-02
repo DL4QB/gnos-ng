@@ -26,7 +26,7 @@ from .. import ukw
 from ..bcsync import PRIO_TTL, prio_expired
 
 # Werte dieser Schluessel zeigt die Oberflaeche nie
-SECRET_WORDS = ("password", "passwd", "secret", "token", "hash")
+SECRET_WORDS = ("password", "passwd", "secret", "token", "hash", "passcode")
 LOG_TAIL_BYTES = 256 * 1024
 MONITOR_LIMIT = 500
 MONITOR_MAX = 2000          # wie der Monitorpuffer des Kerns

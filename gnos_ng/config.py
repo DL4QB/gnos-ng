@@ -524,6 +524,34 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "max_body_bytes": "32768",
         "max_thumb_bytes": "4096",
     },
+    "aprs": {
+        # Optionales Add-on; Standard aus.  Bei enabled = no werden keine
+        # APRS-Verbindungen, Threads oder Datenbanken geoeffnet.
+        "enabled": "no",
+        # Eigenes APRS-Rufzeichen; leer = keine Vorbelegung (local_call als Rueckfall)
+        "callsign": "",
+        # APRS-IS-Passcode fuer das Grundrufzeichen; leer = keine Vorbelegung
+        "passcode": "",
+        # Heimatkoordinaten fuer Kartenmittelpunkt und Filtervorschlag
+        "home_lat": "",
+        "home_lon": "",
+        # Karte: osm = OpenStreetMap-Kacheln (Browser braucht Internet),
+        # none = keine Kacheln
+        "map_tiles": "osm",
+        # Lokales LoRa-iGate per KISS/TCP (nur Empfang; kein LoRa-Senden)
+        "kiss_enabled": "no",
+        "kiss_host": "",
+        "kiss_port": "8001",
+        # APRS-IS (Port 14580, nutzerdefinierter Filter)
+        "is_enabled": "no",
+        "is_host": "euro.aprs2.net",
+        "is_port": "14580",
+        "is_filter": "",
+        # Manuelles Senden ueber APRS-IS (Status/Nachricht) nur mit Freigabe
+        "is_tx_enabled": "no",
+        "packet_retention_days": "7",
+        "station_retention_days": "30",
+    },
     "paths": {
         "mailbox": "~/.local/share/gnos-ng/mailbox.db",
         # Interne Sicherung beim Start und taeglich (leer = Ordner "backup" neben
@@ -682,6 +710,7 @@ CALLSIGN_KEYS: dict[tuple[str, str], bool] = {
     ("meshcom", "mesh_call"): True,
     ("meshcom", "node_call"): True,
     ("meshcom", "live_prefix"): True,
+    ("aprs", "callsign"): False,
 }
 
 
